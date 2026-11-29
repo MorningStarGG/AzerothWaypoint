@@ -39,7 +39,8 @@ local Native = NS.Internal.NativeMapWaypoints
 
 local function ContentSignature(s, t)
     s.target = t
-    local parts = { Source.Signature(s), s.rawCurrent, s.done or 0, s.count or 0, epoch, s.destinationReason or "" }
+    local parts = { Source.Signature(s), s.rawCurrent, s.done or 0, s.count or 0, epoch, s.activeTab or 0,
+        s.destinationReason or "" }
     for _, step in ipairs(s.steps) do
         parts[#parts + 1] = tostring(step.index) .. (step.sticky and "s" or "")
         for _, row in ipairs(step.rows) do
@@ -134,16 +135,76 @@ local function ResolveGroupAnswer(d)
     end
 end
 
+local function ResolveSkip(d)
+    local r = API.GetRuntime()
+    local e = r and r.Engine
+    local g = P.Call(e, "GetGuide")
+    local _, tab = P.Call(e, "GetTabs")
+    if not e or not g or g.id ~= d.guide or epoch ~= d.epoch or tab ~= d.tab
+        or P.Call(e, "GetStepIndex") ~= d.current then return end
+    if d.action == "skip_step" then
+        if d.step == d.current and d.step > 0 then return e.Skip end
+        return
+    end
+    if type(e.SkipQuest) ~= "function" or P.Call(e, "IsQuestSkipped", d.quest) ~= d.restore then return end
+    local goal
+    if d.here then
+        for _, entry in ipairs(P.Call(e, "GetWhileHereList") or EMPTY) do
+            if entry.appeared == d.here and entry.step == d.step and entry.index == d.goal then
+                goal = entry
+                break
+            end
+        end
+    else
+        local view = P.Call(e, "GetStepView", d.step, true)
+        goal = view and view.goals and view.goals[d.goal]
+    end
+    if goal and goal.quest == d.quest and (d.restore or (goal.status ~= "done" and goal.status ~= "na"
+                and goal.status ~= "skipped")) then
+        return e.SkipQuest
+    end
+end
+
+function API.GetQuestSkipAction(s, row)
+    local quest = PublicNumber(row.questID)
+    if not quest or quest < 1 or quest ~= math.floor(quest) or not row.goalIndex or not row.stepIndex then return end
+    local r = API.GetRuntime()
+    local e = r and r.Engine
+    if not e or type(e.SkipQuest) ~= "function" then return end
+    local restore = P.Call(e, "IsQuestSkipped", quest)
+    if type(restore) ~= "boolean" or (not restore and (row.skippedQuest or row.status == "complete")) then return end
+    return {
+        provider = "polestar", action = "skip_quest", guide = s.id, epoch = s.epoch, tab = s.activeTab,
+        current = s.rawCurrent, step = row.stepIndex, goal = row.goalIndex, here = row.hereSerial,
+        quest = quest, restore = restore, label = restore and "Restore This Quest" or "Skip This Quest",
+        detail = not restore and "Polestar also skips quests that depend on this quest." or nil
+    }
+end
+
 function API.GetRowActionState(d)
     if InCombatLockdown() then return false, "This guide control is unavailable during combat." end
     if d.action == "group_choice" then
         return ResolveGroupAnswer(d) ~= nil, "The quest choice changed."
+    end
+    if d.action == "skip_quest" or d.action == "skip_step" then
+        return ResolveSkip(d) ~= nil, "The guide entry changed. Open its menu again."
     end
     local back = LevelReturn(d)
     return back ~= nil and back.id == d.target, "The guide suggestion changed."
 end
 
 function API.RunRowAction(d)
+    if d.action == "skip_quest" or d.action == "skip_step" then
+        if InCombatLockdown() then return false, "This guide control is unavailable during combat." end
+        local skip = ResolveSkip(d)
+        if not skip then return false, "The guide entry changed. Open its menu again." end
+        local ok, result = pcall(skip, d.quest, not d.restore)
+        if not ok or not result then return false end
+        -- A progress change uses the provider's ordinary refresh. Explicit
+        -- activation would let it take over a manual route.
+        API.Schedule(d.action)
+        return true
+    end
     if d.action == "group_choice" then
         if InCombatLockdown() then return false, "This guide control is unavailable during combat." end
         local answer = ResolveGroupAnswer(d)
@@ -316,6 +377,7 @@ local function Refresh()
         current = current,
         rawCurrent = at,
         epoch = epoch,
+        activeTab = activeTab,
         total = total,
         state = not r and "absent" or not g and "empty" or at == 0 and "complete" or "ready",
         steps = {},

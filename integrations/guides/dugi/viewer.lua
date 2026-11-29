@@ -149,6 +149,15 @@ local function RunDugiAction(action, stepIndex, expectedGuide)
         end
     elseif action == "complete" or action == "skip" then
         if index then ok = invoke(dugi, action == "complete" and "SetChkToComplete" or "SkipQuest", dugi, index) end
+        local current = ok and action == "skip" and CurrentIndex()
+        if current and type(dugi.GetQuestState) == "function" then
+            local read, state = pcall(dugi.GetQuestState, dugi, current)
+            if read and state == "X" then
+                invoke(dugi.Modules and dugi.Modules.Guides, "MoveToNextQuest")
+            end
+        end
+    elseif action == "restore_skip" then
+        if index then ok = invoke(dugi, "UnSkipQuest", dugi, index) end
     elseif action == "route" then
         ok = type(NS.ActivateGuideProvider) == "function" and NS.ActivateGuideProvider(PROVIDER,
             "DugiTrackerRoute", { explicit = true }) ~= false
@@ -173,6 +182,45 @@ local function RunDugiAction(action, stepIndex, expectedGuide)
     return ok
 end
 
+local function DugiSkipAction(snapshot, step)
+    local fact = step and step.facts
+    if not fact or type(fact.action) ~= "string" or fact.state == "C" then return end
+    -- Dugi's SkipQuest uses the native action tag to choose between a quest
+    -- chain and a single step. A display row can carry a quest ID either way.
+    local questAction = fact.action:find("[ACTNK]") ~= nil
+    if questAction and not fact.questID then return end
+    local restore = fact.state == "X"
+    local label = questAction and "This Quest" or "This Step"
+    return {
+        provider = PROVIDER, action = restore and "restore_skip" or "skip",
+        snapshot = snapshot, step = step.ownerStepIndex, quest = fact.questID, tag = fact.action,
+        label = (restore and "Restore " or "Skip ") .. label,
+        detail = questAction and not restore and "Dugi also skips quests that depend on this quest." or nil
+    }
+end
+
+local function DugiSkipState(d)
+    if InCombatLockdown() then return false, "This guide control is unavailable during combat." end
+    local s, dugi = d.snapshot, GetDugi()
+    if s ~= viewerSnapshot or s.loading or not IsDugiReady() or not dugi or s.guide ~= GetRawGuideTitle(dugi)
+        or CurrentIndex() ~= s.current or not dugi.actions or dugi.actions[d.step] ~= d.tag
+        or (tonumber(dugi.qid and dugi.qid[d.step]) or 0) ~= (d.quest or 0)
+        or type(dugi.GetQuestState) ~= "function" then
+        return false, "The guide entry changed. Open its menu again."
+    end
+    local state = dugi:GetQuestState(d.step)
+    local method = d.action == "restore_skip" and "UnSkipQuest" or "SkipQuest"
+    return state ~= "C" and (state == "X") == (d.action == "restore_skip") and type(dugi[method]) == "function",
+        "The guide entry changed. Open its menu again."
+end
+
+if Common.Actions then
+    Common.Actions.RegisterRowProvider(PROVIDER, {
+        available = DugiSkipState,
+        run = function(d) return RunDugiAction(d.action, d.step, d.snapshot.guide) end
+    })
+end
+
 local function AddDugiGuideEntries(root)
     Common.Tabs.AddMenu(PROVIDER, root, module)
 end
@@ -188,7 +236,7 @@ local function ShowDugiGuideDropdown(anchor)
     end)
 end
 
-local function ShowDugiActionMenu(anchor)
+local function ShowDugiActionMenu(anchor, snapshot, step)
     local MenuUtil = rawget(_G, "MenuUtil")
     if type(MenuUtil) ~= "table" or type(MenuUtil.CreateContextMenu) ~= "function" then
         return RunDugiAction("guides")
@@ -199,8 +247,18 @@ local function ShowDugiActionMenu(anchor)
         if Common.QuestDetails then Common.QuestDetails.AddMenu(root, anchor) end
         root:CreateButton("Make Dugi Active", function() RunDugiAction("active") end)
         root:CreateButton("Route This Step", function() RunDugiAction("route") end)
-        root:CreateButton("Mark Step Complete", function() RunDugiAction("complete") end)
-        root:CreateButton("Skip This Step", function() RunDugiAction("skip") end)
+        local source, target = snapshot or viewerSnapshot, step
+        if not snapshot then
+            root:CreateButton("Mark Step Complete", function() RunDugiAction("complete") end)
+            for _, entry in ipairs(source.steps) do
+                if entry.ownerStepIndex == source.current then
+                    target = entry
+                    break
+                end
+            end
+        end
+        local skip = DugiSkipAction(source, target)
+        if skip and Common.Actions then Common.Actions.AddRowMenuEntry(root, skip, anchor) end
         local dugi = GetDugi()
         if dugi and type(dugi.ReloadCurrentGuide) == "function" then
             root:CreateButton("Reload Guide / Recheck Progress", function() RunDugiAction("reload") end)
@@ -238,7 +296,7 @@ local function CreateControls(frame)
         previousTooltip = "Previous step",
         nextTooltip = "Next step",
         onSettings = function() RunDugiAction("settings") end,
-        onMenu = ShowDugiActionMenu,
+        onMenu = function(anchor) return ShowDugiActionMenu(anchor) end,
         onPrevious = function() RunDugiAction("previous") end,
         onNext = function() RunDugiAction("next") end,
     })
@@ -248,15 +306,21 @@ local function OnGuideChoiceClick(_, mouseButton)
     if mouseButton == "LeftButton" then RunDugiAction("chooser") end
 end
 
-local function WireDugiLine(line, hasGuideLinks, tooltipTitle, tips)
+local function WireDugiLine(line, hasGuideLinks, tooltipTitle, tips, snapshot, step)
     if not line then return end
     if type(line.EnableMouse) == "function" then
         line:EnableMouse(hasGuideLinks == true or type(tips) == "table" and #tips > 0)
     end
     SharedRender.WireTipTooltip(line, tooltipTitle, tips)
     if type(line.SetScript) == "function" then
-        line:SetScript("OnMouseUp", hasGuideLinks and OnGuideChoiceClick or nil)
-        if Common.QuestDetails then Common.QuestDetails.WireRow(line, ShowDugiActionMenu) end
+        local function menu(anchor) return ShowDugiActionMenu(anchor, snapshot, step) end
+        local leftClick = hasGuideLinks and function(anchor) OnGuideChoiceClick(anchor, "LeftButton") end or nil
+        if step and Common.Actions then
+            Common.Actions.BindRowMenu(line, menu, leftClick)
+        else
+            line:SetScript("OnMouseUp", hasGuideLinks and OnGuideChoiceClick or nil)
+            if Common.QuestDetails then Common.QuestDetails.WireRow(line, menu) end
+        end
     end
 end
 
@@ -427,7 +491,8 @@ local function RenderModule(self)
                 if rowIndex == 1 and not tips and presentation.fullNote then
                     tips = presentation.tooltipTips
                 end
-                WireDugiLine(line, presentation.hasGuideLinks, row.tooltipTitle or presentation.title, tips)
+                WireDugiLine(line, presentation.hasGuideLinks, row.tooltipTitle or presentation.title, tips, snapshot,
+                    row.kind == "goal" and presentation or nil)
             end
         end
     end

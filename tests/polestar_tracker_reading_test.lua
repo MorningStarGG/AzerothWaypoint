@@ -11,9 +11,11 @@ runtime.UI = native.UI
 
 -- The installed authored hub, not six unrelated synthetic quests. Native
 -- Engine grouping and native UI reading helpers are both exercised below.
-local guide, original = nil, Polestar
+local original = Polestar
+local guide, durotar
 Polestar = setmetatable({ RegisterGuide = function(g)
     if g.id == "forever/horde/tauren/01-mulgore" then guide = g end
+    if g.id == "forever/horde/troll/01-durotar" then durotar = g end
 end }, { __index = function() return noop end })
 assert(loadfile(path("forever", "Polestar_Guides_Horde/Guides.lua")))()
 Polestar = original
@@ -22,7 +24,8 @@ C_QuestLog = { IsOnQuest = function(q) return q == 833 end,
     IsQuestFlaggedCompleted = function(q) return q == 773 or q == 775 or q == 861 end,
     ReadyForTurnIn = function() return false end, GetQuestObjectives = function() return {} end,
     GetTitleForQuestID = function(q) return tostring(q) end }
-local engine = dofile("tests/guide_parity/polestar.lua")({}, guide, "forever")
+local makeEngine = dofile("tests/guide_parity/polestar.lua")
+local engine = makeEngine({}, guide, "forever")
 local hubIndex
 for i, step in ipairs(guide.steps) do
     if #step.goals == 6 and step.goals[3].quest == 775 then hubIndex = i; break end
@@ -45,6 +48,87 @@ end
 assert(table.concat(order, ",") == "1,2,3,4,5,6")
 assert(#headings == 4 and headings[1] == headings[4] and headings[1] ~= headings[2], "Visits were merged across field work")
 assert(shown.rows[#shown.rows].text == P.Text(view.note), "Step note moved into a goal or following section")
+
+-- Let the installed Engine build the real mixed escort and attack-plan step.
+do
+    local durotarIndex
+    for i, step in ipairs(assert(durotar, "Installed Durotar guide missing").steps) do
+        if step.goals[1].quest == 99123 and step.goals[2] and step.goals[2].t == "goto" then
+            durotarIndex = i; break
+        end
+    end
+    assert(durotarIndex, "Kolkar Crag escort step missing")
+    local onQuest, completed = C_QuestLog.IsOnQuest, C_QuestLog.IsQuestFlaggedCompleted
+    C_QuestLog.IsOnQuest = function(q) return q == 786 end
+    C_QuestLog.IsQuestFlaggedCompleted = function() return false end
+    local desert = makeEngine({}, durotar, "forever")
+    C_QuestLog.IsOnQuest, C_QuestLog.IsQuestFlaggedCompleted = onQuest, completed
+    desert.Compat.GetMapName = function() return "Durotar" end
+    desert.Compat.MapToWorld = function(_, x, y) return 1, x * 10, y * 10 end
+    desert.Names.Localised = function() return false end
+    local char = desert.CharState()
+    char.groupQuests, char.skippedQuests = {}, { [99123] = true }
+    for i = 1, 25 do
+        if debug.getupvalue(desert.Engine.GetStepIndex, i) == "current" then
+            debug.setupvalue(desert.Engine.GetStepIndex, i, durotarIndex)
+            break
+        end
+    end
+    local live = assert(desert.Engine.GetStepView(durotarIndex))
+    local travel = live.goals[2]
+    assert(travel.header and not travel.quest and travel.group == live.focus and live.current ~= travel.index,
+        "Native travel heading contract changed")
+    local readingStep = P.BuildStep(runtime, live)
+    local skipRow, place, attackPlans = nil, nil, 0
+    for _, row in ipairs(readingStep.rows) do
+        if row.questID == 99123 then
+            assert(not skipRow, "More than one skipped escort row")
+            skipRow = row
+        elseif row.questID == 786 then
+            assert(not skipRow and row.status ~= "skipped", "An attack plan was folded or displaced")
+            attackPlans = attackPlans + 1
+        elseif row.role == "heading" then
+            assert(not place, "The skipped quest left behind an empty NPC heading")
+            place = row
+        end
+        assert(row.goalIndex ~= travel.index and not row.text:find("Free ", 1, true), "Travel note stayed inline")
+    end
+    assert(skipRow and skipRow.text == "Lost in the Shadows (skipped)" and skipRow.status == "skipped"
+        and skipRow.hideActions and skipRow.goalIndex == 1 and skipRow.stepIndex == durotarIndex
+        and skipRow.hoverTips[1].text == "You skipped this quest", "The compact row lost its restore identity or reason")
+    assert(attackPlans == 3 and place and place.hoverTips and place.hoverTips[1].text:find(P.Text(travel.note), 1, true)
+        and readingStep.rows[#readingStep.rows].text == P.Text(live.note), "Shared directions or attack plans disappeared")
+
+    local function showsTravel(step)
+        for _, row in ipairs(step.rows) do
+            if row.goalIndex == travel.index then return true end
+        end
+        return false
+    end
+    local observe = Source.CreateObservation()
+    observe:Begin(); P.ObserveStep(observe, live); assert(observe:Finish())
+    live.current = travel.index
+    observe:Begin(); P.ObserveStep(observe, live); assert(observe:Finish(), "Travel target failed to invalidate the view")
+    assert(showsTravel(P.BuildStep(runtime, live)), "The current travel goal was hidden")
+    live.current = nil
+    local focus = live.focus
+    live.focus = 1
+    observe:Begin(); P.ObserveStep(observe, live); assert(observe:Finish(), "Focus failed to invalidate the view")
+    assert(showsTravel(P.BuildStep(runtime, live)), "A travel goal in another group was hidden")
+    live.focus = focus
+    for i = 4, 6 do live.goals[i].status = "done" end
+    assert(showsTravel(P.BuildStep(runtime, live)), "The only remaining open goal was hidden")
+    live.goals[4].status, travel.entrance = "active", true
+    assert(showsTravel(P.BuildStep(runtime, live)), "A dungeon entrance was hidden")
+
+    char.skippedQuests = nil
+    local restored = P.BuildStep(runtime, assert(desert.Engine.GetStepView(durotarIndex)))
+    local escortRows = 0
+    for _, row in ipairs(restored.rows) do
+        if row.questID == 99123 and not row.skippedQuest then escortRows = escortRows + 1 end
+    end
+    assert(escortRows == 2, "Restore failed to bring back the native escort instructions")
+end
 
 local function goal(index, t, text, detail)
     return { index = index, t = t, text = text, detail = detail, status = "active" }
@@ -71,9 +155,10 @@ assert(subline:find("Check the quest", 1, true) and subline:find("120 XP to go",
     and subline:find("hand them in first", 1, true) and subline:find("Ridge mobs", 1, true),
     "Native warning, XP or source instruction was lost")
 work.source, work.noticeText, work.xpLeft, work.readyXp = nil, nil, nil, nil
-accept.unavailable, accept.unavailableText = true, "Needs level 14"
+accept.unavailable, accept.unavailableText = "pre", "Requires the prior quest"
 rows = P.BuildStep(runtime, sample).rows
-assert(rows[3].text == "Needs level 14", "Unavailable warning was hidden with metadata")
+assert(rows[3].text == "Requires the prior quest" and rows[3].status == "warning",
+    "Prerequisite warning was treated as a direct quest skip")
 accept.unavailable = nil
 work.note = string.rep("Long instructions. ", 30)
 assert(P.BuildStep(runtime, sample).rows[5].text == P.Text(work.note), "Long instruction was truncated")

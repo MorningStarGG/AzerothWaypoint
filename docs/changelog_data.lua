@@ -2,6 +2,26 @@ local NS = _G.AzerothWaypointNS
 
 NS.CHANGELOG_DATA = {
     {
+        version = "5.0.2",
+        sections = {
+            {
+                title = "Polestar (WoW Forever)",
+                entries = {
+                    { text = "Right-click a quest row or use controller **More Actions** menu to skip it. Unrelated goals in the same step stay available, and Polestar applies its usual rules for dependent quests.", level = 1 },
+                    { text = "Hover over a skipped step to see why it was skipped, or choose **Restore This Quest** from the row menu to bring back its instructions.",                                                 level = 1 },
+                    { text = "**Skip Entire Step** is also available from the step header menu.",                                                                                                                       level = 1 },
+                    { text = "Repeated travel instructions fold into the place heading when the guide moves on to other goals there. Hover over the heading to read the travel note.",                                  level = 1 },
+                }
+            },
+            {
+                title = "Dugi Guides (Retail and WoW Forever)",
+                entries = {
+                    { text = "Choose **Skip This Quest** or **Skip This Step** from the row menu. The action applies to the selected row, and a restore option is available if the skipped row is still visible.", level = 1 },
+                }
+            },
+        },
+    },
+    {
         version = "5.0.1",
         sections = {
             {

@@ -112,8 +112,18 @@ local function Nearest(root)
     end
 end
 
-local function Menu(anchor, titleOnly)
+local function StepSkipAction(s, step)
+    if s.state ~= "ready" or (step ~= nil and step ~= s.rawCurrent) then return end
+    return {
+        provider = "polestar", action = "skip_step", guide = s.id, epoch = s.epoch,
+        tab = s.activeTab, current = s.rawCurrent, step = s.rawCurrent,
+        label = "Skip Entire Step", detail = "Skips every remaining goal in this Polestar step."
+    }
+end
+
+local function Menu(anchor, titleOnly, step)
     if not MenuUtil or not MenuUtil.CreateContextMenu then return Run("chooser") end
+    local s = API.GetSnapshot()
     NS.Internal.Menus.CreateContextMenu(anchor or module or UIParent, function(_, root)
         root:CreateTitle("Polestar")
         if not titleOnly and Common.QuestDetails then Common.QuestDetails.AddMenu(root, anchor) end
@@ -124,7 +134,8 @@ local function Menu(anchor, titleOnly)
                 local wp = r and P.Call(r.Engine, "GetWaypoint")
                 if wp then API.Action("route", API.GetSnapshot().id, wp.stepIndex, wp.goalIndex) end
             end)
-            root:CreateButton("Skip Step", function() Run("skip") end)
+            local skip = StepSkipAction(s, step)
+            if skip then Common.Actions.AddRowMenuEntry(root, skip) end
             root:CreateButton("Recheck Guide", function() Run("recheck") end)
             root:CreateButton("Open Polestar Settings", function() Run("settings") end)
             local nearest = root:CreateButton("Find Nearest", function() return MenuResponse.Open end)
@@ -159,20 +170,22 @@ local function WireLine(line, row, snapshot)
         if row.hereSerial then return API.Action("here", guide, snapshot.rawCurrent, row.hereSerial, epoch) end
         return API.Action("route", guide, step, goal, epoch)
     end
-    line:SetScript("OnMouseUp", function(_, button)
-        if button ~= "RightButton" then
-            route(); return
-        end
+    local function openMenu(anchor)
         if not MenuUtil then return end
-        NS.Internal.Menus.CreateContextMenu(line, function(_, root)
-            if Common.QuestDetails then Common.QuestDetails.AddMenu(root, line) end
-            root:CreateButton("Route This Goal", route)
-            if row.tickable then
-                root:CreateButton(row.ticked and "Undo Manual Checkoff" or "Mark Goal Complete",
-                    function() API.Action("toggle", guide, step, goal, epoch) end)
+        NS.Internal.Menus.CreateContextMenu(anchor, function(_, root)
+            if Common.QuestDetails then Common.QuestDetails.AddMenu(root, anchor) end
+            if not row.skippedQuest then
+                root:CreateButton("Route This Goal", route)
+                if row.tickable then
+                    root:CreateButton(row.ticked and "Undo Manual Checkoff" or "Mark Goal Complete",
+                        function() API.Action("toggle", guide, step, goal, epoch) end)
+                end
             end
+            local skip = API.GetQuestSkipAction(snapshot, row)
+            if skip then Common.Actions.AddRowMenuEntry(root, skip, anchor) end
         end)
-    end)
+    end
+    Common.Actions.BindRowMenu(line, openMenu, not row.skippedQuest and route or nil)
 end
 
 NS.OpenPolestarViewerMenu = Menu
@@ -204,20 +217,20 @@ local function Layout(self)
         if block then
             block.parentModule = self
             block._awpOwnerStepIndex = step.index
+            block._awpPolestarStep = not step.sticky and step.index or false
             Controls.SetBlockHeaderText(block, step.section == "nearby" and "While you're here"
                 or step.sticky and ("Along the way: " .. (step.title or s.title or "Goals")) or s.title,
                 step.section ~= "nearby" and not step.sticky)
-            local binding
-            if not step.sticky then
-                local guide, index, epoch = s.id, s.rawCurrent, s.epoch
-                binding = {
-                    checked = false,
-                    tooltip = "Skip Step",
-                    detail = "Skips this entire Polestar step. Back and Next only preview steps.",
-                    onClick = function() API.Action("skip", guide, index, nil, epoch) end
-                }
-            end
-            Controls.SetStepCheckbox(block, block.HeaderText, binding)
+            local skip = StepSkipAction(s, block._awpPolestarStep)
+            Controls.SetStepCheckbox(block, block.HeaderText, skip and {
+                checked = false,
+                tooltip = skip.label,
+                detail = skip.detail,
+                onClick = function()
+                    local ok, reason = Common.Actions.RunRowAction(skip)
+                    if not ok and reason and NS.Msg then NS.Msg(reason) end
+                end,
+            } or nil)
             for i, row in ipairs(step.rows) do
                 local line = Render.AddObjective(block, i, row)
                 if line then WireLine(line, row, s) end
@@ -255,7 +268,9 @@ local function CreateModule()
     })
     function module:LayoutContents() Layout(self) end
 
-    function module:OnBlockHeaderClick(block, button) Menu(block, button == "LeftButton") end
+    function module:OnBlockHeaderClick(block, button)
+        Menu(block, button == "LeftButton", block._awpPolestarStep or false)
+    end
 
     if Common.HeaderStyle then
         Common.HeaderStyle.CaptureBaseline(module); Common.HeaderStyle.Refresh(module)

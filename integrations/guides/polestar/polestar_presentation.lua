@@ -77,7 +77,7 @@ local instructionHelpers = { "SourceLine", "StarterLine", "GroupLine", "EscortLi
 local materialFields = { "bank", "mail", "toGet", "price", "listed", "age" }
 local rewardLists = { "choices", "items" }
 local groupFields = { "kind", "id", "name", "map" }
-local viewFields = { "index", "title", "note", "why", "skipped", "live", "along", "label", "section" }
+local viewFields = { "index", "title", "note", "why", "skipped", "live", "along", "label", "section", "focus", "current" }
 local function ObserveScalars(observation, values)
     if type(values) ~= "table" then observation:Push(nil); return end
     for key, value in pairs(values) do
@@ -243,16 +243,65 @@ function P.GoalFacts(runtime, view, goal)
     return copied, P.Resolve(runtime, copied, view.groups and view.groups[goal.group])
 end
 
+local function CanShowGoal(goal)
+    return goal and not goal.folded and goal.status ~= "na"
+end
+
+local function DuplicateTravelHeader(view, group)
+    local header, hasOpenGoal
+    for _, index in ipairs(group.goals or EMPTY) do
+        local goal = view.goals[index]
+        if CanShowGoal(goal) and not goal.unavailable and goal.status ~= "skipped" then
+            if goal.header then
+                if not header and goal.t == "goto" and not goal.entrance and goal.index ~= view.current then
+                    header = goal
+                end
+            elseif goal.status ~= "done" and goal.t ~= "note" then
+                hasOpenGoal = true
+            end
+        end
+    end
+    if hasOpenGoal then return header end
+end
+
+local function SkippedQuestRow(runtime, view, goal, questID)
+    local title = P.Text(P.Call(runtime.Names, "Quest", questID))
+        or (goal.subjectKind == "quest" and P.Text(goal.subject))
+        or P.Text(P.Call(runtime.UI, "QuestTitle", questID))
+        or ("Quest " .. questID)
+    local skipped = P.Text(runtime.L and runtime.L.skipped) or "skipped"
+    local stepIndex = goal.step or view.index
+    local reason = P.Text(goal.unavailableText)
+        or P.Text(runtime.L and runtime.L["You skipped this quest"]) or "You skipped this quest"
+    return {
+        text = title .. " (" .. skipped .. ")", status = "skipped", kind = "goal",
+        skippedQuest = true, hideActions = true, useFullHeight = true,
+        questID = questID, goalIndex = goal.index, stepIndex = stepIndex,
+        objectiveKey = "skipped_quest:" .. tostring(stepIndex) .. ":" .. questID,
+        tooltipTitle = title, hoverTips = { { text = reason, kind = "tip", status = "passive" } }
+    }
+end
+
 function P.BuildStep(runtime, view, sticky)
     local step = { index = view.index, title = P.Text(view.title), sticky = sticky, rows = {}, goals = {} }
-    local emitted = {}
-    local function addGoal(goal, group)
-        if not goal or emitted[goal] or goal.folded or goal.status == "na" then return end
+    local emitted, skippedByQuest, skippedRows = {}, {}, {}
+    local function addGoal(goal, group, foldedHeader)
+        if not CanShowGoal(goal) or emitted[goal] then return end
         emitted[goal] = true
         local copied, fact = P.GoalFacts(runtime, view, goal)
         if not fact then return end
         copied.fact = fact
         step.goals[#step.goals + 1] = copied
+        -- Only a direct quest skip has an undo for this quest. Polestar also
+        -- uses the skipped status for unavailable and blocked objectives.
+        local questID = goal.unavailable == "skipped" and Source.Scalar(goal.quest)
+        if type(questID) == "number" and questID > 0 and questID % 1 == 0 then
+            if not skippedByQuest[questID] then
+                skippedByQuest[questID] = true
+                skippedRows[#skippedRows + 1] = SkippedQuestRow(runtime, view, goal, questID)
+            end
+            return
+        end
         -- Navigation facts deliberately retain their NPC context. The tracker
         -- uses the native reading flow instead: main instruction, visible
         -- subline, and hover detail have distinct ownership.
@@ -264,27 +313,45 @@ function P.BuildStep(runtime, view, sticky)
         end
         local detail = P.Text(P.Call(runtime.UI, "GoalDetail", reading)) or P.Text(reading.detail)
         local hover = detail and detail ~= subline and { { text = detail, kind = "tip", status = "passive" } } or nil
-        step.rows[#step.rows + 1] = { text = title, status = goal.unavailable and "warning" or fact.status, kind = "goal",
+        if foldedHeader then
+            if subline and (not hover or not detail:find(subline, 1, true)) then
+                hover = hover or {}
+                table.insert(hover, 1, { text = subline, kind = "tip", status = "passive" })
+            end
+            return hover
+        end
+        local unavailable = goal.unavailable and goal.unavailable ~= "skipped"
+        step.rows[#step.rows + 1] = { text = title, status = unavailable and "warning" or fact.status, kind = "goal",
             action = rowActions[fact.action] or fact.action, questID = fact.questID,
             goalIndex = goal.index, stepIndex = goal.step or view.index,
             tickable = goal.tickable, ticked = goal.ticked, hoverTips = hover, tooltipTitle = title, useFullHeight = true }
         if subline and subline ~= title then
             step.rows[#step.rows + 1] = { text = subline, kind = "tip", role = "support",
-                status = goal.unavailable and "warning" or "passive", fullHeight = true }
+                status = unavailable and "warning" or "passive", fullHeight = true }
         end
     end
-    for _, group in ipairs(view.groups or EMPTY) do
+    for groupIndex, group in ipairs(view.groups or EMPTY) do
         local start = #step.rows
-        for _, index in ipairs(group.goals or EMPTY) do addGoal(view.goals[index], group) end
-        if #step.rows > start then
-            local name = P.Text(P.Call(runtime.UI, "GroupName", view, group)) or P.Text(group.name)
-            if name and name ~= step.rows[start + 1].text then table.insert(step.rows, start + 1, { text = name, kind = "tip", role = "heading",
-                status = "passive", fullHeight = true }) end
+        local name = P.Text(P.Call(runtime.UI, "GroupName", view, group)) or P.Text(group.name)
+        local header = name and group.kind == "here" and groupIndex == view.focus and DuplicateTravelHeader(view, group)
+        local headingTips
+        for _, index in ipairs(group.goals or EMPTY) do
+            local goal = view.goals[index]
+            if header and goal == header then
+                headingTips = addGoal(goal, group, true)
+            else
+                addGoal(goal, group)
+            end
+        end
+        if name and #step.rows > start and (headingTips or name ~= step.rows[start + 1].text) then
+            table.insert(step.rows, start + 1, { text = name, kind = "tip", role = "heading",
+                status = "passive", fullHeight = true, hoverTips = headingTips, tooltipTitle = headingTips and name })
         end
     end
     -- Native nearby views and a step that has no groups still retain the
     -- exact goal/step identities. Do not infer extra objectives from metadata.
     for _, goal in ipairs(view.goals or EMPTY) do addGoal(goal) end
+    for _, row in ipairs(skippedRows) do step.rows[#step.rows + 1] = row end
     local groups = {}
     local notes = P.Paragraphs(view.note)
     local why = P.Text(view.why)

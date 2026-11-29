@@ -1,4 +1,5 @@
-_G.InCombatLockdown = function() return false end
+local combat = false
+_G.InCombatLockdown = function() return combat end
 local function expect(value, message) if not value then error(message, 2) end end
 local settings = { enabled = true }
 local created = {}
@@ -51,6 +52,9 @@ _G.AzerothWaypointNS = {
 }
 assert(loadfile("integrations/guides/viewer_controller.lua"))()
 assert(loadfile("integrations/guides/viewer_chat.lua"))()
+assert(loadfile("integrations/guides/viewer_actions.lua"))()
+assert(loadfile("integrations/guides/viewer_quest_details.lua"))()
+assert(loadfile("interface/menus.lua"))()
 assert(loadfile("core/scheduling.lua"))()
 assert(loadfile("integrations/guides/viewer_native.lua"))()
 assert(loadfile("tests/guide_tabs_fixture.lua"))()
@@ -96,3 +100,73 @@ print("Dugi missing-addon, late readiness, mode lifecycle and safe hook rebindin
 
 expect(type(provider.controls.tabState) == "function" and type(provider.controls.closeAll) == "function",
     "Dugi did not register the shared tab operations")
+
+local rows, entries, block = {}, {}, {}
+function frame:GetBlock() return block end
+function common.Controls.SetStepCheckbox() end
+function common.Render.EnsureBlockHeight() end
+function common.Render.WireTipTooltip() end
+function common.Render.AddObjective(owner, index, row)
+    local line = { EnableMouse = function() end, SetScript = function(self, _, fn) self.click = fn end }
+    rows[index] = line
+    common.QuestDetails.BindRow(line, owner, row, "dugi")
+    return line
+end
+_G.MenuUtil = { CreateContextMenu = function(_, build)
+    entries = {}
+    local root = { SetTag = function() end, CreateTitle = function() end }
+    function root:CreateButton(label, callback)
+        local entry = { click = callback }
+        function entry:SetEnabled(enabled) self.enabled = enabled end
+        entries[label] = entry
+        return entry
+    end
+    build(nil, root)
+end }
+common.Tabs.AddMenu = function() end
+local state, readCount, skipped, restored, moves = { "U", "U", "U" }, 0, nil, nil, 0
+dugi.actions, dugi.qid = { "A", "K", "R" }, { 101, 202, 101 }
+function dugi:GetQuestState(index) readCount = readCount + 1; return state[index] end
+function dugi:SkipQuest(index) skipped = index; state[index] = "X" end
+function dugi:UnSkipQuest(index) restored = index; state[index] = "U" end
+dugi.Modules.Guides.MoveToNextQuest = function() moves = moves + 1; DugisGuideUser.CurrentQuestIndex = 2 end
+local presentation = AzerothWaypointNS.Internal.DugiPresentation
+presentation.GetRelevantIndices = function() return { 1, 2, 3 } end
+presentation.ResolveStep = function(_, index)
+    return { ownerStepIndex = index, facts = { action = dugi.actions[index], questID = dugi.qid[index], state = state[index] },
+        rows = { { kind = "goal", questID = dugi.qid[index] } } }
+end
+hooks[dugi].SetPercentComplete()
+frame:LayoutContents()
+frame:LayoutContents()
+expect(readCount == 0, "Idle layout read native skip state")
+rows[2]:click("RightButton")
+expect(entries["Skip This Quest"].enabled and entries["Open Quest Details"].enabled == false,
+    "An unaccepted quest could not be skipped")
+local skip = entries["Skip This Quest"].click
+combat = true; skip(); combat = false
+expect(not skipped, "Dugi skip applied in combat")
+dugi.qid[2] = 303; skip(); dugi.qid[2] = 202
+expect(not skipped, "A reused index skipped a different quest")
+rows[2]._awpMoreMenu(rows[2])
+entries["Skip This Quest"].click()
+expect(skipped == 2 and state[1] == "U" and moves == 0 and DugisGuideUser.CurrentQuestIndex == 1,
+    "Controller skipped the active step instead of its quest row")
+hooks[dugi].SetPercentComplete()
+frame:LayoutContents()
+rows[2]:click("RightButton")
+entries["Restore This Quest"].click()
+expect(restored == 2 and state[2] == "U", "Restore lost the skipped quest's index")
+hooks[dugi].SetPercentComplete()
+frame:LayoutContents()
+rows[3]:click("RightButton")
+expect(entries["Skip This Step"] and not entries["Skip This Quest"], "Dugi used the quest ID to label a standalone step")
+entries["Skip This Step"].click()
+expect(skipped == 3 and moves == 0, "Skipping a standalone step moved the active quest")
+hooks[dugi].SetPercentComplete()
+frame:LayoutContents()
+rows[1]:click("RightButton")
+entries["Skip This Quest"].click()
+expect(skipped == 1 and moves == 1 and DugisGuideUser.CurrentQuestIndex == 2,
+    "Dugi did not advance after its active step was skipped")
+print("Dugi exact row skip and restore, combat, controller menu and native progression passed")

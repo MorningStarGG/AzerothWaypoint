@@ -1,5 +1,5 @@
 local settings = { enabled = false, hideNative = false, ktHeaderStyle = {} }
-local snapshot = { id = "forever/guide", title = "My guide", current = 5, rawCurrent = 7, epoch = 2,
+local snapshot = { id = "forever/guide", title = "My guide", current = 5, rawCurrent = 7, epoch = 2, activeTab = 1,
     total = 20, done = 4, count = 20, state = "ready", tabs = {}, steps = {
         { index = 7, rows = { { text = "Accept 'Journal'", goalIndex = 3, stepIndex = 7, tickable = true,
             status = "incomplete", kind = "goal", action = "accept" } } },
@@ -24,6 +24,13 @@ NS.RegisterGuideTrackerViewerProvider = function(key, provider) assert(key == "p
 NS.Internal.PolestarProvider = {
     GetRuntime = function() return runtime end,
     GetSnapshot = function() return snapshot end,
+    GetRowActionState = function() return true end,
+    RunRowAction = function(action) actions[#actions + 1] = action; return true end,
+    GetQuestSkipAction = function(s, row)
+        if row.questID then return { provider = "polestar", action = "skip_quest",
+            label = row.skippedQuest and "Restore This Quest" or "Skip This Quest",
+            current = s.rawCurrent, step = row.stepIndex, quest = row.questID, restore = row.skippedQuest } end
+    end,
     Subscribe = function(fn) captured.listener = fn end,
     Action = function(...) actions[#actions + 1] = { ... }; return true end,
 }
@@ -68,6 +75,7 @@ Common.CreateViewerController = function(config)
     return controller
 end
 assert(loadfile("integrations/guides/viewer_chat.lua"))()
+assert(loadfile("integrations/guides/viewer_actions.lua"))()
 assert(loadfile("interface/menus.lua"))()
 assert(loadfile("interface/startup_notices.lua"))()
 assert(loadfile("integrations/guides/polestar/viewer.lua"))()
@@ -81,13 +89,12 @@ local module = assert(captured.module, "Polestar did not attach its module")
 local listener = assert(captured.listener, "Polestar did not subscribe to guide changes")
 module:LayoutContents()
 local block = module.blocks.AwpPolestarStep1
-assert(block.text == "My guide" and block.checkbox.tooltip == "Skip Step", "Header behavior differs from plan")
+assert(block.text == "My guide" and block.checkbox and block.checkbox.tooltip == "Skip Entire Step",
+    "Active step lost its skip checkbox")
 assert(not block.rows[1].row.checkbox, "Competing per-goal checkbox introduced")
 assert(block.rows[1].mouseEnabled, "Goal actions did not enable mouse input")
-block.checkbox.onClick()
-assert(actions[1][1] == "skip" and actions[1][3] == 7 and actions[1][5] == 2, "Header used display numbering or lost epoch")
 module.buttons.onNext()
-assert(actions[2][1] == "next", "Next incorrectly completes or skips")
+assert(actions[1][1] == "next", "Next incorrectly completes or skips")
 local a, d = attaches, dirty
 listener(snapshot, false)
 assert(attaches == a and dirty == d, "Unchanged update dirtied or reattached Viewer")
@@ -98,6 +105,7 @@ _G.MenuUtil = { CreateContextMenu = function(_, generator)
     local root = {}
     function root:CreateTitle() end
     function root:CreateDivider() end
+    function root:SetEnabled() end
     function root:CreateRadio(label, _, callback) entries[label] = callback; return self end
     function root:CreateButton(label, callback) entries[label] = callback or true; return self end
     generator(nil, root)
@@ -105,14 +113,24 @@ end }
 -- Shared buttons pass both the anchor and mouse button to callbacks.
 module.buttons.onMenu(module, "LeftButton")
 assert(type(entries["Make Polestar Active"]) == "function" and entries["Route Selected Goal"]
-    and entries["Skip Step"], "Header click was mistaken for the guide-only menu flag")
+    and entries["Skip Entire Step"], "Header click was mistaken for the guide-only menu flag")
 entries["Make Polestar Active"]()
 assert(actions[#actions][1] == "active", "Make Active did not reach the provider action")
 module:OnBlockHeaderClick(block, "LeftButton")
-assert(entries["Make Polestar Active"] and entries["Open New Guide..."] and not entries["Skip Step"],
+assert(entries["Make Polestar Active"] and entries["Open New Guide..."] and not entries["Skip Entire Step"],
     "Guide-title menu omitted Make Active or lost its guide-only layout")
 module:OnBlockHeaderClick(block, "RightButton")
-assert(entries["Make Polestar Active"] and entries["Skip Step"], "Right-click actions menu was incomplete")
+assert(entries["Make Polestar Active"] and entries["Skip Entire Step"], "Right-click actions menu was incomplete")
+entries["Skip Entire Step"]()
+local headerAction = actions[#actions]
+assert(headerAction.action == "skip_step" and headerAction.step == 7 and headerAction.epoch == 2,
+    "Header used display numbering or lost the epoch")
+block.checkbox.onClick()
+local checkboxAction = actions[#actions]
+assert(checkboxAction ~= headerAction and checkboxAction.action == headerAction.action
+    and checkboxAction.guide == headerAction.guide and checkboxAction.step == headerAction.step
+    and checkboxAction.tab == headerAction.tab and checkboxAction.epoch == headerAction.epoch,
+    "Checkbox did not dispatch the same scoped skip as the header menu")
 -- The cog uses the actual native handler, anchored to the AWP button. Native
 -- menu state/toggling stays native even when its guide window is cloaked.
 local anchor, owner, open, renders = {}, nil, false, 0
@@ -146,7 +164,9 @@ print("Polestar shared Viewer lifecycle and controls passed")
 -- Menu and command closures share live identity resolution, not a stale index.
 local tabs = { {guideId="first"}, {guideId="second"}, {guideId="third"} }
 runtime.Engine = { GetTabs=function() return tabs end, CloseTab=function(index) table.remove(tabs,index) end }
-NS.Internal.PolestarPresentation.Call = function(object, key, ...) return object[key](...) end
+NS.Internal.PolestarPresentation.Call = function(object, key, ...)
+    if object and object[key] then return object[key](...) end
+end
 NS.Internal.PolestarProvider.Schedule = function() end
 snapshot.tabs = { {id="first",title="First"}, {id="second",title="Second"}, {id="third",title="Third"} }
 module:OnBlockHeaderClick(block, "LeftButton")
@@ -177,13 +197,45 @@ print("Polestar arrow recommendation preserves native arrow preferences")
 Common.Render.WireTipTooltip = function(line, title, tips) line.hoverTitle, line.hoverTips = title, tips end
 snapshot.steps = { { index=7, rows={
     {text="Lorekeeper",role="heading",kind="tip"},
-    {text="Accept quest",kind="goal",stepIndex=7,goalIndex=3,hoverTips={{text="from Lorekeeper"}}},
+    {text="Accept quest",kind="goal",stepIndex=7,goalIndex=3,questID=31,hoverTips={{text="from Lorekeeper"}}},
     {text="Bring the required items",role="support",kind="tip"},
-} } }
+} }, { index = 7, sticky = true, section = "nearby", rows = {} } }
 module:LayoutContents()
 block = module.blocks.AwpPolestarStep1
 assert(block._awpOwnerStepIndex==7 and not block.rows[1].mouseEnabled and not block.rows[3].mouseEnabled)
+module:OnBlockHeaderClick(module.blocks.AwpPolestarStep2, "RightButton")
+assert(not entries["Skip Entire Step"] and not module.blocks.AwpPolestarStep2.checkbox,
+    "Nearby header could skip the active step")
 assert(block.rows[2].hoverTips==snapshot.steps[1].rows[2].hoverTips and block.rows[2].mouseEnabled)
 block.rows[2].scripts.OnMouseUp(block.rows[2],"LeftButton")
 assert(actions[#actions][1]=="route" and actions[#actions][3]==7 and actions[#actions][4]==3)
+local line = block.rows[2]
+line.scripts.OnMouseUp(line, "RightButton")
+assert(entries["Skip This Quest"] and not entries["Skip Entire Step"], "Quest menu included an entire step skip")
+local skip = entries["Skip This Quest"]
+line._awpMoreMenu(line)
+entries["Skip This Quest"]()
+assert(actions[#actions].action == "skip_quest" and actions[#actions].quest == 31,
+    "Controller More Actions lost the quest identity")
+line._awpMoreMenu = nil
+local count = #actions
+skip()
+assert(#actions == count, "A recycled row's menu skipped a quest")
+snapshot.steps[1].rows = {
+    { text = "Kolkar Crag", kind = "tip", role = "heading", hoverTips = { { text = "Travel note" } } },
+    { text = "Escort (skipped)", kind = "goal", skippedQuest = true, questID = 31, stepIndex = 7, goalIndex = 3,
+        status = "skipped", hideActions = true, tickable = true },
+}
+module:LayoutContents()
+assert(block.rows[1].mouseEnabled and block.rows[1].hoverTips[1].text == "Travel note"
+    and not block.rows[1].scripts.OnMouseUp, "The folded heading could not show notes or acquired an action")
+line = block.rows[2]
+line.scripts.OnMouseUp(line, "LeftButton")
+assert(#actions == count, "Selecting a skipped quest issued a route")
+line.scripts.OnMouseUp(line, "RightButton")
+assert(entries["Restore This Quest"] and not entries["Route This Goal"] and not entries["Mark Goal Complete"],
+    "The skipped quest did not offer a restore-only action")
+line._awpMoreMenu(line)
+entries["Restore This Quest"]()
+assert(actions[#actions].restore and actions[#actions].quest == 31, "Controller lost restore after compaction")
 print("Polestar grouped viewer hover and exact goal click ownership passed")

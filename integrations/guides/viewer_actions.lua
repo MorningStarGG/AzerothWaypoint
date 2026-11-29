@@ -33,30 +33,40 @@ function Actions.RunRowAction(descriptor)
     return true, message
 end
 
-function Actions.AddRowMenuEntry(root, descriptor)
+function Actions.AddRowMenuEntry(root, descriptor, anchor)
+    local menu = anchor and anchor._awpMoreMenu
     local item = root:CreateButton(descriptor.label, function()
+        if anchor and (anchor._awpMoreMenu ~= menu or anchor.IsVisible and not anchor:IsVisible()) then
+            if NS.Msg then NS.Msg("The guide entry changed. Open its menu again.") end
+            return
+        end
         local ok, reason = Actions.RunRowAction(descriptor)
         if not ok and reason and NS.Msg then NS.Msg(reason) end
     end)
     local enabled, reason = Actions.GetRowActionState(descriptor)
     item:SetEnabled(enabled)
-    if not enabled and reason and item.SetTooltip then item:SetTooltip(function(tooltip) tooltip:AddLine(reason) end) end
+    local detail = enabled and descriptor.detail or reason
+    if detail and item.SetTooltip then item:SetTooltip(function(tooltip) tooltip:AddLine(detail) end) end
     return item
 end
 
-function Actions.BindRowAction(line, descriptor, rightClick, leftMenu)
-    -- Controller More invokes the same command directly. A left-click-only
-    -- interaction is not evidence that a right-click menu exists.
+function Actions.BindRowMenu(line, rightClick, leftClick)
     line._awpMoreMenu = rightClick or false
     line:EnableMouse(true)
     line:SetScript("OnMouseUp", function(_, button)
         if button == "RightButton" then
             if rightClick then rightClick(line) end
-        elseif button == "LeftButton" then
-            if leftMenu then return leftMenu(line, descriptor) end
-            local ok, reason = Actions.RunRowAction(descriptor)
-            if not ok and reason and NS.Msg then NS.Msg(reason) end
+        elseif button == "LeftButton" and leftClick then
+            return leftClick(line)
         end
+    end)
+end
+
+function Actions.BindRowAction(line, descriptor, rightClick, leftMenu)
+    Actions.BindRowMenu(line, rightClick, function(anchor)
+        if leftMenu then return leftMenu(anchor, descriptor) end
+        local ok, reason = Actions.RunRowAction(descriptor)
+        if not ok and reason and NS.Msg then NS.Msg(reason) end
     end)
 end
 

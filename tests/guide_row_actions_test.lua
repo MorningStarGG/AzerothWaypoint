@@ -16,7 +16,8 @@ guide.category,guide.steps="Class",{{goals={{t="level",level=20}}}}
 view.goals[1]={index=1,t="level",level=20,text="Reach level 20",status="active"}
 view.goals[2]=nil
 local list={{guideId=guide.id,title=guide.title},{guideId="leveling",title="Leveling"}}
-r.Engine.GetTabs=function() return list,1 end
+local tab = 1
+r.Engine.GetTabs=function() return list,tab end
 local chosen,started
 r.Engine.SelectTab=function(index) chosen=index end
 r.Engine.StartGuide=function() started=true end
@@ -42,6 +43,83 @@ view.goals[1].status="active"
 local old=d
 f.fire("GUIDE_CHANGED");f.drain()
 assert(not Common.Actions.RunRowAction(old),"Guide reload reused a stale leveling action")
+
+-- Run the installed whole-quest action with a multi-goal step. Only the
+-- selected quest should change in the persisted skips and next Viewer read.
+local engineSource = Source("forever", "Polestar/Core/Engine.lua")
+local engine = r.Engine
+local skipQuest = assert(engineSource:match("(function Engine%.SkipQuest%([^\n]*\n.-\nend)"))
+local isQuestSkipped = assert(engineSource:match("(function Engine%.IsQuestSkipped%([^\n]*\n.-\nend)"))
+local questSkipped = assert(engineSource:match("(function Own%.questSkipped%([^\n]*\n.-\nend)"))
+local saved, notifications = {}, {}
+local routeOptions
+local function evaluate()
+    for _, goal in ipairs(view.goals) do
+        goal.status = saved.skippedQuests and saved.skippedQuests[goal.quest] and "skipped" or "active"
+        goal.unavailable = goal.status == "skipped" and "skipped" or nil
+    end
+    f.fire("STEP_UPDATED")
+end
+local nativeAPI = {
+    CharState = function() return saved end,
+    Names = { Quest = function() end },
+    Fire = function(event, id) notifications[#notifications + 1] = { event, id } end,
+}
+assert(loadstring("local Engine, Own, ns, guide, refreshPlayer, evaluate = ...; local placing; "
+    .. questSkipped .. "\n" .. skipQuest .. "\n" .. isQuestSkipped))(engine, {}, nativeAPI, guide, function() end, evaluate)
+local readSkip, skipReads = engine.IsQuestSkipped, 0
+engine.IsQuestSkipped = function(id) skipReads = skipReads + 1; return readSkip(id) end
+view.goals[1] = { index = 1, t = "accept", quest = 111, text = "Lost in the Shadows", status = "active" }
+view.goals[2] = { index = 2, t = "accept", quest = 222, text = "Other quest", status = "active" }
+view.goals[3] = { index = 3, t = "click", text = "Read the attack plan", status = "active" }
+guide.steps[1].goals = view.goals
+local combat, skippedSteps, activation = false, 0, 0
+engine.Skip = function() skippedSteps = skippedSteps + 1; return 1 end
+InCombatLockdown = function() return combat end
+NS.SelectGuideProvider = function() activation = activation + 1 end
+f.provider.installHooks(function(_, options) routeOptions = options end)
+local function questAction()
+    local s = api.GetSnapshot()
+    for _, row in ipairs(s.steps[1].rows) do
+        if row.questID == 111 then return assert(api.GetQuestSkipAction(s, row)), row end
+    end
+    error("Fixture quest row disappeared")
+end
+f.fire("STEP_UPDATED"); f.drain()
+f.fire("STEP_UPDATED"); f.drain()
+assert(skipReads == 0, "Polestar probed quest skip state during a tracker refresh")
+local initialManualRoute = NS.manual
+local skipAction = questAction()
+assert(skipAction.label == "Skip This Quest")
+tab = 2
+assert(not Common.Actions.RunRowAction(skipAction) and not saved.skippedQuests, "Stale tab skipped a quest")
+tab, combat = 1, true
+assert(not Common.Actions.RunRowAction(skipAction) and not saved.skippedQuests, "Combat applied a retained skip")
+combat = false
+view.goals[1].quest = 333
+assert(not Common.Actions.RunRowAction(skipAction) and not saved.skippedQuests, "Reused goal skipped a different quest")
+view.goals[1].quest = 111
+assert(Common.Actions.RunRowAction(skipAction))
+f.drain()
+assert(saved.skippedQuests[111] and not saved.skippedQuests[222] and skippedSteps == 0)
+assert(view.goals[2].status == "active" and view.goals[3].status == "active", "Quest skip swept unrelated goals")
+assert(NS.manual == initialManualRoute and activation == 0 and routeOptions and routeOptions.presentationRefresh
+    and not routeOptions.explicit, "Quest skip requested guide navigation ownership")
+assert(not Common.Actions.RunRowAction(skipAction), "A saved skip can be applied twice")
+local restoreAction, skippedRow = questAction()
+assert(restoreAction.label == "Restore This Quest" and skippedRow.skippedQuest)
+engine.Next()
+assert(not Common.Actions.RunRowAction(restoreAction) and saved.skippedQuests[111],
+    "A menu from the previous step could restore the quest")
+engine.Prev()
+f.drain()
+local reopenedRestore = questAction()
+assert(Common.Actions.RunRowAction(reopenedRestore))
+f.drain()
+assert(not saved.skippedQuests and notifications[1][1] == "PLAYER_SKIPPED_QUEST"
+    and notifications[2][1] == "PLAYER_UNSKIPPED_QUEST" and notifications[2][2] == 111)
+assert(not api.GetQuestSkipAction(api.GetSnapshot(), skippedRow), "A stale summary offered to skip the quest again")
+print("Polestar native single-quest skip and restore preserved other goals, the manual route, and native undo")
 
 -- Run the installed Goal:OnClick method on each client. AWP dispatches its
 -- loadguide action to native tabs, including the requested starting step.

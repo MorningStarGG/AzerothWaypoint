@@ -1,5 +1,20 @@
 # Changelog
 
+## 5.0.2
+
+This update adds quest skipping to the Polestar and Dugi Tracker Viewers and makes skipped quests easier to read in Polestar.
+
+### Polestar (WoW Forever)
+
+- Right-click a quest row or use controller **More Actions** menu to skip it. Unrelated goals in the same step stay available, and Polestar applies its usual rules for dependent quests.
+- Hover over a skipped step to see why it was skipped, or choose **Restore This Quest** from the row menu to bring back its instructions.
+- **Skip Entire Step** is also available from the step header menu.
+- Repeated travel instructions fold into the place heading when the guide moves on to other goals there. Hover over the heading to read the travel note.
+
+### Dugi Guides (Retail and WoW Forever)
+
+- Choose **Skip This Quest** or **Skip This Step** from the row menu. The action applies to the selected row, and a restore option is available if the skipped row is still visible.
+
 ## 5.0.1
 
 This update improves Mapzeroth routing on both clients and Ellesmere UI integration on WoW Forever.
