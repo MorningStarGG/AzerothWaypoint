@@ -46,12 +46,12 @@ function Display.Resolve(record, leg, guideSnapshot)
     local action = context.destinationAction or quest and quest.action
     local step = target.guideStepIdentity
     if old and old.description == description and old.name == name and old.purpose == purpose
-        and old.action == action and old.step == step then
+        and old.action == action and old.step == step and old.approach == leg.guideApproach then
         return old.value
     end
     local title = description.instruction
     if not title then
-        local prefix = description.mode == "road" and "Follow the road" or
+        local prefix = leg.guideApproach and "Follow the approach" or description.mode == "road" and "Follow the road" or
             description.mode == "crossing" and "Follow the crossing" or "Follow the path"
         if name then
             title = prefix .. " toward " .. name
@@ -70,6 +70,7 @@ function Display.Resolve(record, leg, guideSnapshot)
         purpose = purpose,
         action = action,
         step = step,
+        approach = leg.guideApproach,
         value = value
     }
     return value

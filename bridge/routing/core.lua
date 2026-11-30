@@ -1100,6 +1100,7 @@ local function FingerprintSpecialAction(action)
         FingerprintCoords(action.activationCoords),
         tostring(dependencyKind or "-"),
         tostring(dependencyID or "-"),
+        action.readyAt and tostring(math.floor(action.readyAt + 0.5)) or "-",
     }, "/")
 end
 
@@ -1195,6 +1196,7 @@ function NS.AcceptBackendPlan(record, backendID, legs, reason, serial, install)
         for _, leg in ipairs(acceptedLegs) do
             NS.ApplyGuideDestinationPresentation(leg, record.target)
         end
+        NS.Internal.RouteWalking.ApplyGuideApproach(acceptedLegs, record.target)
     end
 
     local outcome = ClassifyRouteOutcome(record, backendID, acceptedLegs, reason)

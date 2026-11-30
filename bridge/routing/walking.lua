@@ -233,8 +233,10 @@ end
 
 -- Backend-specific readers supply copied world/map points and required anchors.
 -- Stage construction and the progress contract are shared across road engines.
-function Walking.BuildFixedLegs(points, endpoint, source, title)
-    if type(points) ~= "table" or #points < 2 or #points == 2 and not Finite(points[2].z) then return { endpoint } end
+function Walking.BuildFixedLegs(points, endpoint, source, title, target)
+    if type(points) ~= "table" or #points < 2 then return { endpoint } end
+    Walking.InsertGuideApproach(points, target)
+    if #points == 2 and not Finite(points[2].z) then return { endpoint } end
     local legs, group = {}, { airborne = points.airborne }
     for index = 2, #points do
         local point, previous = points[index], points[index - 1]
@@ -300,8 +302,10 @@ local function Passed(state, leg, nextWalk, c, x, y, z, generation, now, observe
     if same and sameLeg and oldAt and oldX == x and oldY == y and oldZ == z then return nil, "unchanged" end
     -- Idle scalar observations keep an approach current without rerunning
     -- geometry or pathfinding. A long gap without observations remains stale.
-    if same and sameLeg and oldAt and Finite(observedAt) and observedAt > oldAt and observedAt <= now then oldAt =
-        observedAt end
+    if same and sameLeg and oldAt and Finite(observedAt) and observedAt > oldAt and observedAt <= now then
+        oldAt =
+            observedAt
+    end
     state.progressGroup, state.progressGeneration, state.progressC = group, generation, c
     state.progressLeg, state.progressX, state.progressY, state.progressZ, state.progressAt = leg, x, y, z, now
     state.progressSpeed = Walking.Speed()
@@ -368,6 +372,62 @@ local function OnProjectedFloor(w, along, z)
         return Finite(z) and math.abs(z - height) <= 10
     end
     return FloorMatches(w.from, z) and FloorMatches(w.to, z)
+end
+
+-- Optional guide approaches can describe an accepted walk only where the
+-- assembled route actually passes the point at the right height. They never
+-- add a required stop, create another plan, or pick a travel backend.
+local function GuideApproach(target)
+    if not target or type(NS.GetWorldPositionFromMapCoords) ~= "function" then return end
+    local map, x, y = target.approachMapID, target.approachX, target.approachY
+    if not (Finite(map) and Finite(x) and Finite(y)) or x < 0 or x > 1 or y < 0 or y > 1 then return end
+    return NS.GetWorldPositionFromMapCoords(map, x, y)
+end
+
+function Walking.InsertGuideApproach(points, target)
+    local c, wx, wy = GuideApproach(target)
+    local project = NS.ResolveUserWaypointMapCoordsFromWorldPosition
+    if not (Finite(c) and Finite(wx) and Finite(wy)) or type(project) ~= "function" then return end
+    local height = target.approachHeight
+    for i = 2, #points do
+        local a, b = points[i - 1], points[i]
+        if a.c == c and b.c == c and not a.ride and not b.ride then
+            local dx, dy = b.wx - a.wx, b.wy - a.wy
+            local lengthSq = dx * dx + dy * dy
+            if lengthSq > 16 ^ 2 then
+                local t = ((wx - a.wx) * dx + (wy - a.wy) * dy) / lengthSq
+                local x, y = a.wx + t * dx, a.wy + t * dy
+                local z = Finite(a.z) and Finite(b.z) and a.z + t * (b.z - a.z) or nil
+                if t > 0 and t < 1 and math.min(t, 1 - t) ^ 2 * lengthSq > 8 ^ 2
+                    and (x - wx) ^ 2 + (y - wy) ^ 2 <= 10 ^ 2
+                    and (not Finite(height) or z and math.abs(z - height) <= 10)
+                    and (not z or math.abs(a.z - b.z) < 20) then
+                    local map, mx, my = project(x, y, target.approachMapID, c)
+                    if map == target.approachMapID and Finite(mx) and Finite(my) then
+                        table.insert(points, i, { c = c, wx = x, wy = y, z = z, map = map, mapID = map, x = mx, y = my })
+                        return
+                    end
+                end
+            end
+        end
+    end
+end
+
+function Walking.ApplyGuideApproach(legs, target)
+    for _, leg in ipairs(legs) do leg.guideApproach = nil end
+    local c, wx, wy = GuideApproach(target)
+    if not (Finite(c) and Finite(wx) and Finite(wy)) then return end
+    for _, leg in ipairs(legs) do
+        local w = leg.walking
+        if w and w.from.c == c and leg.routeLegKind ~= "destination" and not w.required and w.length > 0
+            and (not Finite(target.approachHeight) or Finite(w.from.z) and Finite(w.to.z)) then
+            local along, distance = Project(w, wx, wy)
+            if along > w.start and distance <= 10 ^ 2 and OnProjectedFloor(w, along, target.approachHeight) then
+                leg.guideApproach = true
+                return
+            end
+        end
+    end
 end
 
 -- ============================================================
@@ -510,7 +570,7 @@ function Walking.Progress(state, record, c, x, y, z, observedAt)
     if not selected then return false end
     if reason ~= "walking_rejoin" then
         reason = joining and "walking_join" or selected > index + 1 and "walking_catch_up" or reason or
-        "walking_passed_point"
+            "walking_passed_point"
     end
     if NS.AdvanceActiveWalkingLegs(record, leg, generation, selected, reason) then
         Walking.CancelRecovery(state)

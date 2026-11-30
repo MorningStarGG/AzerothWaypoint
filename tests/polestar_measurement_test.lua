@@ -118,4 +118,38 @@ end
 local count = requests
 record = {}; plan(record, .71)
 assert(requests == count + 1, "Measurement cache exceeded its four-entry bound")
+-- Use the accepted terrain path as planner evidence and only once for
+-- this origin. The next plan chooses a flight over the measured detour.
+Polestar_NavEngine.FindMany = nil
+local detour, repriced = nil, 0
+NS.ScheduleActiveRouteRefresh = function(reason)
+    assert(reason == "polestar_path_measured")
+    repriced = repriced + 1
+end
+Polestar_NavEngine.Find = function(_, from, to, callback)
+    detour = callback
+    return {}
+end
+r.Nav.PlanRoute = function(value)
+    context = value
+    local start = { c = 1, wx = 0, wy = 0, z = 20, map = 1 }
+    local cost = value.walkCost and value.walkCost(1, 0, 0, true, 20)
+    if cost and cost > 1500 then
+        return { { kind = "fly", from = start, to = value.target, label = "Shorter flight" } }
+    end
+    return { { kind = "walk", from = start, to = value.target, seconds = 85 } }
+end
+local trip = { navigationHeight = 20, navigationContinent = 1 }
+plan(trip)
+backend.PollNavigationLeg(trip)
+assert(detour, "No terrain path requested")
+detour({ { x = 0, y = 0, z = 20 }, { x = 0, y = 900, z = 20 },
+    { x = 850, y = 900, z = 20 }, { x = 850, y = 850, z = 20 } })
+f.drain()
+assert(repriced == 1 and trip.currentLeg.polestarKind == "walk")
+plan(trip)
+assert(context.walkCost(1, 0, 0, true, 20) >= 1800 and trip.currentLeg.polestarKind == "fly")
+f.drain()
+assert(repriced == 1, "The same path continually requested replanning")
+
 print("Polestar sparse measurements, verified refusals, policy/floor/origin invalidation and bounded reuse passed")

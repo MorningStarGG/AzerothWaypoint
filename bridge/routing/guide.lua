@@ -496,6 +496,14 @@ function NS.SetGuideRouteTarget(record, target, providerKey, mapID, x, y, title)
     set(recordTarget, "iconHintQuestID", target.iconHintQuestID)
     set(recordTarget, "navigationArea", target.navigationArea)
     set(recordTarget, "navigationNpcID", target.navigationNpcID)
+    set(recordTarget, "keepBindReturn", target.keepBindReturn)
+    local approachChanged = recordTarget.approachMapID ~= target.approachMapID
+        or recordTarget.approachX ~= target.approachX or recordTarget.approachY ~= target.approachY
+        or recordTarget.approachHeight ~= target.approachHeight
+    set(recordTarget, "approachMapID", target.approachMapID)
+    set(recordTarget, "approachX", target.approachX)
+    set(recordTarget, "approachY", target.approachY)
+    set(recordTarget, "approachHeight", target.approachHeight)
     set(recordTarget, "navigationHeight", target.navigationHeight)
     set(recordTarget, "navigationContinent", target.navigationContinent)
     for _, key in ipairs({ "destinationName", "destinationKind", "destinationAction", "destinationPurpose" }) do
@@ -526,6 +534,7 @@ function NS.SetGuideRouteTarget(record, target, providerKey, mapID, x, y, title)
         for index = 1, #record.legs do
             changed = NS.ApplyGuideDestinationPresentation(record.legs[index], recordTarget) or changed
         end
+        if approachChanged then NS.Internal.RouteWalking.ApplyGuideApproach(record.legs, recordTarget) end
     end
     return NS.ApplyGuideDestinationPresentation(record.currentLeg, recordTarget) or changed
 end
@@ -560,6 +569,7 @@ local function SameGuideRecordTarget(record, target, providerKey)
         and NormalizeProviderKey(record.guideProvider) == providerKey
         and IsSameGuideRouteTarget(record.target, target)
         and record.target.navigationNpcID == target.navigationNpcID
+        and record.target.keepBindReturn == target.keepBindReturn
         and record.target.navigationHeight == target.navigationHeight
         and record.target.navigationContinent == target.navigationContinent
         and (sameStep or sameInteraction)

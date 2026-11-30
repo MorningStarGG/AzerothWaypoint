@@ -65,4 +65,21 @@ ready=true;NS.RefreshSpecialActionButtonPresentation();assert(icon.texture==1344
 fail=true;Show(hearth,unknown)
 fail=false;Show(hearth,134414)
 assert(hearth.securePayload=="item:6948" and hearth.itemID==6948)
+local tick, canceled
+C_Timer.NewTicker = function(_, callback)
+    tick, canceled = callback, false
+    return { Cancel = function() canceled = true end }
+end
+local now = 100
+GetTime = function() return now end
+hearth.readyAt = now + 3
+NS.State.routing.specialActionState = hearth
+NS.ApplySpecialAction(hearth)
+assert(not button.attributes.type and tick and not canceled, "A waiting action was armed")
+now = now + 1
+tick()
+assert(not button.attributes.type and not canceled)
+now = now + 2
+tick()
+assert(button.attributes.type == "item" and canceled, "The current wait failed to become executable")
 print("Travel icons: backend-produced Hearthstone, IDs/strings/links/toys/spells, numeric/path/atlas artwork, late data and secure payload preservation passed")

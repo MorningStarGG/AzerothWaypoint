@@ -131,6 +131,11 @@ local function ScheduleAfter(delay, fn)
     end
 end
 
+local function ActionWait(action)
+    local at = action and action.readyAt
+    return type(at) == "number" and math.max(0, at - GetTime()) or 0
+end
+
 local function IsNormalizedActionClick(isDown)
     local useDown = false
     if type(C_CVar) == "table" and type(C_CVar.GetCVarBool) == "function" then
@@ -504,6 +509,7 @@ local function GetOrCreateSecureButton()
     secureButton:HookScript("OnClick", function(_, button, isDown)
         if button == "LeftButton" and state.routing.specialActionPresented == true and IsNormalizedActionClick(isDown) then
             local action = state.routing.specialActionState
+            if ActionWait(action) > 0 then return end
             if type(action) == "table" and action.executionType == "equip" then
                 ExecuteEquipmentAction(action)
             else
@@ -699,6 +705,12 @@ local function ResolveActionText(action)
 end
 
 local function ResolveDisplayTitle(action)
+    local wait = ActionWait(action)
+    if wait > 0 then
+        local seconds = math.ceil(wait)
+        return string.format("Wait %d:%02d, then %s", math.floor(seconds / 60), seconds % 60,
+            ResolveActionText(action) or "")
+    end
     local presentation = state.routing and state.routing.presentationState or nil
     if type(presentation) == "table" and type(presentation.carrierTitle) == "string" and presentation.carrierTitle ~= "" then
         return presentation.carrierTitle
@@ -904,7 +916,7 @@ local function ShowSecureActionVisuals(action)
     ApplySpecialActionCombatStateDriver(btn)
     ApplyActionIconVisual(action)
     SetTomTomArrowVisible(mode ~= "replace_arrow")
-    SetSpecialActionLabel(action, mode ~= "replace_arrow" or not EnsureTomTomTitleVisible())
+    SetSpecialActionLabel(action, ActionWait(action) > 0 or mode ~= "replace_arrow" or not EnsureTomTomTitleVisible())
     btn:Show()
     state.routing.specialActionPresented = true
     state.routing.specialActionPresentedSig = action.sig
@@ -961,7 +973,14 @@ end
 
 -- Removing the button does not end a cast the player already started.
 -- Cast events and the click's safety timers release the planner.
+local actionWaitTimer, waitingAction
+local function CancelActionWait()
+    if actionWaitTimer then actionWaitTimer:Cancel() end
+    actionWaitTimer, waitingAction = nil, nil
+end
+
 function NS.DisarmSpecialActionButton()
+    CancelActionWait()
     state.routing.pendingSpecialAction = nil
     if IsCombatLocked() then
         state.routing.pendingSpecialActionClear = true
@@ -1022,6 +1041,28 @@ function NS.ApplySpecialAction(action)
         state.routing.pendingSpecialActionClear = nil
         return
     end
+
+    if ActionWait(action) > 0 then
+        ClearSecureActionAttributes()
+        ShowSecureActionVisuals(action)
+        if waitingAction ~= action and C_Timer and C_Timer.NewTicker then
+            CancelActionWait()
+            waitingAction = action
+            actionWaitTimer = C_Timer.NewTicker(1, function()
+                if waitingAction ~= action then return end
+                if state.routing.specialActionState ~= action or IsCombatLocked() then
+                    CancelActionWait()
+                elseif ActionWait(action) > 0 then
+                    SetSpecialActionLabel(action, state.routing.specialActionPresented == true)
+                else
+                    CancelActionWait()
+                    NS.ApplySpecialAction(action)
+                end
+            end)
+        end
+        return
+    end
+    CancelActionWait()
 
     local btn = GetOrCreateSecureButton()
     if isEquipmentAction then
@@ -1116,6 +1157,7 @@ combatFrame:RegisterUnitEvent("UNIT_SPELLCAST_FAILED", "player")
 combatFrame:RegisterUnitEvent("UNIT_SPELLCAST_FAILED_QUIET", "player")
 combatFrame:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
     if event == "PLAYER_REGEN_DISABLED" then
+        CancelActionWait()
         if state.routing.specialActionPresented then
             state.routing.pendingSpecialAction = state.routing.specialActionState
             ResetSpecialActionPresentation()

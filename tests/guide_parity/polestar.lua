@@ -13,7 +13,7 @@ local function upvalue(fn, name, value)
 end
 
 return function(f, guide, client)
-    local state = { manual = {}, skipped = {}, views = {}, unavailable = {}, lost = {}, pinnedQuests = {} }
+    local state = { manual = {}, skipped = {}, whenPassed = {}, views = {}, unavailable = {}, lost = {}, pinnedQuests = {} }
     local ns = { L = setmetatable({}, { __index = function(_, k) return k end }), GuideTexts = {},
         RegisterDefaults = noop, RegisterMigration = noop, RegisterEvent = noop, OnInit = noop, OnLogin = noop,
         On = noop, Off = noop,

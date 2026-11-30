@@ -363,4 +363,32 @@ tick(41)
 assert(searches == count + 1, "An unchanged origin spent another budget")
 y = 92; tick()
 assert(searches == count + 2, "Eligible movement did not retry the paused repair")
+-- Arriving at the cave mouth can publish the interior approach only after
+-- the walking backend proves the portal's height and endpoint.
+local function CaveIntent()
+    return { entrance = { mapID = 1, x = .39, y = .337 },
+        portal = { mapID = 1, x = .35, y = .235, navigationHeight = 166 },
+        instanceName = "Blackmaw Hold", travelType = "dungeon" }
+end
+r.Compat.GetPlayerWorldPosition = function() return 1, 390, 337 end
+r.Compat.GetPlayerUnitPosition = function() return 390, 337, 136, 1 end
+local function CavePlan(p)
+    return { { kind = "walk", from = { c = 1, map = 1, wx = 390, wy = 337, z = 136 }, to = p.target } }
+end
+local function CaveWalk(height)
+    local job
+    Polestar_NavEngine.Find = function(_, _, _, callback) job = callback; return {} end
+    local goal = fixture.target("Inside Blackmaw Hold")
+    goal.mapID, goal.x, goal.y = 2, .4, .5
+    record = fixture.run(goal, CavePlan, CaveIntent())
+    assert(record.currentLeg.x == .39 and record.legs[#record.legs].mapID == 2)
+    backend.PollNavigationLeg(record)
+    assert(job, "A walk from the cave mouth to the portal was not requested")
+    job({ { x = 390, y = 337, z = 136 }, { x = 365, y = 300, z = 155 }, { x = 350, y = 235, z = height } })
+end
+CaveWalk(80)
+assert(record.currentLeg.x == .39, "A cave route ending on the wrong floor replaced the entrance")
+CaveWalk(166)
+local legs = record.legs
+assert(legs[#legs - 1].x == .35 and legs[#legs - 1].polestarTo.z == 166 and legs[#legs].mapID == 2)
 print("Fixed Polestar corners, shared carrier presentation, passage/lift legs, async safety, combat and idle churn passed")

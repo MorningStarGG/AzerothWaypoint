@@ -48,7 +48,7 @@ local categories = {
     kill="kill", collect="collect", ["goto"]="travel", talk="talk", interact="click", use="use", sethome="bind",
     hearth="hearth", die="travel", getfp="learnflight", fly="flight", enter="travel", train="learn", buy="buy",
     auction="buy", vendor="buy", level="level", money="note", task="note", note="note", skill="learn", learn="learn",
-    cast="cast", buff="cast", craft="craft", rep="complete", explore="travel", achieve="achieve", wait="note",
+    cast="cast", buff="cast", craft="craft", spec="learn", rep="complete", explore="travel", achieve="achieve", wait="note",
 }
 for verb, action in pairs(categories) do
     local fact = assert(P.Resolve(r, { t = verb, text = "Native instruction (keep this condition)", status = "active" }))
@@ -103,4 +103,84 @@ leftOut[1].text = "Changed native explanation"
 assert(rows[#rows].tips[1].text == copiedReason, "Native explanation table escaped into cached rows")
 api.Schedule("native_update"); f.drain()
 assert(api.GetSnapshot().steps[1].rows[#rows].tips[1].text:find("Changed native explanation", 1, true))
-print("Polestar update: portal membership, airship arrival, all native verbs, cached views and explanations passed")
+-- The hint and the work share a native goal. The route must own the work
+-- even when the arrow's handoff coordinates change.
+local getWaypoint = r.Engine.GetWaypoint
+r.Engine.GetWaypoint = function()
+    local wp = getWaypoint()
+    return { stepIndex = wp.stepIndex, goalIndex = wp.goalIndex, via = 3, map = 1, x = 22, y = 30,
+        work = { map = 1, x = 75, y = 60, z = 18 }, z = 4, keepHearth = true }
+end
+api.Schedule("hint"); f.drain()
+local target = assert(api.GetSnapshot().target)
+assert(target.x == .75 and target.y == .60 and target.approachX == .22
+    and target.navigationHeight == 18 and target.approachHeight == 4 and target.keepBindReturn)
+
+local riding = 11.2
+r.Nav.travel.GroundSpeed = function(onFoot) return onFoot and 7 or riding end
+r.Nav.BoundInn = function() return { c = 1, map = 1, wx = 400, wy = 400 } end
+C_Item.GetItemCooldown = function() return GetTime() - 5, 90 end
+local start = { c = 1, wx = 500, wy = 500, map = 1 }
+r.Nav.PlanRoute = function(p)
+    context = p
+    if p.noHearth then return { { kind = "walk", from = start, to = p.target } } end
+    return { { kind = "hearth", item = 6948, from = start, to = p.hearth, label = "Hearth to the inn" } }
+end
+NS.record = { target = { keepBindReturn = true } }
+backend.PlanRoute(NS.record, 1, .85, .85, "Work")
+assert(context.speed == 11.2 and context.noHearth and context.hearthWait == 85)
+assert(not NS.record.currentLeg.specialAction)
+local valid, base = NS.validator(); assert(valid)
+riding = 14
+valid, haveItem = NS.validator(); assert(valid and base ~= haveItem)
+NS.record = {}
+backend.PlanRoute(NS.record, 1, .85, .85, "Work")
+assert(context.speed == 14 and NS.record.currentLeg.specialAction.readyAt == GetTime() + 85)
+
+-- Native profession models supply the rows and native commands own choices.
+local getView, selectGoal = r.Engine.GetStepView, nil
+local selectedWay
+r.Engine.GetStepView = function(i, shared)
+    local view = getView(i, shared)
+    view.goals = { { index = 1, t = "spec", text = "Gnomish Engineering", spell = 20219, status = "active" } }
+    return view
+end
+r.Engine.GetWaypoint = function() end
+r.Engine.GuideKind = function() return "profession" end
+r.Engine.KindModel = function(region, view, kind)
+    assert(kind == "profession" and view.index == 1)
+    if region == "meter" then return { pair = {
+        { name = "Mining", value = 100, max = 150 }, { name = "Engineering", value = 80, max = 150 },
+    } } end
+    if region == "choice" then return { covers = { 1 }, options = {
+        { name = "Gnomish Engineering", goalIndex = 1, spell = 20219 },
+    } } end
+    if region == "get" then return { items = { { name = "Copper Bar", item = 2840, have = 3, need = 4, ways = {
+        { way = "buy", goalIndex = 2 }, { way = "gather", goalIndex = 3 },
+    } } } } end
+end
+r.Engine.ToggleGoal = function(_, goal) selectGoal = goal; return true end
+r.Materials = { SetWay = function(_, item, way) selectedWay = { item, way }; return true end }
+api.Schedule("profession"); f.drain()
+local profession = api.GetSnapshot()
+local byText = {}
+for _, row in ipairs(profession.steps[1].rows) do byText[row.text] = row end
+assert(byText["Mining 100/150"] and byText["Engineering 80/150"] and byText["Copper Bar 3/4"])
+local spec = assert(byText["Gnomish Engineering"])
+assert(spec.tooltipKind == "spell" and spec.tooltipID == 20219)
+assert(api.RunRowAction(spec.interaction) and selectGoal == 1)
+assert(api.RunRowAction(byText["Buy at the Auction House"].interaction) and selectedWay[1] == 2840
+    and selectedWay[2] == "buy")
+f.drain()
+assert(api.GetSnapshot() == profession, "An unchanged profession observer rebuilt the Viewer")
+
+local search = NS.Internal.ServiceSearch
+r.Nav.nearby.KINDS = { { key = "riding" } }
+r.Codex = { IsLoaded = function() return true end }
+r.Nav.nearby.Find = function(key)
+    assert(key == "riding")
+    return { map = 1, x = 25, y = 40, name = "Eligible riding trainer" }
+end
+assert(search.Request(search.Query("riding"), "polestar"))
+assert(NS.manual.title == "Eligible riding trainer")
+print("Polestar update: native goals, continuation identity, riding, cooldown, and profession choices passed")

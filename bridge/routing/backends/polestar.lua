@@ -31,6 +31,19 @@ local function Ready(start, duration)
     return start <= 0 or duration <= 1.5 or start + duration <= GetTime()
 end
 
+local function GroundSpeed(r, onFoot)
+    local speed = P.Call(r.Nav.travel, "GroundSpeed", onFoot)
+    return Finite(speed) and speed > 0 and speed or 7
+end
+
+local function HearthCooldown()
+    local cooldown = C_Item and C_Item.GetItemCooldown or C_Container and C_Container.GetItemCooldown
+    if not cooldown then return nil end
+    local ok, start, duration = pcall(cooldown, 6948)
+    if not ok or not Finite(start) or not Finite(duration) then return nil end
+    return Ready(start, duration) and 0 or math.max(0, start + duration - GetTime())
+end
+
 local function TeleportReady(action)
     if not Finite(action.ready) then return nil end
     -- Compat can replace an inaccessible cooldown with zero. Do not turn
@@ -235,6 +248,7 @@ local function TravelContext(r, mapID, x, y, title, record)
     local timed = P.Call(r.Compat, "QuestTimerRunning") == true
     local escort = P.Call(r.Engine, "EscortRunning") == true
     local context = {
+        sampledAt = GetTime(),
         c = c,
         wx = wx,
         wy = wy,
@@ -250,7 +264,8 @@ local function TravelContext(r, mapID, x, y, title, record)
         items = items,
         level = UnitLevel("player"),
         maybe = function(node) return P.Call(r.Nav, "TaxiMaybe", node.id) == true end,
-        speed = 7,
+        speed = GroundSpeed(r, ghost or escort),
+        noHearth = record and (record.target or record).keepBindReturn == true or nil,
         walkOnly = ghost or escort,
         places = {}
     }
@@ -272,11 +287,10 @@ local function TravelContext(r, mapID, x, y, title, record)
     if not ghost and not timed and not escort and not Combat() then
         local boundInn = Point(P.Call(r.Nav, "BoundInn"))
         local count = P.Call(r.Compat, "GetItemCount", 6948)
-        local fn = C_Item and C_Item.GetItemCooldown or C_Container and C_Container.GetItemCooldown
-        local ok, start, duration = false, nil, nil
-        if fn then ok, start, duration = pcall(fn, 6948) end
-        if count and not Secret(count) and count > 0 and ok and Ready(start, duration) then
+        local wait = HearthCooldown()
+        if Finite(count) and count > 0 and wait ~= nil then
             context.hearth = boundInn
+            context.hearthWait = wait > 0 and wait or nil
             context.hearthName = P.Call(r.Compat, "GetBindLocation")
             context.hearthLength = P.Call(r.Compat, "GetItemBaseCooldown", 6948)
         end
@@ -286,7 +300,7 @@ local function TravelContext(r, mapID, x, y, title, record)
             context.teleports = {}
             for _, action in ipairs(list) do
                 local ready = TeleportReady(action)
-                if ready then
+                if ready and not (action.bind and context.noHearth) then
                     local to = action.bind and boundInn or action.to
                     if to then
                         if action.bind then
@@ -329,7 +343,7 @@ local function GraphFingerprint(data)
     if graphFingerprint then return graphFingerprint end
     local parts = { tostring(data.build), tostring(graphEpoch) }
     local keys = { "id", "kind", "npc", "class", "faction", "item", "map", "wx", "wy", "z", "ab", "ba", "waitA", "waitB",
-        "seconds" }
+        "seconds", "race" }
     local function point(node)
         for _, key in ipairs(keys) do parts[#parts + 1] = tostring(node and node[key]) end
     end
@@ -410,7 +424,9 @@ local function Snapshot(record)
     parts[#parts + 1] = tostring(UnitLevel("player"))
     parts[#parts + 1] = tostring(UnitIsGhost and UnitIsGhost("player"))
     parts[#parts + 1] = tostring(P.Call(r.Compat, "QuestTimerRunning"))
-    parts[#parts + 1] = tostring(P.Call(r.Engine, "EscortRunning"))
+    local escort = P.Call(r.Engine, "EscortRunning") == true
+    parts[#parts + 1] = tostring(escort)
+    parts[#parts + 1] = tostring(GroundSpeed(r, escort or (UnitIsGhost and UnitIsGhost("player"))))
     local list = P.Call(r.Transit, "Teleports")
     if P.Call(r, "Get", "nav.teleports") and not list then return false end
     if list ~= nil and type(list) ~= "table" then return false end
@@ -868,6 +884,7 @@ local function Translate(r, route, final, intent, worldEndpoint, context)
             polestarTo = Point(to),
             polestarKind = step.kind,
             polestarHandmade = step.handmade == true,
+            polestarSeconds = Finite(step.seconds) and step.seconds or nil,
             routeGeometryKey = GeometryKey(source) .. ":" .. GeometryKey(to) .. ":" .. tostring(step.handmade == true)
         }
         if carrier then leg.activationCoords = { mapID = map, x = x, y = y } end
@@ -928,6 +945,14 @@ local function Translate(r, route, final, intent, worldEndpoint, context)
             end
         end
         if action then
+            local wait = step.kind == "hearth" and context and context.hearthWait or nil
+            if step.spell and context then
+                for _, cast in ipairs(context.teleports or {}) do
+                    if cast.spell == step.spell then
+                        wait = cast.ready; break
+                    end
+                end
+            end
             local id = step.spell or step.item
             if not Finite(id) or id <= 0 then return nil end
             local ty = step.spell and "spell" or "item"
@@ -939,7 +964,8 @@ local function Translate(r, route, final, intent, worldEndpoint, context)
                 itemID = step.item,
                 semanticKind = kind,
                 activationMode = "portable",
-                routeDependency = { kind = ty, id = id }
+                routeDependency = { kind = ty, id = id },
+                readyAt = Finite(wait) and wait > 0 and (context.sampledAt + wait) or nil
             }
             local am, ax, ay = Coord(r, to)
             if am then leg.specialAction.arrivalCoords = { mapID = am, x = ax, y = ay } end
@@ -997,6 +1023,7 @@ local function SameRemainingItinerary(record, state, legs)
         end
         local a, b = old.specialAction, leg.specialAction
         if (a and a.secureType) ~= (b and b.secureType) or (a and a.securePayload) ~= (b and b.securePayload)
+            or math.abs((a and a.readyAt or 0) - (b and b.readyAt or 0)) > 1
             or (old.taxi and old.taxi.nodeID) ~= (leg.taxi and leg.taxi.nodeID)
             or (old.taxi and old.taxi.offerSerial) ~= (leg.taxi and leg.taxi.offerSerial)
             or (old.taxi and old.taxi.offerMap) ~= (leg.taxi and leg.taxi.offerMap)
@@ -1035,14 +1062,44 @@ local function PlanRoute(record, mapID, x, y, title)
     local entrance = intent and intent.entrance
     local planning = entrance or destination
     local context = r and backend.IsAvailable() and
-        TravelContext(r, planning.mapID, planning.x, planning.y, title, not entrance and record or nil)
+        TravelContext(r, planning.mapID, planning.x, planning.y, title, record)
+    if context and entrance then context.target.z = entrance.navigationHeight end
     state.context = context
     state.taxiOfferKey = context and TaxiOfferKey(context.taxiOffer, context.taxiSerial)
     state.walking = r and P.Call(r, "Get", "nav.navRouting") == true
     local route
+    local portal = intent and intent.portal
+    if context and portal and state.walking and not combat then
+        local c, wx, wy = P.Call(r.Compat, "MapToWorld", portal.mapID, portal.x * 100, portal.y * 100)
+        if Finite(c) and Finite(wx) and Finite(wy) then
+            state.portal = {
+                mapID = portal.mapID,
+                x = portal.x,
+                y = portal.y,
+                world = { c = c, wx = wx, wy = wy, z = portal.navigationHeight, map = portal.mapID }
+            }
+        end
+    end
     if context and backend.IsAvailable() and P.Call(r, "Get", "nav.travel") then
-        local cached = not combat and measures[MeasureKey(r, context)]
-        if cached then context.walkCost = CostLookup(cached) end
+        local key = not combat and MeasureKey(r, context)
+        local cached = key and measures[key]
+        local previous = states[record._routePlanAttempt.owner]
+        local priced = previous and previous.walkReprice
+        if priced and priced.key == key
+            and Walking.OriginMatches(priced, context.c, context.wx, context.wy, context.z, 25) then
+            state.walkReprice = priced
+        end
+        local measure = cached and CostLookup(cached)
+        if state.walkReprice then
+            context.walkCost = function(c, x, y, start, z)
+                if start and Walking.OriginMatches(priced, c, x, y, z, 25) then
+                    return priced.yards, priced.yards, true
+                end
+                if measure then return measure(c, x, y, start, z) end
+            end
+        else
+            context.walkCost = measure
+        end
         local ok, result = pcall(r.Nav.PlanRoute, context)
         if not ok then return NS.RouteSpecials.CompletePlan(record, "polestar", "failed", nil, "planner_error") end
         route = result
@@ -1123,8 +1180,9 @@ function backend.AdoptPlan(attempt, owner, result)
             if s.refreshGeometry and s.walking then
                 InvalidateWalkingGeometry(owner, old)
             end
-            old.context, old.destination = s.context, s.destination
+            old.context, old.destination, old.walkReprice = s.context, s.destination, s.walkReprice
             old.taxiOfferKey = s.taxiOfferKey
+            old.portal = s.portal
             old.graphEpoch, old.level = s.graphEpoch, s.level
             old.areaRefreshPending = nil
             if s.route and s.walking and not Combat() then Measure(Runtime(), owner, old, s.context, s.route) end
@@ -1214,7 +1272,7 @@ local function LiftStages(points, map)
     return result
 end
 
-local function FixedWalk(r, state, points, px, py, approachOnly)
+local function FixedWalk(r, state, points, px, py, approachOnly, target)
     if not ValidWalkPoints(points) then return end
     state.xs, state.ys, state.zs, state.left, state.n = {}, {}, {}, {}, #points
     for i, point in ipairs(points) do state.xs[i], state.ys[i], state.zs[i] = point.x, point.y, point.z or false end
@@ -1267,6 +1325,7 @@ local function FixedWalk(r, state, points, px, py, approachOnly)
         end
     end
     fixed = LiftStages(fixed, goal.mapID)
+    Walking.InsertGuideApproach(fixed, target)
     if #fixed > 1 and (fixed[1].wx - state.startX) ^ 2 + (fixed[1].wy - state.startY) ^ 2 <= 5 ^ 2 then
         table.remove(
             fixed, 1)
@@ -1393,12 +1452,12 @@ local function WalkBudgetReady(record, state, leg, x, y)
     return false
 end
 
-local function RequestWalk(r, record, state, leg, path, c, px, py, recovery)
+local function RequestWalk(r, record, state, leg, path, c, px, py, recovery, portalGoal)
     if Combat() then
         state.owed = true; return
     end
     local group = leg.polestarPath or leg.polestarApproach
-    local goal = group and group.goal or leg
+    local goal = portalGoal or group and group.goal or leg
     if group and goal.routeLegKind == "destination" then goal.title = group.endpoint.title end
     local to = goal.polestarTo
     if not to or to.c ~= c or not Finite(to.wx) or not Finite(to.wy) then return end
@@ -1447,6 +1506,15 @@ local function RequestWalk(r, record, state, leg, path, c, px, py, recovery)
             end
             state.job = nil
             if not Eligible() then return end
+            if portalGoal then
+                local tail = ValidWalkPoints(points) and points[#points]
+                if not tail or (tail.x - to.wx) ^ 2 + (tail.y - to.wy) ^ 2 > 10 ^ 2
+                    or Finite(to.z) and (not Finite(tail.z) or math.abs(tail.z - to.z) > 10)
+                then
+                    state.token, state.goal = nil, nil
+                    return
+                end
+            end
             if not approachOnly and not ValidWalkPoints(points)
                 and CanApproachWithoutHeight(r, goal, group, reason, answer) then
                 -- This immediate, different search replaces the stationary
@@ -1474,7 +1542,8 @@ local function RequestWalk(r, record, state, leg, path, c, px, py, recovery)
             end
             state.quickRetryAt = not usable and not state.quickRetried and reason == "no safe walking route"
                 and not (type(answer) == "table" and answer.blockedReason) and GetTime() + 2 or nil
-            local legs = FixedWalk(r, state, points, nx or px, ny or py, approachOnly)
+            local legs = FixedWalk(r, state, points, nx or px, ny or py, approachOnly, record.target)
+            local yards = state.left and state.left[1]
             state.xs, state.ys, state.zs, state.left, state.stages, state.n = nil, nil, nil, nil, nil, nil
             if not legs then
                 if reason == "budget" then
@@ -1483,7 +1552,7 @@ local function RequestWalk(r, record, state, leg, path, c, px, py, recovery)
                 if recovery then Walking.CompleteRecovery(state, recovery, false, state.walkingReason) end
                 state.failed = true; backend.counters.failed = backend.counters.failed + 1; return
             end
-            if not NS.ReplaceActiveRouteLegs(record, leg, generation, legs, group and group.endpoint) then
+            if not NS.ReplaceActiveRouteLegs(record, leg, generation, legs, not portalGoal and group and group.endpoint) then
                 if Current(record, state) then
                     state.owed = true
                     if NS.RequestRouteNavigationProgress then
@@ -1497,7 +1566,23 @@ local function RequestWalk(r, record, state, leg, path, c, px, py, recovery)
             ReleasePastGeometry(record, group)
             state.generation, state.failed = record._routeAcceptedPlanGeneration, nil
             backend.counters.expanded = backend.counters.expanded + 1
-            C_Timer.After(0, function() if Current(record, state) then NS.RecomputeCarrier() end end)
+            if portalGoal then state.portal = nil end
+            local repriced = false
+            if not state.walkReprice and not approachOnly and not (type(answer) == "table" and answer.reached)
+                and goal.routeLegKind == "destination" and group == nil and Finite(yards)
+                and Finite(goal.polestarSeconds) and yards / state.context.speed > goal.polestarSeconds + 20
+                and P.Call(r, "Get", "nav.travel") then
+                local key = MeasureKey(r, state.context, options)
+                if key then
+                    state.walkReprice = { key = key, c = c, x = px, y = py, z = z, yards = yards }
+                    repriced = true
+                end
+            end
+            C_Timer.After(0, function()
+                if not Current(record, state) then return end
+                if repriced then NS.ScheduleActiveRouteRefresh("polestar_path_measured") end
+                NS.RecomputeCarrier()
+            end)
         end, options)
         if ok and state.token == token and token.stage == stage then
             state.job = handle
@@ -1704,6 +1789,26 @@ function backend.PollNavigationLeg(record, sampled, c, px, py, height, observedA
         local path = state.path
         if not path or state.job then return false end
         local group = leg.polestarPath
+        local portal = state.portal
+        if portal and not state.portalTried and leg.kind == "entrance" and portal.world.c == c
+            and (px - to.wx) ^ 2 + (py - to.wy) ^ 2 <= 25 ^ 2 then
+            state.portalTried = true
+            local endpoint = {
+                mapID = portal.mapID,
+                x = portal.x,
+                y = portal.y,
+                kind = "entrance",
+                title = leg.title,
+                routeLegKind = "carrier",
+                routeTravelType = leg.routeTravelType,
+                source = "polestar",
+                arrivalRadius = leg.arrivalRadius,
+                polestarKind = "walk",
+                polestarTo = portal.world
+            }
+            RequestWalk(r, record, state, leg, path, c, px, py, nil, endpoint)
+            return false
+        end
         if state.goal ~= leg and not (group or leg.polestarApproach) then state.quickRetried = nil end
         local quickRetry = not group and state.failed and state.quickRetryAt and GetTime() >= state.quickRetryAt
         if quickRetry then state.quickRetried, state.quickRetryAt = true, nil end
@@ -1910,7 +2015,7 @@ function backend.Initialize()
     end
     installGraphHooks()
     for _, event in ipairs({ "SPELL_UPDATE_COOLDOWN", "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED", "SPELLS_CHANGED",
-        "HEARTHSTONE_BOUND", "PLAYER_LEVEL_UP", "QUEST_LOG_UPDATE",
+        "HEARTHSTONE_BOUND", "PLAYER_LEVEL_UP", "SKILL_LINES_CHANGED", "QUEST_LOG_UPDATE",
         "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_LOGOUT", "ADDON_LOADED" }) do
         pcall(frame.RegisterEvent, frame, event)
     end

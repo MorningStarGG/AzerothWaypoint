@@ -69,4 +69,28 @@ do
 end
 collectgarbage("collect")
 assert(next(owners)==nil,"A retained leg display kept a discarded authority alive")
+assert(loadfile("bridge/routing/walking.lua"))()
+local walking = NS.Internal.RouteWalking
+GetTime = function() return 100 end
+NS.GetWorldPositionFromMapCoords = function(_, x, y) return 1, x * 100, y * 100 end
+local approach = { approachMapID = 1, approachX = .4, approachY = .2, approachHeight = 12 }
+local bend = { routeLegKind = "carrier" }
+walking.Bind(bend, {}, { c = 1, wx = 0, wy = 20, z = 12 }, { c = 1, wx = 80, wy = 20, z = 12 }, false)
+walking.ApplyGuideApproach({ bend }, approach)
+assert(bend.guideApproach and not bend.walking.required)
+NS.ResolveUserWaypointMapCoordsFromWorldPosition = function(x, y, map) return map, x / 100, y / 100 end
+local endpoint = { routeLegKind = "destination" }
+local points = {
+    { c = 1, wx = 0, wy = 20, z = 12, mapID = 1, x = 0, y = .2 },
+    { c = 1, wx = 80, wy = 20, z = 12, mapID = 1, x = .8, y = .2 },
+}
+local fixed = walking.BuildFixedLegs(points, endpoint, "fixture", nil, approach)
+assert(#fixed == 2 and fixed[1].x == .4 and not fixed[1].walking.required and fixed[#fixed] == endpoint,
+    "A verified approach should split only the existing path")
+approach.approachHeight = 80
+walking.ApplyGuideApproach({ bend }, approach)
+assert(not bend.guideApproach, "An approach on another floor took over this walk")
+approach.approachHeight, approach.approachX = 12, -.5
+walking.ApplyGuideApproach({ bend }, approach)
+assert(not bend.guideApproach, "A passed approach was added back to the walk")
 print("Walking display naming, purpose, cache, missing/localized names and ownership passed")

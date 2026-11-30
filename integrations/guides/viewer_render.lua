@@ -49,12 +49,26 @@ function Render.ShowTipGroupTooltip(anchor, title, tips)
     _G.GameTooltip:Show()
 end
 
-local function OnTipEnter(line) Render.ShowTipGroupTooltip(line, line._awpTipTitle, line._awpTips) end
+local tooltipSetters = { item = "SetItemByID", spell = "SetSpellByID" }
+local function OnTipEnter(line)
+    local tip = _G.GameTooltip
+    local method = tooltipSetters[line._awpTipKind]
+    if tip and method and type(tip[method]) == "function" then
+        tip:SetOwner(line, "ANCHOR_RIGHT")
+        tip[method](tip, line._awpTipID)
+        for _, note in ipairs(line._awpTips or {}) do tip:AddLine(note.text, 1, 1, 1, true) end
+        tip:Show()
+    else
+        Render.ShowTipGroupTooltip(line, line._awpTipTitle, line._awpTips)
+    end
+end
 local function OnTipLeave() if _G.GameTooltip then _G.GameTooltip:Hide() end end
 
-function Render.WireTipTooltip(line, title, tips)
+function Render.WireTipTooltip(line, title, tips, kind, id)
     if not line or type(line.SetScript) ~= "function" then return end
-    if type(tips) == "table" and #tips > 0 then
+    local typed = type(id) == "number" and id > 0 and tooltipSetters[kind] ~= nil
+    line._awpTipKind, line._awpTipID = typed and kind or nil, typed and id or nil
+    if typed or type(tips) == "table" and #tips > 0 then
         line._awpTipTitle, line._awpTips = title, tips
         line:SetScript("OnEnter", OnTipEnter)
         line:SetScript("OnLeave", OnTipLeave)
@@ -164,7 +178,7 @@ function Render.AddObjective(block, lineIndex, row)
     -- Heading fonts can differ in height. Measure after applying the role,
     -- including when a pooled heading becomes a normal objective again.
     local reflowSize = NS.GetGuideTrackerViewerTextSize
-    and
+        and
         NS.GetGuideTrackerViewerTextSize(key,
             row.role == "heading" and "heading" or row.kind == "tip" and "tip" or "body") ~= nil
     if fullHeight or reflowRole or reflowSize then

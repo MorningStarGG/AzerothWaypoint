@@ -567,7 +567,7 @@ local function RequestWalk(record, state, q, edge, c, x, y, z, recovery)
         local endpoint = {}
         for key, value in pairs(original) do endpoint[key] = value end
         local walkingTitle = edge.kind == "road" and "Follow the road" or "Follow the path"
-        local legs = Walking.BuildFixedLegs(points, endpoint, backend.id, walkingTitle)
+        local legs = Walking.BuildFixedLegs(points, endpoint, backend.id, walkingTitle, record.target)
         if #legs == 1 and not endpoint.walking then return Straight("straight") end
         local group = endpoint.walking.group
         group.terrainLeg, group.first, group.startX, group.startY = original, points[1], startX, startY

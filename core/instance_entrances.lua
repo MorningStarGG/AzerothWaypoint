@@ -4,7 +4,7 @@
 --
 -- Resolves entrances for instance routes and identifies their travel icons.
 -- The final waypoint keeps its interior coordinates. Blizzard entrance data
--- has priority, followed by Farstrider and Mapzeroth. The caller can retry
+-- has priority, followed by Farstrider, Polestar and Mapzeroth. The caller can retry
 -- when map information is still unavailable.
 
 local NS = _G.AzerothWaypointNS
@@ -379,6 +379,45 @@ local function FindFarstriderInstanceEntrance(lookup, gameMap, name)
     return { mapID = exterior, x = px, y = py, name = name }
 end
 
+-- Polestar 0.4.4 documents the cave mouth as a separate point from
+-- Blackmaw Hold's portal. Keep this approach for planners without a cave walk.
+local function PolestarEntrance(instanceMap, gameMap)
+    local runtime = NS.IsWoWForever() and rawget(_G, "Polestar")
+    local dungeons = runtime and runtime.Dungeons
+    if not dungeons or type(dungeons.ForMap) ~= "function" or type(dungeons.Get) ~= "function"
+        or InCombatLockdown and InCombatLockdown() then
+        return
+    end
+    local ok, key = pcall(dungeons.ForMap, instanceMap)
+    if not ok or not key then return end
+    local found, dungeon = pcall(dungeons.Get, key)
+    if not found or type(dungeon) ~= "table" or dungeon.map ~= instanceMap then return end
+    local point = dungeon.entrance
+    if type(point) ~= "table" or not IsExteriorMap(point.map)
+        or not FiniteNumber(point.x) or not FiniteNumber(point.y) then
+        return
+    end
+    local x, y = point.x / 100, point.y / 100
+    local exterior = VerifiedWorldPosition(point.map, x, y)
+    if not exterior or exterior == gameMap then return end
+    local portal = {
+        mapID = point.map,
+        x = x,
+        y = y,
+        name = dungeon.name,
+        raid = dungeon.kind == "raid",
+        navigationHeight = FiniteNumber(point.z) and point.z or nil
+    }
+    if instanceMap == 2974 and point.map == 1447
+        and math.abs(x - .35) <= AREA_POI_COORD_EPSILON and math.abs(y - .235) <= AREA_POI_COORD_EPSILON then
+        local mouthMap = VerifiedWorldPosition(point.map, .39, .337)
+        if mouthMap == exterior then
+            return { mapID = point.map, x = .39, y = .337, name = dungeon.name }, portal
+        end
+    end
+    return portal
+end
+
 local function FindExternalInstanceEntrance(instanceInfo, mapID, x, y)
     local api = rawget(_G, "FarstriderLibData_API")
     local lookup = type(api) == "table" and rawget(api, "GetInstanceEntrance")
@@ -386,7 +425,8 @@ local function FindExternalInstanceEntrance(instanceInfo, mapID, x, y)
     local journalID = instanceInfo.journalInstanceID
     local useFarstrider = type(lookup) == "function" and (journalID or instanceInfo.mapType == Enum.UIMapType.Dungeon)
     local useMapzeroth = data and (journalID or NS.IsWoWForever()) and data.HasWorld()
-    if not useFarstrider and not useMapzeroth then return end
+    local usePolestar = NS.IsWoWForever() and type(rawget(_G, "Polestar")) == "table"
+    if not useFarstrider and not useMapzeroth and not usePolestar then return end
 
     local gameMap = VerifiedWorldPosition(mapID, x, y)
     if not gameMap or gameMap <= 1 then return end
@@ -405,6 +445,10 @@ local function FindExternalInstanceEntrance(instanceInfo, mapID, x, y)
     if useFarstrider then
         local entrance = FindFarstriderInstanceEntrance(lookup, gameMap, instanceInfo.name)
         if entrance then return entrance end
+    end
+    if usePolestar then
+        local entrance, portal = PolestarEntrance(mapID, gameMap)
+        if entrance then return entrance, portal end
     end
     if useMapzeroth then
         local ok, entrance = pcall(data.FindInstanceEntrance, gameMap, journalID)
@@ -426,7 +470,7 @@ function NS.ResolveInstanceRouteIntent(destinationMapID, destinationX, destinati
     end
 
     local travelType = instanceInfo.travelType
-    local entrance = nil
+    local entrance, portal
     if type(instanceInfo.journalInstanceID) == "number" and instanceInfo.journalInstanceID > 0 then
         entrance = FindJournalInstanceEntrance(instanceInfo.parentMapID, instanceInfo.journalInstanceID)
     else
@@ -437,7 +481,7 @@ function NS.ResolveInstanceRouteIntent(destinationMapID, destinationX, destinati
     end
 
     if not entrance then
-        entrance = FindExternalInstanceEntrance(instanceInfo, destinationMapID, destinationX, destinationY)
+        entrance, portal = FindExternalInstanceEntrance(instanceInfo, destinationMapID, destinationX, destinationY)
     end
     if type(entrance) ~= "table" then
         return nil
@@ -457,6 +501,7 @@ function NS.ResolveInstanceRouteIntent(destinationMapID, destinationX, destinati
             title = title,
         },
         entrance = entrance,
+        portal = portal,
     }
 end
 

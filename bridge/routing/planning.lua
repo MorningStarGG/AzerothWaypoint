@@ -105,6 +105,7 @@ function Session:IsCurrent()
     return map == self.mapID and x == self.x and y == self.y
         and height == self.navigationHeight and continent == self.navigationContinent
         and (self.owner.target or self.owner).navigationNpcID == self.navigationNpcID
+        and (self.owner.target or self.owner).keepBindReturn == self.keepBindReturn
         and NS.IsActiveRouteRecord(self.owner, true)
 end
 
@@ -369,6 +370,18 @@ function Session:Commit(attempt, result)
     end
     if result.mode == "intentional_direct" and attempt.backendID ~= self.preferred then
         return self:FinishFailure(attempt.backendID, { reason = "planning_disabled" })
+    end
+    -- A guide can reserve its bind-point return even when planning falls
+    -- through to a backend without a native exclusion switch.
+    if owner.authority == "guide" and owner.target and owner.target.keepBindReturn then
+        for _, leg in ipairs(legs) do
+            local action = leg.specialAction
+            if leg.kind == "hearthstone" or leg.routeTravelType == "hearth"
+                or action and (action.itemID == 6948 or action.spellID == 556
+                    or action.semanticKind == "hearth" or action.semanticKind == "hearthstone") then
+                return self:FinishFailure(attempt.backendID, { reason = "guide_reserves_bind_return" })
+            end
+        end
     end
     local place = Sanctum and not retained and Sanctum.DestinationPlace(owner, self.mapID, self.x, self.y)
     if Sanctum and not retained and not geometry then
@@ -646,7 +659,8 @@ function NS.RequestRoutePlan(record, preferred, meta, kind, geometry)
     local session = record._routePlanning
     if session and (session.preferred ~= preferred or session.mapID ~= map or session.x ~= x or session.y ~= y
             or session.navigationHeight ~= height or session.navigationContinent ~= continent
-            or session.navigationNpcID ~= (record.target or record).navigationNpcID) then
+            or session.navigationNpcID ~= (record.target or record).navigationNpcID
+            or session.keepBindReturn ~= (record.target or record).keepBindReturn) then
         session:Cancel(); session = nil
     end
     if session and session.geometry and kind ~= "geometry" then
@@ -666,6 +680,7 @@ function NS.RequestRoutePlan(record, preferred, meta, kind, geometry)
         }, Session)
         session.navigationHeight, session.navigationContinent = height, continent
         session.navigationNpcID = (record.target or record).navigationNpcID
+        session.keepBindReturn = (record.target or record).keepBindReturn
         session.queue = Scheduling.CreateCoalescer(function() session:Drive() end)
         session.recoveryQueue = Scheduling.CreateCoalescer(function() session.queue:Request() end, 0.35)
         session.playerMapID = NS.GetPlayerMapID()

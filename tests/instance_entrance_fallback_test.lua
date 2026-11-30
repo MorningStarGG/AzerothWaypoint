@@ -60,4 +60,25 @@ wrongMap = true
 assert(not route(90), "Wrong UI map round-trip was accepted")
 wrongMap, wrongSpace = false, true
 assert(not route(90) and not route(92), "Shared outdoor or indoor micro maps used the fallback")
-print("Verified instance entrance fallback, Blizzard precedence, faction and map identity passed")
+wrongSpace = false
+NS.IsWoWForever = function() return true end
+maps[1447], maps[2974] = { name = "Azshara", mapType = 3 }, { name = "Blackmaw Hold", mapType = 4, parentMapID = 1447 }
+C_Map.GetWorldPosFromMapPos = function(map, pos)
+    return maps[map].mapType == 3 and 1 or 555, CreateVector2D(pos.x * 1000, pos.y * 1000)
+end
+local ready = false
+Polestar = { Dungeons = {
+    ForMap = function(map) if ready and map == 2974 then return "blackmaw-hold" end end,
+    Get = function()
+        return { map = 2974, name = "Blackmaw Hold", entrance = { map = 1447, x = 35, y = 23.5, z = 166 } }
+    end,
+} }
+assert(route(2974).entrance.mapID == 11, "Polestar replaced an available Farstrider entrance")
+FarstriderLibData_API.GetInstanceEntrance = function() end
+assert(not route(2974), "Unloaded Codex supplied an entrance")
+ready = true
+local blackmaw = assert(route(2974))
+assert(blackmaw.entrance.x == .39 and blackmaw.entrance.y == .337)
+assert(blackmaw.portal.x == .35 and blackmaw.portal.y == .235 and blackmaw.portal.navigationHeight == 166)
+assert(blackmaw.final.mapID == 2974 and blackmaw.final.x == .4)
+print("Verified instance entrance fallback, provider precedence, faction, map identity and separated approach passed")

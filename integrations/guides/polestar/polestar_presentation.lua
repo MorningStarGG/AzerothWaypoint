@@ -60,14 +60,14 @@ local actions = {
     buy = "buy", auction = "buy", vendor = "buy", die = "travel", enter = "travel",
     getfp = "learnflight", task = "note", note = "note",
     level = "level", money = "note", wait = "note", abandon = "info", destroy = "info",
-    deposit = "use", equip = "use", buff = "cast", skill = "learn", learn = "learn",
+    deposit = "use", equip = "use", buff = "cast", skill = "learn", learn = "learn", spec = "learn",
     rep = "complete", achieve = "achieve",
 }
 local travel = { travel = "travel", flight = "taxi", ship = "ship", zeppelin = "zeppelin", airship = "airship",
     tram = "travel", hearth = "hearth", bind = "inn", learnflight = "taxi" }
 local fields = { "index", "step", "group", "t", "status", "text", "verb", "subject", "subjectKind", "detail", "level",
     "note", "map", "x", "y", "f", "z", "quest", "oi", "npc", "npcName", "item", "spell", "object",
-    "tickable", "ticked", "folded", "header", "optional", "unavailable", "unavailableText",
+    "tickable", "ticked", "folded", "header", "optional", "specState", "unavailable", "unavailableText",
     "noticeText", "hearthText", "purposeText", "keptGreyText", "directText", "lost", "starterOf", "useItem", "entrance", "escort", "carriedTo",
     "xpLeft", "readyXp", "handInFirst", "dismissed", "alternatives", "spots", "spread", "exact" }
 local nestedFields = { "objectiveLines", "progress", "starter", "source", "party", "lvl", "rewards" }
@@ -243,6 +243,83 @@ function P.GoalFacts(runtime, view, goal)
     return copied, P.Resolve(runtime, copied, view.groups and view.groups[goal.group])
 end
 
+-- Native profession rows own the choices and counts they cover. Keep the
+-- regular guide rows for work the native models do not cover.
+function P.ProfessionRows(runtime, view, step, guide, epoch)
+    local engine = runtime.Engine
+    local rows, covered = {}, {}
+    local function model(region)
+        local result = P.Call(engine, "KindModel", region, view, "profession")
+        for _, index in ipairs(result and result.covers or EMPTY) do covered[index] = true end
+        return result
+    end
+    local function row(text, status, kind, id, detail)
+        if not text or text == "" then return end
+        local entry = { text = text, kind = "goal", action = "learn", status = status,
+            fullHeight = true, hideActions = true, tooltipKind = kind, tooltipID = id,
+            hoverTips = detail and { { text = detail, kind = "tip", status = "passive" } } or nil }
+        rows[#rows + 1] = entry
+        return entry
+    end
+    local meter = model("meter")
+    if meter then
+        for _, skill in ipairs(meter.pair or { meter }) do
+            local name = P.Text(skill.name)
+            if name then
+                local text = skill.learned == false and (name .. " (not learned)")
+                    or string.format("%s %d/%d", name, skill.value or 0, skill.max or 0)
+                row(text, "passive").role = "heading"
+            end
+        end
+    end
+    local choice = model("choice")
+    if choice then
+        local known
+        for _, option in ipairs(choice.options or EMPTY) do known = known or option.state == "known" end
+        row(P.Text(choice.title) or "Choose a specialization", "passive").role = "heading"
+        for _, option in ipairs(choice.options or EMPTY) do
+            local state = option.state == "known" and "Learned" or option.state == "picked" and "Selected"
+                or known and "Locked"
+            local name = P.Text(option.name)
+            local entry = name and row(state and (name .. " (" .. state .. ")") or name,
+                option.state == "known" and "complete" or "incomplete", "spell", option.spell, P.Text(option.note))
+            if entry and not known then
+                entry.interaction = { provider = "polestar", action = "profession_spec", guide = guide,
+                    step = view.index, goal = option.goalIndex, epoch = epoch }
+            end
+        end
+        if choice.skip then
+            local entry = row(P.Text(choice.skip.text), choice.skip.on and "complete" or "incomplete")
+            if entry and not known then
+                entry.interaction = { provider = "polestar", action = "profession_spec", guide = guide,
+                    step = view.index, goal = choice.skip.goalIndex, epoch = epoch }
+            end
+        end
+        row(P.Text(choice.note), "passive")
+    end
+    local get = model("get")
+    for _, item in ipairs(get and get.items or EMPTY) do
+        local name = P.Text(item.name)
+        if name then row(string.format("%s %d/%d", name, item.have or 0, item.need or 0),
+            item.done and "complete" or "incomplete", "item", item.item).role = "heading" end
+        for _, way in ipairs(item.ways or EMPTY) do
+            local label = P.Text(way.verb) or (way.way == "buy" and "Buy at the Auction House"
+                or way.way == "vendor" and "Buy from a vendor" or "Gather")
+            if way.npc and P.Text(way.npc) then label = label .. " ? " .. P.Text(way.npc) end
+            if way.current and #item.ways > 1 then label = label .. " (selected)" end
+            local entry = row(label, item.done and "complete" or "incomplete", "item", item.item)
+            if not item.done then
+                entry.interaction = { provider = "polestar", action = "profession_material", guide = guide,
+                    step = view.index, goal = way.goalIndex, epoch = epoch, item = item.item, way = way.way }
+            end
+        end
+    end
+    for _, original in ipairs(step.rows) do
+        if not (original.goalIndex and covered[original.goalIndex]) then rows[#rows + 1] = original end
+    end
+    step.rows = rows
+end
+
 local function CanShowGoal(goal)
     return goal and not goal.folded and goal.status ~= "na"
 end
@@ -324,7 +401,9 @@ function P.BuildStep(runtime, view, sticky)
         step.rows[#step.rows + 1] = { text = title, status = unavailable and "warning" or fact.status, kind = "goal",
             action = rowActions[fact.action] or fact.action, questID = fact.questID,
             goalIndex = goal.index, stepIndex = goal.step or view.index,
-            tickable = goal.tickable, ticked = goal.ticked, hoverTips = hover, tooltipTitle = title, useFullHeight = true }
+            tickable = goal.tickable, ticked = goal.ticked, hoverTips = hover, tooltipTitle = title, useFullHeight = true,
+            tooltipKind = goal.spell and "spell" or goal.item and "item",
+            tooltipID = goal.spell or goal.item }
         if subline and subline ~= title then
             step.rows[#step.rows + 1] = { text = subline, kind = "tip", role = "support",
                 status = unavailable and "warning" or "passive", fullHeight = true }

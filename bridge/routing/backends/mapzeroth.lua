@@ -1056,7 +1056,7 @@ local function StepToLeg(step, result, request, crossing)
     return leg
 end
 
-local function AppendWalkingLegs(legs, step, endpoint, nextStep)
+local function AppendWalkingLegs(legs, step, endpoint, nextStep, target)
     local points = step.walking
     local addon = Addon()
     local ok, named = Call(addon, "HasNodeName", step.nodeID)
@@ -1069,7 +1069,7 @@ local function AppendWalkingLegs(legs, step, endpoint, nextStep)
         (ok and named or approach or crossing) and step.name or nil,
         (ok and named or approach or crossing) and step.text or nil)
     for _, leg in ipairs(NS.Internal.RouteWalking.BuildFixedLegs(points, endpoint, "mapzeroth",
-        points and points.roads and "Follow the road" or "Follow the path")) do legs[#legs + 1] = leg end
+        points and points.roads and "Follow the road" or "Follow the path", target)) do legs[#legs + 1] = leg end
 end
 
 local function ApplyFinalMetadata(leg, request)
@@ -1145,7 +1145,7 @@ local function PlanRoute(record, mapID, x, y, title)
                 leg.arrivalGate = RouteSpecials.MakeWizardsSanctumArrivalGate()
             end
             if step.method == "walk" and not crossing then
-                AppendWalkingLegs(legs, step, leg, result.steps[index + 1])
+                AppendWalkingLegs(legs, step, leg, result.steps[index + 1], record.target)
             else
                 legs[#legs + 1] = leg
             end

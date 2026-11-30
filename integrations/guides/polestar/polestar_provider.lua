@@ -18,7 +18,9 @@ local epoch, presentationRevision = 0, 0
 local observation = Source.CreateObservation()
 local listeners, hooked = {}, setmetatable({}, { __mode = "k" })
 local required = { "GetGuide", "GetStepIndex", "GetStepView", "GetWaypoint", "GetTabs", "Prev", "Next", "Skip", "AimGoal" }
-local waypointFields = { "stepIndex", "goalIndex", "map", "x", "y", "f", "z", "r", "spot", "area", "search" }
+local workFields = { "map", "x", "y", "f", "z" }
+local waypointFields = { "stepIndex", "goalIndex", "map", "x", "y", "f", "z", "r", "spot", "area", "search", "via",
+    "keepHearth" }
 local readingHelpers = { "ReadingGoal", "GoalLine", "GoalSubline", "GoalDetail", "GroupName" }
 
 function API.GetRuntime()
@@ -45,11 +47,12 @@ local function ContentSignature(s, t)
         parts[#parts + 1] = tostring(step.index) .. (step.sticky and "s" or "")
         for _, row in ipairs(step.rows) do
             parts[#parts + 1] = table.concat({ row.goalIndex or "", row.stepIndex or "",
-                row.hereSerial or "", tostring(row.tickable), tostring(row.ticked) }, ":")
+                row.hereSerial or "", tostring(row.tickable), tostring(row.ticked),
+                row.tooltipKind or "", row.tooltipID or "" }, ":")
             local d = row.interaction
             if d then
                 parts[#parts + 1] = table.concat({ d.action, d.step, d.epoch, d.target or "", d.goal or "",
-                    d.tab or "", d.quest or "", d.answer or "" }, ":")
+                    d.tab or "", d.quest or "", d.answer or "", d.item or "", d.way or "" }, ":")
             end
         end
     end
@@ -58,6 +61,8 @@ local function ContentSignature(s, t)
     end
     if t then
         parts[#parts + 1] = tostring(t.navigationHeight) .. ":" .. tostring(t.navigationContinent)
+        parts[#parts + 1] = table.concat({ tostring(t.keepBindReturn), t.approachMapID or "",
+            t.approachX or "", t.approachY or "", t.approachHeight or "" }, ":")
         local area = t.navigationArea
         if area then
             parts[#parts + 1] = table.concat({ area.id, area.radius, area.arrivalRadius,
@@ -105,8 +110,10 @@ local function LevelReturn(d)
     local raw = step and step.goals and step.goals[d.goal]
     if not goal or goal.status == "done" or goal.status == "na" or goal.status == "skipped" or not raw then return end
     local back = P.Call(frame, "LevelBack", g, raw)
-    if type(back) == "table" and type(back.id) == "string" and tonumber(raw.level) then return back, tonumber(raw.level),
-            frame end
+    if type(back) == "table" and type(back.id) == "string" and tonumber(raw.level) then
+        return back, tonumber(raw.level),
+            frame
+    end
 end
 
 -- ============================================================
@@ -141,7 +148,9 @@ local function ResolveSkip(d)
     local g = P.Call(e, "GetGuide")
     local _, tab = P.Call(e, "GetTabs")
     if not e or not g or g.id ~= d.guide or epoch ~= d.epoch or tab ~= d.tab
-        or P.Call(e, "GetStepIndex") ~= d.current then return end
+        or P.Call(e, "GetStepIndex") ~= d.current then
+        return
+    end
     if d.action == "skip_step" then
         if d.step == d.current and d.step > 0 then return e.Skip end
         return
@@ -160,7 +169,7 @@ local function ResolveSkip(d)
         goal = view and view.goals and view.goals[d.goal]
     end
     if goal and goal.quest == d.quest and (d.restore or (goal.status ~= "done" and goal.status ~= "na"
-                and goal.status ~= "skipped")) then
+            and goal.status ~= "skipped")) then
         return e.SkipQuest
     end
 end
@@ -174,11 +183,31 @@ function API.GetQuestSkipAction(s, row)
     local restore = P.Call(e, "IsQuestSkipped", quest)
     if type(restore) ~= "boolean" or (not restore and (row.skippedQuest or row.status == "complete")) then return end
     return {
-        provider = "polestar", action = "skip_quest", guide = s.id, epoch = s.epoch, tab = s.activeTab,
-        current = s.rawCurrent, step = row.stepIndex, goal = row.goalIndex, here = row.hereSerial,
-        quest = quest, restore = restore, label = restore and "Restore This Quest" or "Skip This Quest",
+        provider = "polestar",
+        action = "skip_quest",
+        guide = s.id,
+        epoch = s.epoch,
+        tab = s.activeTab,
+        current = s.rawCurrent,
+        step = row.stepIndex,
+        goal = row.goalIndex,
+        here = row.hereSerial,
+        quest = quest,
+        restore = restore,
+        label = restore and "Restore This Quest" or "Skip This Quest",
         detail = not restore and "Polestar also skips quests that depend on this quest." or nil
     }
+end
+
+local function ResolveProfessionAction(d)
+    local r = API.GetRuntime()
+    local e = r and r.Engine
+    local g = P.Call(e, "GetGuide")
+    if not g or g.id ~= d.guide or epoch ~= d.epoch or P.Call(e, "GetStepIndex") ~= d.step then return end
+    local step = snapshot.steps and snapshot.steps[1]
+    for _, row in ipairs(step and step.rows or EMPTY) do
+        if row.interaction == d then return r, e end
+    end
 end
 
 function API.GetRowActionState(d)
@@ -189,11 +218,30 @@ function API.GetRowActionState(d)
     if d.action == "skip_quest" or d.action == "skip_step" then
         return ResolveSkip(d) ~= nil, "The guide entry changed. Open its menu again."
     end
+    if d.action == "profession_spec" or d.action == "profession_material" then
+        return ResolveProfessionAction(d) ~= nil, "The profession step changed."
+    end
     local back = LevelReturn(d)
     return back ~= nil and back.id == d.target, "The guide suggestion changed."
 end
 
 function API.RunRowAction(d)
+    if d.action == "profession_spec" or d.action == "profession_material" then
+        if InCombatLockdown() then return false, "This guide control is unavailable during combat." end
+        local r, e = ResolveProfessionAction(d)
+        if not r then return false, "The profession step changed." end
+        local result
+        if d.action == "profession_spec" then
+            result = P.Call(e, "ToggleGoal", d.step, d.goal)
+        elseif d.way == "vendor" then
+            result = P.Call(e, "AimGoal", d.step, d.goal)
+            if result then API.Activate() end
+        else
+            result = P.Call(r.Materials, "SetWay", d.guide, d.item, d.way)
+        end
+        if result then API.Schedule(d.action) end
+        return result == true
+    end
     if d.action == "skip_quest" or d.action == "skip_step" then
         if InCombatLockdown() then return false, "This guide control is unavailable during combat." end
         local skip = ResolveSkip(d)
@@ -278,9 +326,11 @@ local function AddLevelReturn(step, view, guideID)
                 local text = string.format(format, back.title or back.id, level)
                 d.label = text
                 local at = #step.rows + 1
-                for i, row in ipairs(step.rows) do if row.goalIndex == goal.index then
+                for i, row in ipairs(step.rows) do
+                    if row.goalIndex == goal.index then
                         at = i + 1; break
-                    end end
+                    end
+                end
                 table.insert(step.rows, at, {
                     text = text,
                     kind = "info",
@@ -332,6 +382,8 @@ local function Refresh()
     local view = g and P.Call(e, "GetStepView", at, true)
     local along, nearby = P.Call(e, "GetAlong"), P.Call(e, "GetWhileHereList")
     local wp = P.Call(e, "GetWaypoint")
+    local work = wp
+    if wp and wp.via then work = wp.work end
     local owner = g and type(wp) == "table" and wp.stepIndex and
         (wp.stepIndex == at and view or P.Call(e, "GetStepView", wp.stepIndex, true))
     local leftOut = g and P.Call(r, "Get", "guideWindow.leftOut") and P.Call(e, "LeftOutHere", at)
@@ -363,10 +415,11 @@ local function Refresh()
     for _, key in ipairs(waypointFields) do
         observation:Push(wp and wp[key])
     end
+    for _, key in ipairs(workFields) do observation:Push(work and work[key]) end
     observation:Push(wp and type(wp.spots) == "table" and #wp.spots)
     for _, entry in ipairs(leftOut or EMPTY) do
         observation:Push(entry.quest); observation:Push(entry.title); observation:Push(entry.kind); observation:Push(
-        entry.text)
+            entry.text)
     end
     if not observation:Finish() then
         API.counters.reused = API.counters.reused + 1; return false
@@ -396,6 +449,9 @@ local function Refresh()
     end
     if view then
         nextSnapshot.steps[1] = P.BuildStep(r, view, false)
+        if P.Call(e, "GuideKind") == "profession" then
+            P.ProfessionRows(r, view, nextSnapshot.steps[1], g.id, epoch)
+        end
         AddLevelReturn(nextSnapshot.steps[1], view, g.id)
         P.AddLeftOut(nextSnapshot.steps[1], leftOut)
         if quest then
@@ -421,7 +477,7 @@ local function Refresh()
     if r and g and type(wp) == "table" and wp.stepIndex and wp.goalIndex then
         nextSnapshot.destinationReason = "unavailable_native_owner"
         local goal = owner and owner.goals and owner.goals[wp.goalIndex]
-        local map, x, y = P.Coordinates(r, wp)
+        local map, x, y = P.Coordinates(r, work)
         if map and goal and goal.status ~= "na" and goal.status ~= "skipped" and goal.status ~= "done" and not goal.unavailable then
             local _, fact = P.GoalFacts(r, owner, goal)
             if fact then
@@ -456,11 +512,18 @@ local function Refresh()
                 NS.Internal.GuidePresentation.SetDestinationContext(nextTarget, fact.destinationName,
                     fact.destinationKind,
                     fact.action, questID, nextTarget.title)
-                nextTarget.navigationArea = NavigationArea(r, wp, map, x, y, g.id)
-                local height = PublicNumber(wp.z)
+                nextTarget.keepBindReturn = wp.keepHearth == true or nil
+                nextTarget.navigationArea = NavigationArea(r, work, map, x, y, g.id)
+                if wp.via and work ~= wp then
+                    nextTarget.approachMapID, nextTarget.approachX, nextTarget.approachY = P.Coordinates(r, wp)
+                    nextTarget.approachHeight = PublicNumber(wp.z)
+                end
+                local height = PublicNumber(work.z)
                 local continent = PublicNumber(P.Call(r.Compat, "MapToWorld", map, x * 100, y * 100))
-                if height and continent then nextTarget.navigationHeight, nextTarget.navigationContinent = height,
-                        continent end
+                if height and continent then
+                    nextTarget.navigationHeight, nextTarget.navigationContinent = height,
+                        continent
+                end
                 nextSnapshot.destinationReason = "native_goal"
             end
         end
@@ -542,8 +605,12 @@ local function SearchPoint(point, label, searchKind)
     local map, x, y = P.Coordinates(r, point)
     if not map then return false end
     local service = searchKind or point.stop
-    local metadata = { sourceAddon = "polestar", searchKind = serviceKinds[service] or service, queueSourceType =
-    "transient_source" }
+    local metadata = {
+        sourceAddon = "polestar",
+        searchKind = serviceKinds[service] or service,
+        queueSourceType =
+        "transient_source"
+    }
     local height = PublicNumber(point.z)
     local continent = PublicNumber(P.Call(r.Compat, "MapToWorld", map, x * 100, y * 100))
     if height and continent then metadata.navigationHeight, metadata.navigationContinent = height, continent end
@@ -566,6 +633,7 @@ local nearbyKinds = {
     stable = "stable",
     transmogrifier = "transmogrifier",
     trainer = "trainer",
+    riding = "riding",
     food = "food",
     reagents = "reagents",
     class = "class",
@@ -614,8 +682,10 @@ local function GetCapabilities()
             if service == "trainer" then
                 capabilities[#capabilities + 1] = Search.Query("trainer")
                 for profession in pairs(Search.Professions) do
-                    if skills and skills[profession] then capabilities[#capabilities + 1] = Search.Query("trainer",
-                            profession) end
+                    if skills and skills[profession] then
+                        capabilities[#capabilities + 1] = Search.Query("trainer",
+                            profession)
+                    end
                 end
             else
                 capabilities[#capabilities + 1] = Search.Query(service)
@@ -657,9 +727,11 @@ local function FindNearby(query)
     local line = query.weaponLine
     if query.service == "weapon" and line and nearby.Weapons then
         local eligible = false
-        for _, weapon in ipairs(nearby.Weapons()) do if weapon.line == line then
+        for _, weapon in ipairs(nearby.Weapons()) do
+            if weapon.line == line then
                 eligible = true; break
-            end end
+            end
+        end
         if not eligible then return nil end
     end
     if query.profession then
@@ -716,14 +788,18 @@ local suppressionRuntime
 local followerRuntime
 local followerOwned = false
 local FOLLOWER_OWNER = "AzerothWaypoint"
-local observed = {}
-local observedFields = { "stepIndex", "goalIndex", "map", "x", "y", "f", "z", "spot", "area", "search" }
+local observed, observedWork = {}, {}
 local function ObserveFollower()
     local r = API.GetRuntime()
     if not r or not followerOwned or r ~= followerRuntime then return end
     local waypoint = P.Call(r.Engine, "GetWaypoint")
     local changed = false
-    for _, key in ipairs(observedFields) do
+    local work = type(waypoint) == "table" and waypoint.work
+    for _, key in ipairs(workFields) do
+        local value = Source.Scalar(work and work[key])
+        if observedWork[key] ~= value then observedWork[key], changed = value, true end
+    end
+    for _, key in ipairs(waypointFields) do
         local value = type(waypoint) == "table" and waypoint[key] or nil
         local kind = type(value)
         if kind ~= "number" and kind ~= "string" and kind ~= "boolean" then value = nil end
@@ -771,6 +847,14 @@ local function Install()
                     presentationRevision = presentationRevision + 1
                 end
                 API.Schedule(event)
+            end)
+        end
+        for _, event in ipairs({ "MATERIALS_CHANGED", "MATERIALS_COUNTS", "MATERIALS_PRICES", "KIND_CRAFT_MADE" }) do
+            P.Call(r, "On", event, function()
+                if P.Call(r.Engine, "GuideKind") == "profession" then
+                    presentationRevision = presentationRevision + 1
+                    API.Schedule(event)
+                end
             end)
         end
         P.Call(r, "On", "SETTING_CHANGED", function(path)
@@ -841,10 +925,14 @@ function API.Action(action, guideID, stepIndex, goalIndex, expectedEpoch)
         API.Activate()
         return true
     end
-    if action == "chooser" then return ui and type(ui.ShowPicker) == "function" and
-        pcall(ui.ShowPicker, { newTab = true }) or false end
-    if action == "settings" then return ui and type(ui.ShowOptions) == "function" and pcall(ui.ShowOptions, "guide") or
-        false end
+    if action == "chooser" then
+        return ui and type(ui.ShowPicker) == "function" and
+            pcall(ui.ShowPicker, { newTab = true }) or false
+    end
+    if action == "settings" then
+        return ui and type(ui.ShowOptions) == "function" and pcall(ui.ShowOptions, "guide") or
+            false
+    end
     if not g or g.id ~= guideID or expectedEpoch and epoch ~= expectedEpoch then return false end
     if action ~= "route" and action ~= "toggle" and P.Call(e, "GetStepIndex") ~= stepIndex then return false end
     -- Native previews publish step changes through the existing subscriptions.
@@ -923,10 +1011,16 @@ NS.RegisterGuideTargetProvider("polestar", {
 })
 local watcher = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_LOGIN", "ADDON_LOADED", "PLAYER_ENTERING_WORLD", "ITEM_DATA_LOAD_RESULT",
-    "QUEST_DATA_LOAD_RESULT", "SPELL_DATA_LOAD_RESULT", "PLAYER_REGEN_ENABLED" }) do pcall(watcher.RegisterEvent, watcher,
-        event) end
+    "QUEST_DATA_LOAD_RESULT", "SPELL_DATA_LOAD_RESULT", "PLAYER_REGEN_ENABLED", "SKILL_LINES_CHANGED" }) do
+    pcall(watcher.RegisterEvent, watcher,
+        event)
+end
 watcher:SetScript("OnEvent", function(_, event, addon)
     if event == "ADDON_LOADED" and (type(addon) ~= "string" or not addon:match("^Polestar")) then return end
+    if event == "SKILL_LINES_CHANGED" then
+        local runtime = API.GetRuntime()
+        if P.Call(runtime and runtime.Engine, "GuideKind") ~= "profession" then return end
+    end
     if not subscribed then
         Install()
     else

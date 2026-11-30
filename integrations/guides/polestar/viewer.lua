@@ -115,9 +115,15 @@ end
 local function StepSkipAction(s, step)
     if s.state ~= "ready" or (step ~= nil and step ~= s.rawCurrent) then return end
     return {
-        provider = "polestar", action = "skip_step", guide = s.id, epoch = s.epoch,
-        tab = s.activeTab, current = s.rawCurrent, step = s.rawCurrent,
-        label = "Skip Entire Step", detail = "Skips every remaining goal in this Polestar step."
+        provider = "polestar",
+        action = "skip_step",
+        guide = s.id,
+        epoch = s.epoch,
+        tab = s.activeTab,
+        current = s.rawCurrent,
+        step = s.rawCurrent,
+        label = "Skip Entire Step",
+        detail = "Skips every remaining goal in this Polestar step."
     }
 end
 
@@ -152,7 +158,7 @@ end
 
 local function WireLine(line, row, snapshot)
     local tips = row.hoverTips or row.tips
-    Render.WireTipTooltip(line, row.tooltipTitle, tips)
+    Render.WireTipTooltip(line, row.tooltipTitle, tips, row.tooltipKind, row.tooltipID)
     if row.interaction and Common.Actions then
         local more = row.interaction.action == "level_return" and function(anchor) Menu(anchor) end or nil
         Common.Actions.BindRowAction(line, row.interaction, more)
@@ -160,7 +166,7 @@ local function WireLine(line, row, snapshot)
     end
     line:SetScript("OnMouseUp", nil)
     line:EnableMouse(row.hereSerial ~= nil or row.goalIndex ~= nil and row.stepIndex ~= nil
-        or type(tips) == "table" and #tips > 0)
+        or row.tooltipID ~= nil or type(tips) == "table" and #tips > 0)
     if not row.hereSerial and (not row.goalIndex or not row.stepIndex) then
         if Common.QuestDetails then Common.QuestDetails.WireRow(line) end
         return
