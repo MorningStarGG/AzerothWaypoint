@@ -92,6 +92,8 @@ integrations/guides/dugi/dugi_presentation.lua
 integrations/guides/dugi/dugi_provider.lua
 integrations/guides/zygor/zygor_provider.lua
 integrations/guides/apr/apr_presentation.lua
+integrations/guides/apr/navigation.lua
+integrations/guides/apr/services.lua
 integrations/guides/apr/apr_provider.lua
 integrations/guides/wowpro/wowpro_presentation.lua
 integrations/guides/wowpro/wowpro_provider.lua

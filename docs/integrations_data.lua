@@ -147,6 +147,8 @@ local INTEGRATIONS = {
         bullets = {
             "Show guide instructions and objective progress in an optional Tracker Viewer.",
             "Next and the step checkbox skip the current step, Back uses APR's undo. Open New Guide opens APR's route browser.",
+            "Recover a missing quest from its Tracker Viewer menu and route to APR map waypoints through AWP.",
+            "Search Nearby can use APR's service data. APR can also supply dungeon or Delve entrances when other sources have no verified result.",
             "Use /awp apr help for guide commands.",
         },
     },

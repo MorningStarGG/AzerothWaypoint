@@ -62,6 +62,7 @@ function Runtime.Signature(snapshot)
             parts[#parts + 1] = tostring(target[key] or "")
         end
         for _, questID in ipairs(target.aprQuestIDs or {}) do parts[#parts + 1] = tostring(questID) end
+        if target.navigationHeight then parts[#parts + 1] = "height:" .. target.navigationHeight end
         for _, key in ipairs({ "destinationName", "destinationKind", "destinationAction", "destinationPurpose" }) do
             parts[#parts + 1] = tostring(target[key] or "")
         end
@@ -85,6 +86,7 @@ function Runtime.Signature(snapshot)
             if row.actionStepOwner then parts[#parts + 1] = "actionStep:" .. tostring(row.actionStepOwner) end
             if row.hideActions then parts[#parts + 1] = "hideActions" end
             parts[#parts + 1] = tostring(row.questID or "")
+            if row.recoveryQuestID then parts[#parts + 1] = "recover:" .. row.recoveryQuestID end
             parts[#parts + 1] = row.kind or ""
             parts[#parts + 1] = row.action or ""
             parts[#parts + 1] = row.role or ""

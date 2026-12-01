@@ -9,6 +9,9 @@ local NS = _G.AzerothWaypointNS
 
 local PROVIDER = "apr"
 local APRPresentation = NS.Internal.APRPresentation
+local Navigation = NS.Internal.APRNavigation
+local R = NS.Internal.GuideSourceRuntime
+local guideAdapter
 
 local function GetAPR()
     return rawget(_G, "APR")
@@ -93,19 +96,23 @@ end
 local function ExtractNativeTarget(APR, step, stepIndex, presentation)
     if step.NoArrow and (APR.IsInRouteZone or step.Dungeon) then return nil, true end
 
-    local fallbackMapID = GetRouteFallbackMapID(APR)
-    local zoneHint = type(APR.GetPlayerParentMapID) == "function" and APR:GetPlayerParentMapID() or fallbackMapID
-    if type(APR.GetStepCoord) ~= "function" or type(APR.GetPlayerMapPos) ~= "function" then
-        return nil, true
+    local mapID, x, y, height
+    local destination = Navigation and Navigation.GetGuideDestination(APR)
+    if destination and not step.NoArrow and not (destination.instanceEntrance and (step.Coord or step.Coords)) then
+        mapID, x, y = Navigation.Project(Navigation.GetData(APR), destination)
+        if mapID then height = R.Scalar(destination.z) end
     end
-
-    local coord, coordMapID = APR:GetStepCoord(step, fallbackMapID, zoneHint)
-    local mapID = type(coordMapID) == "number" and coordMapID > 0 and coordMapID or fallbackMapID
-    if type(coord) ~= "table" or type(coord.x) ~= "number" or type(coord.y) ~= "number" or type(mapID) ~= "number" then
-        return nil, true
+    if not mapID then
+        local fallbackMapID = GetRouteFallbackMapID(APR)
+        local zoneHint = type(APR.GetPlayerParentMapID) == "function" and APR:GetPlayerParentMapID() or fallbackMapID
+        if type(APR.GetStepCoord) ~= "function" or type(APR.GetPlayerMapPos) ~= "function" then return nil, true end
+        local coord, coordMapID = APR:GetStepCoord(step, fallbackMapID, zoneHint)
+        mapID = type(coordMapID) == "number" and coordMapID > 0 and coordMapID or fallbackMapID
+        if type(coord) ~= "table" or type(coord.x) ~= "number" or type(coord.y) ~= "number" or type(mapID) ~= "number" then
+            return nil, true
+        end
+        x, y = APR:GetPlayerMapPos(mapID, coord.y, coord.x)
     end
-
-    local x, y = APR:GetPlayerMapPos(mapID, coord.y, coord.x)
     if type(x) ~= "number" or type(y) ~= "number" or x < 0 or y < 0 or x > 1 or y > 1 then
         return nil, true
     end
@@ -125,6 +132,7 @@ local function ExtractNativeTarget(APR, step, stepIndex, presentation)
         guideStepIdentity = APR.ActiveRoute .. "\031" .. stepIndex,
         semanticKind = kind,
         semanticQuestID = questID,
+        navigationHeight = height,
         iconHintKind = kind,
         iconHintQuestID = questID,
         aprStepKey = presentation.stepKey,
@@ -137,7 +145,6 @@ local function ExtractNativeTarget(APR, step, stepIndex, presentation)
     return target, false
 end
 
-local R = NS.Internal.GuideSourceRuntime
 local P = NS.Internal.GuidePresentation
 local actionNames = {
     PickUp = "accept",
@@ -157,6 +164,7 @@ local actionNames = {
 }
 local observation = R.CreateObservation()
 local hiddenProfessionStep, professionRevision = nil, 0
+local recoveryRevision = 0
 local function Changed()
     local a = GetAPR()
     observation:Begin()
@@ -166,8 +174,18 @@ local function Changed()
     observation:Push(a and a.startupQuestStatePending)
     observation:Push(a and a.settings and a.settings.profile and a.settings.profile.currentStepShow)
     observation:Push(professionRevision)
+    observation:Push(recoveryRevision)
     local runtime = a and a.runtimeRouteStep and a.runtimeRouteStep.step
     observation:Push(runtime and runtime.NoArrow)
+    if Navigation then
+        local point = Navigation.GetGuideDestination(a)
+        observation:Push(point and point.uiMapID)
+        observation:Push(point and point.instanceID)
+        observation:Push(point and point.x)
+        observation:Push(point and point.y)
+        observation:Push(point and point.z)
+        observation:Push(a and a.navigationGeometryRevision)
+    end
     for _, name in ipairs({ "questsList", "questsExtraTextList", "fillersList" }) do
         for key, row in pairs(a and a.currentStep and a.currentStep[name] or {}) do
             observation:Push(key)
@@ -197,7 +215,7 @@ local function RowFacts(a, step, entry, presentation)
     local key = native and native.questID
     if key == "SKILL_GOAL" or key == "LEARN_PROFESSION" or key == "LearnSkill" then
         local id = key == "LEARN_PROFESSION" and step.LearnProfession or
-        key == "LearnSkill" and LearnSkillSpell(step.LearnSkill)
+            key == "LearnSkill" and LearnSkillSpell(step.LearnSkill)
         return "learn", "incomplete", nil, id and "spell" or nil, tonumber(id)
     end
     if type(key) == "string" and key:find("BUY_ITEM_", 1, true) == 1 then
@@ -223,6 +241,62 @@ local function NativeText(value)
     local text = R.PlainText(value)
     return text and text:gsub("^%-%s+", "") or nil
 end
+
+-- ============================================================
+-- Missing quest recovery
+-- ============================================================
+
+local function CanRecover(a, step, questID)
+    return a.StartQuestRecovery and a.CaptureStepContext and a.IsStepContextCurrent
+        and not a.routeValidationPending and not a.routeValidationFailed
+        and not R.Call(a, "IsTemporaryRouteActive")
+        and not R.Call(a, "Contains", a.BonusObj, questID)
+        and R.Call(a, "GetMissingQuestRecoveryTarget", step, questID) ~= nil
+end
+
+local function AddRecoveryRows(a, step, snapshot, main)
+    if not a.GetMissingQuestRecoveryTarget then return end
+    local ids, seen = {}, {}
+    local function add(id)
+        id = tonumber(id)
+        if not id or seen[id] then return end
+        seen[id] = true
+        if CanRecover(a, step, id) then ids[#ids + 1] = id end
+    end
+    for id in pairs(step.Qpart or step.QpartPart or {}) do add(id) end
+    for _, id in ipairs(step.QpartDB or step.DoneDB or step.Done or {}) do add(id) end
+    if #ids == 0 then return end
+    table.sort(ids)
+    snapshot.controlsSig = table.concat(ids, ",")
+    local assigned = {}
+    for _, row in ipairs(main.rows) do
+        if row.kind == "goal" then
+            for _, id in ipairs(ids) do
+                if row.questID == id and not assigned[id] then
+                    row.recoveryQuestID, assigned[id] = id, true
+                    break
+                end
+            end
+        end
+    end
+    for _, id in ipairs(ids) do
+        if not assigned[id] then
+            local title = NS.ResolveQuestTitle and NS.ResolveQuestTitle(id)
+            main.rows[#main.rows + 1] = {
+                text = "Missing quest · " .. (title or tostring(id)),
+                kind = "goal",
+                action = "info",
+                questID = id,
+                recoveryQuestID = id,
+                hideActions = true,
+            }
+        end
+    end
+end
+
+-- ============================================================
+-- Profession rows and snapshot
+-- ============================================================
 
 -- APR stops building its window rows while hidden. Its route instructions
 -- still own the quantities, trainer rules and rank text for the active step.
@@ -319,9 +393,11 @@ local function ReadSnapshot()
         local key = presentation.stepKey
         local profession = step.SkillGoal or step.LearnSkill or step.LearnProfession or step.BuyMerchant
         local professionPrimary = key == "SkillGoal" or key == "LearnSkill" or key == "LearnProfession" or
-        key == "BuyMerchant"
-        if not professionPrimary then main.rows = R.Rows(presentation.title, presentation.subtext,
-                actionNames[key] or "goal") end
+            key == "BuyMerchant"
+        if not professionPrimary then
+            main.rows = R.Rows(presentation.title, presentation.subtext,
+                actionNames[key] or "goal")
+        end
         for _, row in ipairs(main.rows) do
             if row.kind == "goal" then row.questID, row.questIDs = presentation.primaryQuestID, presentation.questIDs end
         end
@@ -347,6 +423,7 @@ local function ReadSnapshot()
             end
         end
     end
+    AddRecoveryRows(a, step, s, main)
     s.steps[1] = main
     for _, entry in ipairs(details and details.fillerSteps or {}) do
         s.steps[#s.steps + 1] = {
@@ -363,6 +440,42 @@ end
 local API = R.Create({ key = PROVIDER, read = ReadSnapshot, changed = Changed, questHandoffs = true })
 NS.Internal.APRProvider = API
 API.GetRuntime = GetAPR
+
+function API.GetRowMenuAction(snapshot, row)
+    local a = GetAPR()
+    if not (a and row.recoveryQuestID and snapshot == API.GetSnapshot()
+            and snapshot.id == a.ActiveRoute and snapshot.current == GetCurrentStepIndex(a)) then
+        return
+    end
+    local context = R.Call(a, "CaptureStepContext")
+    if context then
+        return {
+            provider = PROVIDER, label = "Recover Missing Quest", context = context, questID = row.recoveryQuestID,
+        }
+    end
+end
+
+function API.GetRowActionState(action)
+    local a = GetAPR()
+    if InCombatLockdown() then return false, "Quest recovery is unavailable during combat." end
+    if not (a and API.GetSnapshot().state == "ready" and R.Call(a, "IsStepContextCurrent", action.context)
+            and CanRecover(a, GetCurrentStep(a), action.questID)) then
+        return false, "This quest no longer needs recovery on the current APR step."
+    end
+    return true
+end
+
+function API.RunRowAction(action)
+    local ok, reason = API.GetRowActionState(action)
+    if not ok then return false, reason end
+    local accepted, detail = R.Call(GetAPR(), "StartQuestRecovery", action.questID, action.context)
+    if not accepted then
+        return false, detail == "missing_pickup" and "APR could not find a pickup step for this quest."
+            or "APR could not start quest recovery."
+    end
+    API.Schedule("APRQuestRecovery")
+    return true
+end
 
 -- ============================================================
 -- Guide target and actions
@@ -431,6 +544,7 @@ local function InstallHooks()
     if type(APR) ~= "table" then
         return
     end
+    if Navigation then Navigation.Install(APR, guideAdapter) end
 
     local function scheduleFor(reason)
         return function()
@@ -443,7 +557,8 @@ local function InstallHooks()
         if names[name] then return end
         names[name] = true; hooksecurefunc(owner, name, callback)
     end
-    for _, name in ipairs({ "UpdateStep", "UpdateNextStep", "ResetRoute", "ActivateRoute", "UpdateQuestAndStep" }) do
+    for _, name in ipairs({ "UpdateStep", "UpdateNextStep", "ResetRoute", "ActivateRoute", "UpdateQuestAndStep",
+        "ActivateTemporaryRoute", "DiscardQuestRecovery" }) do
         hook(APR, name, scheduleFor("APR" .. name))
     end
     hook(APR.Arrow, "SetCoord", scheduleFor("APRArrowSetCoord"))
@@ -554,7 +669,7 @@ local function GetDebugLines(genericLines)
     return lines
 end
 
-NS.RegisterGuideTargetProvider(PROVIDER, {
+guideAdapter = {
     structuredPresentation = true,
     label = "Azeroth Pilot Reloaded",
     displayName = "APR",
@@ -567,13 +682,16 @@ NS.RegisterGuideTargetProvider(PROVIDER, {
     extractTarget = ExtractTarget,
     getDebugLines = GetDebugLines,
     installHooks = InstallHooks,
-})
+}
+NS.RegisterGuideTargetProvider(PROVIDER, guideAdapter)
 
 local watcher = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_LOGIN", "ADDON_LOADED", "QUEST_LOG_UPDATE", "BAG_UPDATE_DELAYED",
     "GET_ITEM_INFO_RECEIVED", "SPELLS_CHANGED", "ZONE_CHANGED_NEW_AREA", "PLAYER_REGEN_ENABLED",
-    "SCENARIO_UPDATE", "SCENARIO_CRITERIA_UPDATE", "CRITERIA_UPDATE", "SKILL_LINES_CHANGED" }) do watcher:RegisterEvent(
-    event) end
+    "SCENARIO_UPDATE", "SCENARIO_CRITERIA_UPDATE", "CRITERIA_UPDATE", "SKILL_LINES_CHANGED" }) do
+    watcher:RegisterEvent(
+        event)
+end
 watcher:SetScript("OnEvent", function(_, event, addon)
     if event == "ADDON_LOADED" and addon ~= "APR" and addon ~= "AzerothWaypoint" then return end
     if event == "SKILL_LINES_CHANGED" then
@@ -593,6 +711,11 @@ watcher:SetScript("OnEvent", function(_, event, addon)
         end
     end
     if IsLoaded() then
+        if event == "QUEST_LOG_UPDATE" then
+            local apr = GetAPR()
+            local step = apr and apr.GetMissingQuestRecoveryTarget and GetCurrentStep(apr)
+            if step and (step.Qpart or step.QpartPart or step.Done) then recoveryRevision = recoveryRevision + 1 end
+        end
         InstallHooks(); API.Schedule(event)
     end
 end)

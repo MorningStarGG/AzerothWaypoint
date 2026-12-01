@@ -4,7 +4,7 @@
 --
 -- Resolves entrances for instance routes and identifies their travel icons.
 -- The final waypoint keeps its interior coordinates. Blizzard entrance data
--- has priority, followed by Farstrider, Polestar and Mapzeroth. The caller can retry
+-- has priority, followed by Farstrider, Polestar, Mapzeroth and APR. The caller can retry
 -- when map information is still unavailable.
 
 local NS = _G.AzerothWaypointNS
@@ -422,11 +422,13 @@ local function FindExternalInstanceEntrance(instanceInfo, mapID, x, y)
     local api = rawget(_G, "FarstriderLibData_API")
     local lookup = type(api) == "table" and rawget(api, "GetInstanceEntrance")
     local data = NS.Internal.MapzerothData
+    local apr = NS.Internal.APRNavigation
     local journalID = instanceInfo.journalInstanceID
     local useFarstrider = type(lookup) == "function" and (journalID or instanceInfo.mapType == Enum.UIMapType.Dungeon)
     local useMapzeroth = data and (journalID or NS.IsWoWForever()) and data.HasWorld()
     local usePolestar = NS.IsWoWForever() and type(rawget(_G, "Polestar")) == "table"
-    if not useFarstrider and not useMapzeroth and not usePolestar then return end
+    local useAPR = apr and apr.GetData(rawget(_G, "APR"))
+    if not useFarstrider and not useMapzeroth and not usePolestar and not useAPR then return end
 
     local gameMap = VerifiedWorldPosition(mapID, x, y)
     if not gameMap or gameMap <= 1 then return end
@@ -456,6 +458,15 @@ local function FindExternalInstanceEntrance(instanceInfo, mapID, x, y)
             local exterior = VerifiedWorldPosition(entrance.mapID, entrance.x, entrance.y)
             if exterior and exterior ~= gameMap then return entrance end
         end
+    end
+    if useAPR then
+        local function ValidateExterior(exteriorMap, exteriorX, exteriorY, interior)
+            if not IsExteriorMap(exteriorMap) then return false end
+            local exterior = VerifiedWorldPosition(exteriorMap, exteriorX, exteriorY)
+            return exterior ~= nil and exterior ~= interior
+        end
+        local ok, entrance, portal = pcall(apr.FindEntrance, mapID, gameMap, ValidateExterior)
+        if ok then return entrance, portal end
     end
 end
 
@@ -489,7 +500,7 @@ function NS.ResolveInstanceRouteIntent(destinationMapID, destinationX, destinati
 
     return {
         kind = "instance",
-        travelType = travelType or (entrance.raid and "raid" or "dungeon"),
+        travelType = entrance.travelType or travelType or (entrance.raid and "raid" or "dungeon"),
         parentMapID = instanceInfo.parentMapID,
         journalInstanceID = instanceInfo.journalInstanceID,
         areaPoiID = entrance.areaPoiID,

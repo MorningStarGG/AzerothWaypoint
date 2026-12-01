@@ -2446,10 +2446,13 @@ function NS.SetRoutingEnabled(enabled)
     NS.GetDB().routingEnabled = enabled
     local mapzeroth = GetBackendObject("mapzeroth")
     local syncOwnership = mapzeroth and mapzeroth.RefreshNativeNavigationOwnership
+    local apr = NS.Internal.APRNavigation
     -- Hold the native prompt until AWP has released its carrier on disable.
     if enabled and syncOwnership then syncOwnership() end
+    if enabled and apr then apr.RefreshOwnership() end
     NS.RecomputeCarrier()
     if not enabled and syncOwnership then syncOwnership() end
+    if not enabled and apr then apr.RefreshOwnership() end
 end
 
 -- ============================================================

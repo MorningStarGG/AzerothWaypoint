@@ -109,7 +109,7 @@ function SourceViewer.Register(config)
         NS.Internal.Menus.CreateContextMenu(anchor or UIParent, function(_, root)
             root:CreateTitle(definition.title)
             if not guidesOnly and Common.QuestDetails then Common.QuestDetails.AddMenu(root, anchor) end
-            if taskAction then Common.Actions.AddRowMenuEntry(root, taskAction) end
+            if taskAction then Common.Actions.AddRowMenuEntry(root, taskAction, anchor) end
             if not guidesOnly then
                 if config.dynamicTasks then
                     api.AddTaskMenu(root)
@@ -218,23 +218,26 @@ function SourceViewer.Register(config)
                     if line then
                         Render.WireTipTooltip(line, row.tooltipTitle, row.tips, row.tooltipKind, row.tooltipID)
                         local owner = row.ownerStepIndex
+                        local function OpenRowMenu(anchor)
+                            Menu(anchor, false, api.GetRowMenuAction and api.GetRowMenuAction(s, row))
+                        end
                         line:EnableMouse(true)
                         if taskAction and Common.Actions then
                             Common.Actions.BindRowAction(line, taskAction,
                                 not section.preview and function(anchor) Menu(anchor, false) end or nil,
                                 function(anchor, descriptor) Menu(anchor, true, descriptor) end)
                         elseif not section.preview then
+                            if api.GetRowMenuAction then line._awpMoreMenu = OpenRowMenu end
                             line:SetScript("OnMouseUp", function(_, button)
                                 if button == "RightButton" then
-                                    Menu(line, false)
+                                    OpenRowMenu(line)
                                 elseif not config.dynamicTasks and config.history and row.kind == "goal" and owner then
                                     Report(Invoke("waypoint", guide, index, owner, epoch))
                                 end
                             end)
                         end
                         if Common.QuestDetails then
-                            Common.QuestDetails.WireRow(line,
-                                function(anchor) Menu(anchor, false) end)
+                            Common.QuestDetails.WireRow(line, OpenRowMenu)
                         end
                     end
                 end

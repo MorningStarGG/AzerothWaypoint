@@ -6,7 +6,6 @@
 -- waypoints when ownership changes.
 
 local NS = _G.AzerothWaypointNS
-if not NS.IsWoWForever() then return end
 
 local Native = {}
 NS.Internal.NativeMapWaypoints = Native
@@ -86,6 +85,30 @@ local function IsZygorRemovalClick(pointer)
         end
     end
     return false
+end
+
+-- APR reaches this point through its own Shift-click handler. The regular
+-- map owners still get their click, including clicks on an existing Zygor pin.
+function Native.APRClickAvailable()
+    local active = (ChatFrameUtil and ChatFrameUtil.GetActiveWindow) or ChatEdit_GetActiveWindow
+    if active and active() then return false end
+    if Gesture() == "shift" then
+        local _, pointer = NS.GetZygorPointer()
+        if shiftOwner or Owner("shift") then return false end
+        if pointer and (IsZygorRemovalClick(pointer) or pointer.OverlayProvider and pointer.OverlayProvider.onCanvasClickHandler) then
+            return false
+        end
+        return not (pointer and pointer.OverlayFrame and NS.GetActiveGuideProvider() == "zygor")
+    end
+    if Minimap and Minimap.IsMouseOver and Minimap:IsMouseOver() then return not PolestarCanClick("shift") end
+    return true
+end
+
+function Native.APRClickAccepted()
+    if Gesture() == "shift" then
+        local _, pointer = NS.GetZygorPointer()
+        SkipZygorRelease(pointer)
+    end
 end
 
 -- ============================================================
@@ -194,13 +217,13 @@ function Native.Changed()
     end
 end
 
-function Native.Adopt(source, target, current, remove, mapID, x, y, title)
+function Native.Adopt(source, target, current, remove, mapID, x, y, title, height)
     local routing = NS.State.routing
     local active, pending = routing and routing.manualAuthority, routing and routing.pendingManualAuthority
     local a, p = active and active._nativeMapWaypoint, pending and pending._nativeMapWaypoint
     if a and a.source == source and a.target == target or p and p.source == source and p.target == target then return true end
     local token = { source = source, target = target, current = current, remove = remove }
-    local meta = { sourceAddon = source, queueSourceType = "transient_source" }
+    local meta = { sourceAddon = source, queueSourceType = "transient_source", navigationHeight = height }
     if NS.BuildManualIdentity and NS.BuildRouteMeta then
         meta = NS.BuildRouteMeta(NS.BuildManualIdentity(mapID, x, y), meta)
     end

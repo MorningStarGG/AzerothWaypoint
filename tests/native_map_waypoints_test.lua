@@ -303,5 +303,7 @@ routing = false -- Release was never polled. The following click belongs to Zygo
 Click(q, false, true, false)
 ReleaseShift()
 assert(zygorPin, "An earlier gesture suppressed an independent Zygor click")
+routing, shift, overMap = true, true, true
+assert(not native.APRClickAvailable(), "APR claimed a Shift-click that already belongs to QuestieRouter")
 
 print("native world map waypoint ownership tests passed")

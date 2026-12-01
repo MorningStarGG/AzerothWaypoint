@@ -264,4 +264,46 @@ assert(WoWPro.GuideList.scrollBox:SelectListItem(1) == "native_selection" and se
 selected = nil
 f.combat = true; toggleIndex = nil
 assert(not wow.RunAction("chooser") and toggleIndex == nil, "Selector opened in combat")
+
+-- APR recovery is attached to its owning quest even when no native row exists.
+do
+    f.combat=false
+    local active, recoveries, revision = false, 0, 1
+    nativeStep = {Done={93}}
+    APR.settings.profile.currentStepShow = false
+    APR.GetMissingQuestRecoveryTarget = function(_, step, id)
+        if step==nativeStep and id==93 and not active then return {id} end
+    end
+    APR.CaptureStepContext = function() return {revision=revision} end
+    APR.IsStepContextCurrent = function(_, context) return context.revision==revision end
+    APR.StartQuestRecovery = function(_, id, context)
+        assert(id==93 and context.revision==revision)
+        recoveries=recoveries+1
+        return true
+    end
+    APR.IsTemporaryRouteActive = function() return false end
+    f.Fire("QUEST_LOG_UPDATE")
+    f.Flush()
+    s=apr.GetSnapshot()
+    local row=s.steps[1].rows[2]
+    assert(row.questID==93 and row.recoveryQuestID==93)
+    local action=assert(apr.GetRowMenuAction(s,row))
+    revision=2
+    assert(not apr.RunRowAction(action) and recoveries==0)
+    action=assert(apr.GetRowMenuAction(s,row))
+    f.combat=true
+    assert(not apr.RunRowAction(action) and recoveries==0)
+    f.combat=false
+    active=true
+    assert(not apr.RunRowAction(action) and recoveries==0)
+    f.Fire("QUEST_LOG_UPDATE"); f.Flush()
+    assert(#apr.GetSnapshot().steps[1].rows==1)
+    active=false
+    f.Fire("QUEST_LOG_UPDATE"); f.Flush()
+    s=apr.GetSnapshot()
+    action=assert(apr.GetRowMenuAction(s,s.steps[1].rows[2]))
+    assert(apr.RunRowAction(action) and recoveries==1)
+    f.Flush()
+    assert(APRData.player.route==2 and not selected, "Recovery modified APR progress or selected a guide in AWP")
+end
 print("apr_wowpro_viewer_source_test: passed")

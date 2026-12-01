@@ -44,7 +44,12 @@ local Recommend = NS.Internal.StartupNotices.RegisterArrow("AWP_APR_ARROW", {
             local native = NS.Internal.APRProvider.GetRuntime()
             if native and native.settings and native.settings.profile then
                 native.settings.profile.showArrow = false
-                if native.Arrow and type(native.Arrow.RefreshActivity) == "function" then native.Arrow:RefreshActivity() end
+                local arrow = native.Arrow
+                if arrow and arrow.RefreshVisibility then
+                    arrow:RefreshVisibility()
+                elseif arrow and arrow.RefreshActivity then
+                    arrow:RefreshActivity()
+                end
             end
             AzerothWaypointCharDB.aprArrowPromptShown = true
         end,

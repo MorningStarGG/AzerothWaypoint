@@ -81,4 +81,48 @@ local blackmaw = assert(route(2974))
 assert(blackmaw.entrance.x == .39 and blackmaw.entrance.y == .337)
 assert(blackmaw.portal.x == .35 and blackmaw.portal.y == .235 and blackmaw.portal.navigationHeight == 166)
 assert(blackmaw.final.mapID == 2974 and blackmaw.final.x == .4)
+
+assert(loadfile("integrations/guides/source_runtime.lua"))()
+assert(loadfile("integrations/guides/apr/navigation.lua"))()
+local aprLookups, access, registered = 0, false, false
+local confirmed = {
+    instanceID = 555, kind = "delve", reviewStatus = "confirmed",
+    position = {space="map", uiMapID=10, x=.5, y=.6, z=42},
+    approach = {{space="map", uiMapID=10, x=.48, y=.59}},
+}
+APR = {NavigationData = {
+    waypointOptions = {guideProviderID="apr", finalDestination=true}, env = {},
+    GetEntranceForMap = function(_, map)
+        aprLookups=aprLookups+1
+        if registered and access and map==92 then return confirmed end
+    end,
+    GetEntranceForInstance = function(_, instanceID)
+        assert(instanceID==555)
+        if access then return confirmed end
+    end,
+    ResolvePosition = function(_, point) return point end,
+}}
+assert(route(2974).entrance.mapID==1447 and aprLookups==0, "APR displaced an existing Polestar entrance")
+assert(not route(92), "APR offered a locked entrance")
+access=true
+result=assert(route(92))
+assert(result.travelType=="delve" and result.entrance.x==.48 and result.portal.x==.5
+    and result.portal.navigationHeight==42 and result.final.mapID==92)
+registered=true
+confirmed.instanceID=556
+assert(not route(92), "APR accepted a different game instance")
+confirmed.instanceID, confirmed.reviewStatus=555, "candidate"
+assert(not route(92), "APR accepted an unconfirmed catalogue entry")
+confirmed.reviewStatus="confirmed"
+local alternate = { id="alternate", instanceID=555, kind="delve", reviewStatus="confirmed",
+    position={space="map",uiMapID=11,x=.5,y=.6} }
+local data = APR.NavigationData
+data.GetEntrancesForMap = function() return { confirmed, alternate } end
+confirmed.position.uiMapID=92
+assert(route(92).entrance.mapID==11, "An unprojectable APR entrance blocked another confirmed entrance")
+confirmed.position.uiMapID=10
+wrongMap=true
+assert(not route(92), "APR accepted an exterior that could not round trip")
+wrongMap=false
+assert(route(92), "An unavailable map lookup was cached permanently")
 print("Verified instance entrance fallback, provider precedence, faction, map identity and separated approach passed")
