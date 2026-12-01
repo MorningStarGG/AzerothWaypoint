@@ -140,7 +140,25 @@ local function BuildArrivalGate(node)
     return nil
 end
 
-function NS.BuildSpecialActionFromZygorNode(node)
+local function BuildCooldownReader(node, rover, kind, id)
+    local custom = GetTravelField(node, "cooldownfunc")
+    if type(custom) ~= "function" and not (id and rover and rover.GetCooldownWithoutGCD) then return end
+    return function()
+        if type(custom) == "function" then
+            local info = custom()
+            if issecretvalue and issecretvalue(info) then return end
+            if type(info) == "table" then return NS.TravelCooldownDeadline(info.startTime, info.duration) end
+        end
+        if not (id and rover and rover.GetCooldownWithoutGCD) then return end
+        local start, duration = rover:GetCooldownWithoutGCD(kind, id)
+        local deadline = NS.TravelCooldownDeadline(start, duration)
+        -- LibRover can substitute zeros for an inaccessible cooldown.
+        if deadline == 0 and NS.ReadTravelCooldownDeadline(kind, id) == nil then return end
+        return deadline
+    end
+end
+
+function NS.BuildSpecialActionFromZygorNode(node, rover)
     if type(node) ~= "table" then return nil end
 
     local spell = GetTravelField(node, "spell")
@@ -187,6 +205,9 @@ function NS.BuildSpecialActionFromZygorNode(node)
         return nil
     end
 
+    local cooldownKind = secureType == "spell" and "spell" or "item"
+    local cooldownID = secureType == "spell" and tonumber(spell)
+        or (secureType == "item" or secureType == "toy") and tonumber(securePayload) or nil
     return {
         semanticKind = semanticKind,
         secureType = secureType,
@@ -199,6 +220,7 @@ function NS.BuildSpecialActionFromZygorNode(node)
         activationCoords = nil,
         activationRadiusYards = 15,
         sourceBackend = "zygor",
+        readCooldownEnd = BuildCooldownReader(node, rover, cooldownKind, cooldownID),
     }
 end
 
@@ -351,7 +373,7 @@ local function MakeDestinationLeg(record, source)
     return leg
 end
 
-local function TranslatePathToLegs(path, record, fallbackTitle)
+local function TranslatePathToLegs(path, record, fallbackTitle, rover)
     local legs = {}
     local destinationMapID, destinationX, destinationY = ResolveRecordDestination(record)
     local hasDestinationLeg = false
@@ -368,7 +390,7 @@ local function TranslatePathToLegs(path, record, fallbackTitle)
                 elseif mapID then
                     local isDestination = node.type == "end"
                         or IsSameRouteCoord(mapID, x, y, destinationMapID, destinationX, destinationY)
-                    local specialAction = NS.BuildSpecialActionFromZygorNode(node)
+                    local specialAction = NS.BuildSpecialActionFromZygorNode(node, rover)
                     local kind = ClassifyNodeKind(node, specialAction, isDestination)
                     local taxi = BuildTaxiMetadata(node, kind)
                     local routeLegKind = isDestination and "destination" or "carrier"
@@ -617,7 +639,7 @@ local function PlanRoute(record, mapID, x, y, title, meta)
             record._zygorLastPlanRetryAt = nil
             record._zygorLastPlanTimeoutAt = nil
             record._zygorLastPlanTimeoutReason = nil
-            local legs = TranslatePathToLegs(path, record, title)
+            local legs = TranslatePathToLegs(path, record, title, rover)
             if #legs == 0 then
                 if record._routePlanAttempt:IsAtDestination() then
                     legs = { MakeDestinationLeg(record, "zygor") }

@@ -131,9 +131,53 @@ local function ScheduleAfter(delay, fn)
     end
 end
 
+-- A planner can opt a selected action into waiting with an absolute deadline
+-- and/or a reader returning a deadline, zero for ready, or nil for unknown.
+-- Keep the live sample with the visible action, outside the accepted plan.
+local cooldownAction, cooldownEnd, cooldownHeld
+local cooldownTicker, pendingCooldownRefresh
+
+local function PublicCooldownNumber(value)
+    return type(value) == "number" and not (issecretvalue and issecretvalue(value))
+        and not (canaccessvalue and not canaccessvalue(value))
+        and value >= 0 and value < math.huge
+end
+
+function NS.TravelCooldownDeadline(start, duration)
+    if not PublicCooldownNumber(start) or not PublicCooldownNumber(duration) then return end
+    local deadline = start + duration
+    if deadline >= math.huge then return end
+    return start > 0 and duration > 0 and deadline > GetTime() and deadline or 0
+end
+
+function NS.ReadTravelCooldownDeadline(kind, id)
+    if InCombatLockdown() or not PublicCooldownNumber(id) or id == 0 then return end
+    if kind == "spell" then
+        local read = C_Spell and C_Spell.GetSpellCooldown
+        if type(read) ~= "function" then return end
+        local ok, info = pcall(read, id)
+        if not ok or issecretvalue and issecretvalue(info) or type(info) ~= "table" then return end
+        local start, duration = info.startTime, info.duration
+        local deadline = NS.TravelCooldownDeadline(start, duration)
+        if deadline and duration <= 1.5 then return 0 end
+        return deadline
+    end
+    if kind == "item" or kind == "toy" then
+        local read = C_Item and C_Item.GetItemCooldown or C_Container and C_Container.GetItemCooldown
+            or rawget(_G, "GetItemCooldown")
+        if type(read) ~= "function" then return end
+        local ok, start, duration = pcall(read, id)
+        if not ok then return end
+        return NS.TravelCooldownDeadline(start, duration)
+    end
+end
+
 local function ActionWait(action)
-    local at = action and action.readyAt
-    return type(at) == "number" and math.max(0, at - GetTime()) or 0
+    return action == cooldownAction and cooldownEnd and math.max(0, cooldownEnd - GetTime()) or 0
+end
+
+local function ActionIsWaiting(action)
+    return action == cooldownAction and cooldownHeld == true
 end
 
 local function IsNormalizedActionClick(isDown)
@@ -413,6 +457,14 @@ end
 
 local function ConfirmEquipmentTransaction(transaction)
     if state.routing.equipmentTransaction ~= transaction or transaction.advancing then return end
+    if transaction.confirmed then
+        -- A manual replacement ends our ownership of the slot. The backend
+        -- can process its equipment change once the transaction releases.
+        if not IsCombatLocked() and EquippedItemID(transaction.slot) ~= transaction.itemID then
+            FinishEquipmentTransaction(transaction)
+        end
+        return
+    end
     if EquippedItemID(transaction.slot) ~= transaction.itemID then return end
     transaction.confirmed = true
     transaction.advancing = true
@@ -509,7 +561,7 @@ local function GetOrCreateSecureButton()
     secureButton:HookScript("OnClick", function(_, button, isDown)
         if button == "LeftButton" and state.routing.specialActionPresented == true and IsNormalizedActionClick(isDown) then
             local action = state.routing.specialActionState
-            if ActionWait(action) > 0 then return end
+            if ActionIsWaiting(action) then return end
             if type(action) == "table" and action.executionType == "equip" then
                 ExecuteEquipmentAction(action)
             else
@@ -711,6 +763,7 @@ local function ResolveDisplayTitle(action)
         return string.format("Wait %d:%02d, then %s", math.floor(seconds / 60), seconds % 60,
             ResolveActionText(action) or "")
     end
+    if ActionIsWaiting(action) then return ResolveActionText(action) end
     local presentation = state.routing and state.routing.presentationState or nil
     if type(presentation) == "table" and type(presentation.carrierTitle) == "string" and presentation.carrierTitle ~= "" then
         return presentation.carrierTitle
@@ -916,7 +969,7 @@ local function ShowSecureActionVisuals(action)
     ApplySpecialActionCombatStateDriver(btn)
     ApplyActionIconVisual(action)
     SetTomTomArrowVisible(mode ~= "replace_arrow")
-    SetSpecialActionLabel(action, ActionWait(action) > 0 or mode ~= "replace_arrow" or not EnsureTomTomTitleVisible())
+    SetSpecialActionLabel(action, ActionIsWaiting(action) or mode ~= "replace_arrow" or not EnsureTomTomTitleVisible())
     btn:Show()
     state.routing.specialActionPresented = true
     state.routing.specialActionPresentedSig = action.sig
@@ -971,16 +1024,107 @@ function NS.SpecialActionShowActive(action)
     ShowSecureActionVisuals(action)
 end
 
--- Removing the button does not end a cast the player already started.
--- Cast events and the click's safety timers release the planner.
-local actionWaitTimer, waitingAction
-local function CancelActionWait()
-    if actionWaitTimer then actionWaitTimer:Cancel() end
-    actionWaitTimer, waitingAction = nil, nil
+-- ============================================================
+-- Selected travel cooldown
+-- ============================================================
+
+local combatFrame = CreateFrame("Frame")
+
+local function StopCooldownTicker()
+    if cooldownTicker then
+        cooldownTicker:Cancel(); cooldownTicker = nil
+    end
 end
 
+local function ClearActionCooldown()
+    StopCooldownTicker()
+    if cooldownAction and type(cooldownAction.readCooldownEnd) == "function" then
+        combatFrame:UnregisterEvent("BAG_UPDATE_COOLDOWN")
+        combatFrame:UnregisterEvent("SPELL_UPDATE_COOLDOWN")
+    end
+    cooldownAction, cooldownEnd, cooldownHeld, pendingCooldownRefresh = nil, nil, nil, nil
+end
+
+local function RefreshActionCooldown(action)
+    local deadline
+    if type(action.readCooldownEnd) == "function" then
+        local ok, value = pcall(action.readCooldownEnd)
+        if ok and PublicCooldownNumber(value) then deadline = value end
+    elseif PublicCooldownNumber(action.readyAt) then
+        deadline = action.readyAt
+    end
+    local now = GetTime()
+    if deadline then
+        cooldownHeld = deadline > now
+        cooldownEnd = cooldownHeld and deadline or nil
+    elseif cooldownEnd and cooldownEnd <= now then
+        -- Retain the hold from a confirmed wait until we can read readiness.
+        cooldownEnd = nil
+    end
+end
+
+local function SelectActionCooldown(action)
+    if cooldownAction == action then return end
+    if cooldownAction then ClearActionCooldown() end
+    local readyAt = PublicCooldownNumber(action.readyAt) and action.readyAt or nil
+    local hasReader = type(action.readCooldownEnd) == "function"
+    if not readyAt and not hasReader then return end
+    cooldownAction = action
+    if readyAt and readyAt > GetTime() then
+        cooldownEnd, cooldownHeld = readyAt, true
+    end
+    if hasReader then
+        if action.secureType ~= "spell" then combatFrame:RegisterEvent("BAG_UPDATE_COOLDOWN") end
+        if action.secureType ~= "item" and action.secureType ~= "toy" then
+            combatFrame:RegisterEvent("SPELL_UPDATE_COOLDOWN")
+        end
+    end
+    RefreshActionCooldown(action)
+end
+
+local function UpdateCooldownTicker(action)
+    if ActionWait(action) <= 0 then
+        StopCooldownTicker(); return
+    end
+    if cooldownTicker or not (C_Timer and C_Timer.NewTicker) then return end
+    local ticker
+    ticker = C_Timer.NewTicker(1, function()
+        if cooldownTicker ~= ticker then return end
+        if state.routing.specialActionState ~= action or IsCombatLocked() then
+            ClearActionCooldown()
+        elseif ActionWait(action) > 0 then
+            SetSpecialActionLabel(action, state.routing.specialActionPresented == true)
+        else
+            RefreshActionCooldown(action)
+            NS.ApplySpecialAction(action)
+        end
+    end)
+    cooldownTicker = ticker
+end
+
+local function ScheduleCooldownRefresh()
+    local action = cooldownAction
+    if not action or action ~= state.routing.specialActionState or not state.routing.specialActionPresented
+        or state.routing.specialActionCasting or type(action.readCooldownEnd) ~= "function"
+        or pendingCooldownRefresh or IsCombatLocked() then
+        return
+    end
+    local function Refresh()
+        if pendingCooldownRefresh ~= Refresh then return end
+        pendingCooldownRefresh = nil
+        if state.routing.specialActionState ~= action or state.routing.specialActionCasting or IsCombatLocked() then return end
+        local previousEnd, previouslyHeld = cooldownEnd, cooldownHeld
+        RefreshActionCooldown(action)
+        if cooldownEnd ~= previousEnd or cooldownHeld ~= previouslyHeld then NS.ApplySpecialAction(action) end
+    end
+    pendingCooldownRefresh = Refresh
+    ScheduleAfter(0, Refresh)
+end
+
+-- Removing the button does not end a cast the player already started.
+-- Cast events and the click's safety timers release the planner.
 function NS.DisarmSpecialActionButton()
-    CancelActionWait()
+    ClearActionCooldown()
     state.routing.pendingSpecialAction = nil
     if IsCombatLocked() then
         state.routing.pendingSpecialActionClear = true
@@ -1042,27 +1186,14 @@ function NS.ApplySpecialAction(action)
         return
     end
 
-    if ActionWait(action) > 0 then
+    SelectActionCooldown(action)
+    if ActionIsWaiting(action) then
         ClearSecureActionAttributes()
         ShowSecureActionVisuals(action)
-        if waitingAction ~= action and C_Timer and C_Timer.NewTicker then
-            CancelActionWait()
-            waitingAction = action
-            actionWaitTimer = C_Timer.NewTicker(1, function()
-                if waitingAction ~= action then return end
-                if state.routing.specialActionState ~= action or IsCombatLocked() then
-                    CancelActionWait()
-                elseif ActionWait(action) > 0 then
-                    SetSpecialActionLabel(action, state.routing.specialActionPresented == true)
-                else
-                    CancelActionWait()
-                    NS.ApplySpecialAction(action)
-                end
-            end)
-        end
+        UpdateCooldownTicker(action)
         return
     end
-    CancelActionWait()
+    StopCooldownTicker()
 
     local btn = GetOrCreateSecureButton()
     if isEquipmentAction then
@@ -1142,7 +1273,6 @@ local CAST_END_EVENTS = {
     UNIT_SPELLCAST_FAILED_QUIET = true,
 }
 
-local combatFrame = CreateFrame("Frame")
 combatFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
 combatFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 combatFrame:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
@@ -1156,8 +1286,13 @@ combatFrame:RegisterUnitEvent("UNIT_SPELLCAST_INTERRUPTED", "player")
 combatFrame:RegisterUnitEvent("UNIT_SPELLCAST_FAILED", "player")
 combatFrame:RegisterUnitEvent("UNIT_SPELLCAST_FAILED_QUIET", "player")
 combatFrame:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
+    if event == "BAG_UPDATE_COOLDOWN" or event == "SPELL_UPDATE_COOLDOWN" then
+        ScheduleCooldownRefresh()
+        return
+    end
     if event == "PLAYER_REGEN_DISABLED" then
-        CancelActionWait()
+        StopCooldownTicker()
+        pendingCooldownRefresh = nil
         if state.routing.specialActionPresented then
             state.routing.pendingSpecialAction = state.routing.specialActionState
             ResetSpecialActionPresentation()
@@ -1172,12 +1307,12 @@ combatFrame:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
             RestoreEquipmentTransaction(transaction)
         end
         local pending = state.routing.pendingSpecialAction
-        if pending then
+        if pending and pending == state.routing.specialActionState then
             state.routing.pendingSpecialAction = nil
             state.routing.pendingSpecialActionClear = nil
+            if cooldownAction == pending then RefreshActionCooldown(pending) end
             NS.ApplySpecialAction(pending)
-        elseif state.routing.pendingSpecialActionClear then
-            state.routing.pendingSpecialActionClear = nil
+        elseif pending or state.routing.pendingSpecialActionClear then
             NS.DisarmSpecialActionButton()
         end
         if type(NS.FlushDeferredRouteBackendStateValidations) == "function" then
@@ -1195,6 +1330,7 @@ combatFrame:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
     end
 
     if event == "PLAYER_LOGOUT" then
+        ClearActionCooldown()
         NS.CancelRouteEquipmentTransaction(nil, "logout")
         return
     end

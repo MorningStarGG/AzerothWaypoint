@@ -967,6 +967,9 @@ local function Translate(r, route, final, intent, worldEndpoint, context)
                 routeDependency = { kind = ty, id = id },
                 readyAt = Finite(wait) and wait > 0 and (context.sampledAt + wait) or nil
             }
+            if leg.specialAction.readyAt then
+                leg.specialAction.readCooldownEnd = function() return NS.ReadTravelCooldownDeadline(ty, id) end
+            end
             local am, ax, ay = Coord(r, to)
             if am then leg.specialAction.arrivalCoords = { mapID = am, x = ax, y = ay } end
         end

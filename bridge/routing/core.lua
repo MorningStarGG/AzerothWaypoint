@@ -1101,6 +1101,7 @@ local function FingerprintSpecialAction(action)
         tostring(dependencyKind or "-"),
         tostring(dependencyID or "-"),
         action.readyAt and tostring(math.floor(action.readyAt + 0.5)) or "-",
+        type(action.readCooldownEnd) == "function" and "live_cooldown" or "-",
     }, "/")
 end
 

@@ -956,7 +956,7 @@ local function EnsureMageTowerEntry(legs)
     end
 end
 
-local function MakeSpecialAction(step, activationCoords)
+local function MakeSpecialAction(step, activationCoords, previousStep)
     local source = type(step.source) == "table" and step.source or nil
     if step.method == "equip" then
         local itemID = source and tonumber(source.itemID)
@@ -984,7 +984,7 @@ local function MakeSpecialAction(step, activationCoords)
     end
     if not secureType then return nil end
     local dependencyKind = secureType == "spell" and "spell" or secureType == "toy" and "toy" or "item"
-    return {
+    local action = {
         semanticKind = step.method == "hearthstone" and "hearthstone" or "teleport",
         secureType = secureType,
         securePayload = payload,
@@ -996,6 +996,17 @@ local function MakeSpecialAction(step, activationCoords)
         sourceBackend = "mapzeroth",
         routeDependency = { kind = dependencyKind, id = payload },
     }
+    -- The native journey has already priced putting on this exact item.
+    local equip = previousStep and previousStep.method == "equip" and previousStep.source
+    if itemID and secureType == "item" and step.method == "teleport" and type(equip) == "table"
+        and tonumber(equip.itemID) == itemID and Finite(equip.equipSeconds) and equip.equipSeconds > 0 then
+        action.readCooldownEnd = function()
+            if C_Item and C_Item.IsEquippedItem and C_Item.IsEquippedItem(itemID) then
+                return NS.ReadTravelCooldownDeadline("item", itemID)
+            end
+        end
+    end
+    return action
 end
 
 local function TravelType(method, request, isEntrance)
@@ -1008,7 +1019,7 @@ local function TravelType(method, request, isEntrance)
     return "travel"
 end
 
-local function StepToLeg(step, result, request, crossing)
+local function StepToLeg(step, result, request, crossing, previousStep)
     local sourcePoint, destinationPoint = StepEndpoints(step, result)
     local method = step.method
     local point = (method == "portal" or method == "taxi" or TRANSPORT[method] or method == "equip") and sourcePoint or
@@ -1034,7 +1045,7 @@ local function StepToLeg(step, result, request, crossing)
         routeTravelType = TravelType(method, request, isEntrance),
         arrivalRadius = MOVEMENT[method] and MOVEMENT_ADVANCE_YARDS or 15,
         activationCoords = activationCoords,
-        specialAction = MakeSpecialAction(step, activationCoords),
+        specialAction = MakeSpecialAction(step, activationCoords, previousStep),
         mapzerothNodeID = step.nodeID,
         mapzerothFromID = step.fromID,
     }
@@ -1139,7 +1150,7 @@ local function PlanRoute(record, mapID, x, y, title)
         if sanctum and needsSanctumEntry and not sanctumQueued then
             EnsureMageTowerEntry(legs); sanctumQueued = true
         end
-        local leg = StepToLeg(step, result, request, crossing)
+        local leg = StepToLeg(step, result, request, crossing, result.steps[index - 1])
         if leg then
             if not result.ghost and sanctum and type(RouteSpecials.MakeWizardsSanctumArrivalGate) == "function" then
                 leg.arrivalGate = RouteSpecials.MakeWizardsSanctumArrivalGate()

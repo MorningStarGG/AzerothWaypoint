@@ -135,7 +135,13 @@ riding = 14
 valid, haveItem = NS.validator(); assert(valid and base ~= haveItem)
 NS.record = {}
 backend.PlanRoute(NS.record, 1, .85, .85, "Work")
-assert(context.speed == 14 and NS.record.currentLeg.specialAction.readyAt == GetTime() + 85)
+local hearthAction = NS.record.currentLeg.specialAction
+assert(context.speed == 14 and hearthAction.readyAt == GetTime() + 85)
+NS.ReadTravelCooldownDeadline = function(kind, id)
+    assert(kind == "item" and id == 6948)
+    return 0
+end
+assert(hearthAction.readCooldownEnd() == 0, "Polestar's planned wait cannot be rechecked")
 
 -- Native profession models supply the rows and native commands own choices.
 local getView, selectGoal = r.Engine.GetStepView, nil

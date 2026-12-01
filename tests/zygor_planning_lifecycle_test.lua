@@ -2,11 +2,45 @@ local make=assert(loadfile("tests/route_planning_fixture.lua"))()
 local function CreateZygorFixture(queueFindPath, forever)
     local fixture = make("zygor", forever ~= false)
     local ns = fixture.NS
+    local rover = { ready = true, QueueFindPath = queueFindPath }
+    fixture.rover = rover
     ns.IsZygorLoaded = function() return true end
-    ns.ZGV = function() return {LibRover = {ready = true, QueueFindPath = queueFindPath}} end
-    ns.BuildSpecialActionFromZygorNode = function() end
+    ns.ZGV = function() return { LibRover = rover } end
     assert(loadfile("bridge/routing/backends/zygor.lua"))()
     return fixture
+end
+
+for _, forever in ipairs({ true, false }) do
+    local customReads, nativeReads, startTime, duration = 0, 0, 100, 20
+    local client = CreateZygorFixture(function(_, _, _, _, _, _, _, callback)
+        callback("success", {
+            { m = 1, x = .2, y = .3, link = { mode = "hearth", item = 6948 } },
+            { m = 1, x = .5, y = .6, link = { mode = "spell", spell = 556, cooldownfunc = function()
+                customReads = customReads + 1
+                return { startTime = 100, duration = 30 }
+            end } },
+            { m = 2, x = .8, y = .9, type = "end" },
+        })
+    end, forever)
+    local ns = client.NS
+    function client.rover:GetCooldownWithoutGCD(kind, id)
+        assert(kind == "item" and id == 6948)
+        nativeReads = nativeReads + 1
+        return startTime, duration
+    end
+    ns.TravelCooldownDeadline = function(start, length) return start + length end
+    local target = client.start(); client.drain()
+    local hearth, recall = target.legs[1].specialAction, target.legs[2].specialAction
+    assert(target.backend == "zygor" and hearth and recall and not target.legs[3].specialAction)
+    assert(nativeReads == 0 and customReads == 0, "Translation sampled a future cooldown")
+    assert(hearth.readCooldownEnd() == 120 and recall.readCooldownEnd() == 130)
+    assert(nativeReads == 1 and customReads == 1, "Zygor's selected cooldown source was not used")
+    startTime, duration = 0, 0
+    local readable = false
+    ns.ReadTravelCooldownDeadline = function() return readable and 0 or nil end
+    assert(hearth.readCooldownEnd() == nil, "LibRover's zero substitute was treated as readable")
+    readable = true
+    assert(hearth.readCooldownEnd() == 0)
 end
 
 local handlers = {}

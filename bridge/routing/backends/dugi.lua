@@ -414,6 +414,10 @@ local function ActionLeg(job, route, kind)
         arrivalCoords = arrival,
         routeDependency = { kind = ty, id = id }
     }
+    -- Dugi includes Dreamwalk's remaining cooldown in its native estimate.
+    if kind == "UnboundTeleport" and route.spell == 193753 then
+        action.readCooldownEnd = function() return NS.ReadTravelCooldownDeadline("spell", id) end
+    end
     if route.item and Wearable(id) and not (C_Item.IsEquippedItem and C_Item.IsEquippedItem(id)) then
         if not CanUseItem(id) then error("unusable_equipment", 0) end
         local equip = AddLeg(job, portable, "Equip " .. (name or tostring(id)), "movement", "travel")

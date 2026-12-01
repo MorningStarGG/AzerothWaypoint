@@ -213,10 +213,42 @@ end
 expect(taxi and taxi.taxi.nodeID == 77 and taxi.taxi.final, "numeric taxi-node extraction failed")
 expect(equip and equip.specialAction.executionType == "equip" and equip.specialAction.itemID == 123, "equip step translation failed")
 expect(hearth and hearth.specialAction.secureType == "item" and hearth.specialAction.securePayload == 6948, "hearth item translation failed")
+expect(not hearth.specialAction.readCooldownEnd, "Mapzeroth's ordinary Hearthstone gained a wait")
 local final = accepted.legs[#accepted.legs]
 expect(final.mapID == 9 and final.x == 0.2 and final.y == 0.3, "exact final coordinates were not preserved")
 
 local normalPlanRoute = private.PlanRoute
+do
+    local source = { itemID = 32757, equipSeconds = 30 }
+    local equipStep = { method = "equip", fromID = "A", nodeID = "A", source = source }
+    local teleport = { method = "teleport", fromID = "A", nodeID = "B", source = source }
+    local steps = { equipStep, teleport }
+    local function PlanEquipFixture() return true, { start = nodes.A, destination = nodes.B, steps = steps } end
+    private.PlanRoute = PlanEquipFixture
+    local calls = 0
+    NS.ReadTravelCooldownDeadline = function(kind, id)
+        assert(kind == "item" and id == 32757)
+        calls = calls + 1
+        return 130
+    end
+    local equipped, savedItemAPI = false, C_Item
+    _G.C_Item = { IsEquippedItem = function(id) assert(id == 32757); return equipped end }
+    backend.PlanRoute(record, 9, 0.2, 0.3, "Use teleport item")
+    local use = assert(accepted.legs[2].specialAction)
+    assert(not accepted.legs[1].specialAction.readCooldownEnd and not use.readyAt and calls == 0)
+    assert(use.readCooldownEnd() == nil and calls == 0, "Mapzeroth sampled the item before it was equipped")
+    equipped = true
+    assert(use.readCooldownEnd() == 130 and calls == 1)
+
+    equipStep.source = { itemID = 123, equipSeconds = 30 }
+    backend.PlanRoute(record, 9, 0.2, 0.3, "Use teleport item")
+    assert(not accepted.legs[2].specialAction.readCooldownEnd, "A different equip item was treated as a planned wait")
+    steps = { teleport }
+    backend.PlanRoute(record, 9, 0.2, 0.3, "Use teleport item")
+    assert(not accepted.legs[1].specialAction.readCooldownEnd, "A teleport without an equip step gained a wait")
+    _G.C_Item = savedItemAPI
+    private.PlanRoute = normalPlanRoute
+end
 needsSanctumEntry = true
 NS.RouteSpecials.MakeWizardsSanctumArrivalGate = function() return { subzone = "Wizard's Sanctum" } end
 NS.RouteSpecials.EnsureMageTowerEntryBeforeWizardsSanctumLeg = function(legs, source, mapID, x, y)

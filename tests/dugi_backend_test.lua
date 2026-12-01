@@ -81,7 +81,7 @@ local NS = { State = { routing = {} }, IsRoutingEnabled = function() return rout
         accepted = accepted + 1; record.legs, record.currentLeg, record.reason = legs, legs[1], reason
     end }
 _G.AzerothWaypointNS = NS
-local mode, kind, itemRoute = "route", "Character", nil
+local mode, kind, itemRoute, spellRoute = "route", "Character", nil, nil
 local function route(name)
     local t = dugi.GetCreateTable(); t.builder = builders[name]; return t
 end
@@ -110,7 +110,7 @@ local function original(self, parent, m1, f1, x1, y1, m2, f2, x2, y2, ...)
     if kind == "FlightMaster" then t[1], t[2], t.c, t.headId, t.tailId = walk(), walk(), 1, 11, 22
     elseif kind == "FlightHop" then t.m2, t.f2, t.x2, t.y2 = 2, 0, .8, .9
     elseif kind == "BoundTeleport" or kind == "UnboundTeleport" or kind == "ZenPilgrimageReturn" or kind == "FlightMasterWhistle" then
-        t.spell, t.item, t.tail = not itemRoute and 556 or nil, itemRoute, walk()
+        t.spell, t.item, t.tail = not itemRoute and (spellRoute or 556) or nil, itemRoute, walk()
     else
         t.mSource, t.fSource, t.xSouce, t.ySource = 1, 0, .2, .3
         t.mPort, t.fPort, t.xPort, t.yPort = 2, 0, .8, .9
@@ -260,6 +260,16 @@ mode = "unusable_item"; local excluded = start(); tick()
 check(excluded.reason == "dugi_plan", "Unusable wearable blocked alternative route")
 itemRoute, mode = nil, "route"
 inventoryType = ""
+spellRoute = 193753
+local dreamwalk = start(); tick()
+NS.ReadTravelCooldownDeadline = function(ability, id)
+    assert(ability == "spell" and id == 193753)
+    return now + 12
+end
+check(dreamwalk.legs[1].specialAction.readCooldownEnd() == now + 12, "Dugi's chosen Dreamwalk wait was lost")
+spellRoute, kind = nil, "BoundTeleport"
+local bound = start(); tick()
+check(not bound.legs[1].specialAction.readCooldownEnd, "Dugi's ordinary bound return gained a wait")
 local valid, fingerprint = validator()
 local cooldown = { startTime = {}, duration = 0 }
 C_Spell.GetSpellCooldown = function() return cooldown end
