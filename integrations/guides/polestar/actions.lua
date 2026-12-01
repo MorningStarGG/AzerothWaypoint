@@ -109,7 +109,11 @@ local function PlacementChanged()
                 placement:Push(frame.kind)
                 placement:Push(frame.face)
                 placement:Push(frame.npc)
+                -- Polestar prepares separate targeting macros for left and right clicks.
+                placement:Push(frame:GetAttribute("type"))
                 placement:Push(frame:GetAttribute("macrotext"))
+                placement:Push(frame:GetAttribute("type2"))
+                placement:Push(frame:GetAttribute("macrotext2"))
                 placement:Push(frame:GetAttribute("useOnKeyDown"))
                 if frame == buttons.bag then placement:Push(NativeRevision(frame)) end
             end
@@ -153,7 +157,7 @@ A.Register("polestar", {
                 if row.applied and A.IsNativeVisible(row) then
                     local icon, portrait = TargetArt(row)
                     A.Native(builder, row, row.kind == "mob" and "hostile" or "friendly", index, "Target " .. row
-                    .applied, nil, icon, portrait)
+                        .applied, nil, icon, portrait)
                 end
             end
             local bag = buttons.bag

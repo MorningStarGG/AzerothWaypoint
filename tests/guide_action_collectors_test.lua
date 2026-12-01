@@ -5,7 +5,8 @@ assert(loadfile("integrations/guides/source_runtime.lua"))()
 local NS = AzerothWaypointNS
 local Common = NS.Internal.GuideTrackerViewer
 Common.CreateNativeFrameCloak = function() return { Refresh = function() end } end
-NS.GetGuideActionSettings = function() return { types = {} } end
+local actionSettings = { types = {} }
+NS.GetGuideActionSettings = function() return actionSettings end
 NS.GetGuideTrackerViewerProviderSettings = function() return {} end
 assert(loadfile("integrations/guides/guide_actions.lua"))()
 local A = Common.GuideActions
@@ -170,13 +171,53 @@ pRow.Model = { drawn = 901, GetDisplayInfo = function() return 902 end }
 local polestar = { Engine = { GetGuide = function() return { id = "p" } end, GetStepIndex = function() return 5 end },
     QoL = { Buttons = { item = pItem, target = pTarget, rows = { pRow } } } }
 NS.Internal.PolestarProvider = API(polestar, { state = "ready", id = "p", current = 4, rawCurrent = 5 })
-NS.Internal.PolestarPresentation = { Call = function(object, method) return object[method]() end }
+NS.Internal.PolestarPresentation = { Call = function(object, method, ...) return object[method](...) end }
 assert(loadfile("integrations/guides/polestar/actions.lua"))()
 model = A.providers.polestar.collect()
 assert(model.step == 5 and model.actions[2].category == "hostile" and model.actions[3].native == pRow)
 assert(model.actions[3].portrait == 902 and model.actions[3].icon == "polestar-crosshair")
 pRow.Model.drawn = 903
 assert(not A.providers.polestar.collect().actions[3].portrait, "Polestar displayed a portrait belonging to a previous target")
+do
+    local listeners = {}
+    polestar.On = function(event, callback) listeners[event] = callback end
+    local savedRefresh = NS.RefreshGuideTrackerViewerProvider
+    actionSettings.inline = true
+    NS.RefreshGuideTrackerViewerProvider = function() end
+    pTarget.attributes.type2 = "macro"
+    local pingMacro = "/native mixed targets\n/ping [@target]"
+    pTarget.attributes.macrotext2 = pingMacro
+    A.providers.polestar.install()
+    local placed = assert(listeners.QUEST_BUTTONS_PLACED)
+    placed()
+    f.Flush()
+    local original = A.models.polestar.actions[2]
+    assert(A.IsCurrent("polestar", original))
+
+    pTarget.attributes.macrotext2 = "/updated right-click target\n/ping [@target]"
+    placed()
+    f.Flush()
+    local updated = A.models.polestar.actions[2]
+    assert(updated ~= original and A.IsCurrent("polestar", updated),
+        "A right-click macro change left the current Polestar action stale")
+
+    pTarget.attributes.type2 = nil
+    placed()
+    f.Flush()
+    local current = A.models.polestar.actions[2]
+    assert(current ~= updated and A.IsCurrent("polestar", current),
+        "Removing the right-click action type left the Polestar action stale")
+
+    pTarget.attributes.macrotext = pingMacro
+    placed()
+    f.Flush()
+    assert(A.IsCurrent("polestar", A.models.polestar.actions[2]), "Left-click ping toggle did not refresh")
+    local received = A.counters.received
+    placed()
+    assert(A.counters.received == received, "Unchanged Polestar bindings queued a refresh")
+    actionSettings.inline = nil
+    NS.RefreshGuideTrackerViewerProvider = savedRefresh
+end
 local qTarget = Button({ type1 = "macro", macrotext1 = "/native QR target" })
 qTarget.targetName, qTarget.entry, qTarget.icon = "Person", { kind = "friendly" }, Art(567)
 local function QRItem(id)
