@@ -29,7 +29,13 @@ local observedBar
 local function ReadInitial(button)
     local text = Scalar(button:GetAttribute("macrotext1"))
     if type(text) ~= "string" then return nil end
+    local caption = text:match("^#showtooltip ([^\n]+)\n")
     text = text:gsub("^#showtooltip[^\n]*\n", "")
+    local number = text:match("^/run ZGV%.ActionBar:CreateGoaltype%((%d+)%)$")
+    if number then return { kind = "create", number = tonumber(number), caption = caption } end
+    if caption and caption:match("^Open .+ tradeskill$") then
+        return { kind = "openskill", caption = caption, command = text }
+    end
     local item = Scalar(button:GetAttribute("itemid"))
     if type(item) == "number" then
         if text == "/use item:" .. item then return { kind = "item", payload = item } end
@@ -63,6 +69,61 @@ local function GoalOwner(goal, step)
     local index = type(goal) == "table" and Scalar(goal.num)
     if type(step) == "number" and type(index) == "number" then
         return "goal:" .. step .. ":" .. index
+    end
+end
+
+-- A create macro addresses CurrentStep.goals[number], even when Zygor
+-- built it from a sticky. Only mirror it if both addresses name one goal.
+local function ProfessionOwner(z, data)
+    local step = z.CurrentStep
+    if not (step and step.goals) then return end
+    local goal = data.goal
+    if goal then
+        if step.goals[goal.num] ~= goal then
+            if data.kind == "create" then return end
+            step = goal.parentStep
+            local active = false
+            for _, sticky in ipairs(z.CurrentStickies or {}) do
+                if sticky == step then
+                    active = true; break
+                end
+            end
+            if not active or not step.goals or step.goals[goal.num] ~= goal then return end
+        end
+    elseif data.kind == "create" then
+        goal = step.goals[data.number]
+        local name = goal and goal.spellid and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(goal.spellid)
+        if not data.caption or not goal or data.caption ~= (name or goal.spell) then return end
+        -- Before the hook was installed the button carries only a slot. A
+        -- sticky can publish the same macro with an unrelated recipe.
+        for _, sticky in ipairs(z.CurrentStickies or {}) do
+            local other = sticky ~= step and sticky.goals and sticky.goals[data.number]
+            if other and other.action == "create" then return end
+        end
+    else
+        local function match(candidate)
+            for _, row in ipairs(candidate.goals or {}) do
+                local name = row.action == "openskill" and z.Professions and z.Professions.LocaleSkills
+                    and z.Professions.LocaleSkills[row.tradeskill]
+                if name and data.caption == "Open " .. name .. " tradeskill" then
+                    local skill = Source.Call(z.Professions, "GetSkill", row.tradeskill)
+                    local id = skill and (skill.parentskillID or skill.skillID)
+                    if data.command == "/cast " .. name or id and data.command == "/run C_TradeSkillUI.OpenTradeSkill(" .. id .. ")" then
+                        if goal then return false end
+                        goal, step = row, candidate
+                    end
+                end
+            end
+            return true
+        end
+        if not match(step) then return end
+        for _, sticky in ipairs(z.CurrentStickies or {}) do
+            if sticky ~= z.CurrentStep and not match(sticky) then return end
+        end
+    end
+    if goal and goal.action == data.kind and step.goals[goal.num] == goal
+        and (not goal.IsVisible or goal:IsVisible()) and not Source.Call(goal, "IsComplete") then
+        return GoalOwner(goal, step.num or z.CurrentStepNum), goal
     end
 end
 
@@ -129,6 +190,13 @@ A.Register("zygor", {
     stepActions = true,
     goalOwner = GoalOwner,
     identity = Identity,
+    runBoundGoal = function(action)
+        local z, goal = Runtime(), action.boundGoal
+        if not z or not z.CurrentStep or z.CurrentStep.goals[goal.num] ~= goal or goal.spellid ~= action.payload then
+            return false, "The guide action changed."
+        end
+        return NS.Internal.ZygorProfessions.Run(z, goal)
+    end,
     frames = Frames,
     describe = function()
         local z = Runtime(); return z and z.CurrentGuide and (z.CurrentGuide.title_short or z.CurrentGuide.title),
@@ -158,12 +226,21 @@ A.Register("zygor", {
                 local overlay = overlays[button]
                 local label = overlay and Scalar(overlay.tooltip)
                 local icon = overlay and overlay.icon
-                local owner, goalAction = FindGoalOwner(z, index, kind, payload, label)
-                owner = owner or index
+                local profession = kind == "create" or kind == "openskill"
+                local owner, goalAction, professionGoal
+                if profession then
+                    owner, professionGoal = ProfessionOwner(z, data)
+                else
+                    owner, goalAction = FindGoalOwner(z, index, kind, payload, label)
+                    owner = owner or index
+                end
                 kind = kind or goalAction
                 if type(payload) == "number" and not HasAlternate(button) and (kind == "item" or kind == "spell" or kind == "equip") then
                     A.Typed(builder, kind, categories[kind], payload, owner, button, label, icon)
-                else
+                elseif owner and kind == "create" and professionGoal and professionGoal.spellid then
+                    builder:Emit("native", "spells", professionGoal.spellid, label or professionGoal.spell, nil,
+                        owner, button, nil, icon, nil, nil, nil, professionGoal)
+                elseif not profession or owner and kind == "openskill" then
                     A.Native(builder, button, categories[kind] or "helpers", owner, label or "Zygor guide action",
                         nil, icon, nil, UsesFramedArtwork(z, icon, kind))
                 end
@@ -182,12 +259,10 @@ A.Register("zygor", {
                 local button = buttons and index == #buttons and buttons[index]
                 if not button then return end
                 local payload = Scalar(object)
-                local data = metadata[button]
-                if data then
-                    data.kind, data.payload = kind, payload
-                else
-                    metadata[button] = { kind = kind, payload = payload }
-                end
+                local data = metadata[button] or {}
+                data.kind, data.payload = kind, payload
+                data.goal = (kind == "create" or kind == "openskill") and object or nil
+                metadata[button] = data
             end)
             observedBar = bar
         end

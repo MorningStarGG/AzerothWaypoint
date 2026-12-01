@@ -167,7 +167,7 @@ local function RenderRows(block, rows, offset)
         local line = Render.AddObjective(block, index, row)
         if line then
             line:SetScript("OnMouseUp", nil)
-            Render.WireTipTooltip(line, row.tooltipTitle, row.tips)
+            Render.WireTipTooltip(line, row.tooltipTitle, row.tips, row.tooltipKind, row.tooltipID)
             if Common.QuestDetails then Common.QuestDetails.WireRow(line, function(anchor) Menu(anchor, false) end) end
         end
     end

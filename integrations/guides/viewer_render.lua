@@ -69,6 +69,9 @@ function Render.WireTipTooltip(line, title, tips, kind, id)
     local typed = type(id) == "number" and id > 0 and tooltipSetters[kind] ~= nil
     line._awpTipKind, line._awpTipID = typed and kind or nil, typed and id or nil
     if typed or type(tips) == "table" and #tips > 0 then
+        -- Recycled objective lines start with mouse input disabled. A
+        -- tooltip-only row needs hover without capturing the host's clicks.
+        if line.EnableMouseMotion then line:EnableMouseMotion(true) end
         line._awpTipTitle, line._awpTips = title, tips
         line:SetScript("OnEnter", OnTipEnter)
         line:SetScript("OnLeave", OnTipLeave)
@@ -122,6 +125,7 @@ function Render.ResetLineBindings(line)
     end
     line._awpGuideBindings = true
     line._awpMoreMenu = nil
+    line._awpTipKind, line._awpTipID = nil, nil
     line._awpTipTitle, line._awpTips = nil, nil
     Common.Controls.SetStepCheckbox(line, line.Text, nil)
 end

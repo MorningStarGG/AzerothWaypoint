@@ -47,8 +47,7 @@ local function ContentSignature(s, t)
         parts[#parts + 1] = tostring(step.index) .. (step.sticky and "s" or "")
         for _, row in ipairs(step.rows) do
             parts[#parts + 1] = table.concat({ row.goalIndex or "", row.stepIndex or "",
-                row.hereSerial or "", tostring(row.tickable), tostring(row.ticked),
-                row.tooltipKind or "", row.tooltipID or "" }, ":")
+                row.hereSerial or "", tostring(row.tickable), tostring(row.ticked) }, ":")
             local d = row.interaction
             if d then
                 parts[#parts + 1] = table.concat({ d.action, d.step, d.epoch, d.target or "", d.goal or "",

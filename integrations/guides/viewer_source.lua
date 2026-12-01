@@ -150,7 +150,7 @@ function SourceViewer.Register(config)
                 self.hasContents = false; return
             end
             local state = s.state == "loading" and "loading guide..." or s.state == "paused" and "paused" or
-            "no guide selected"
+                "no guide selected"
             Controls.SetBlockHeaderText(block, definition.label .. " (" .. state .. ")")
             Controls.SetStepCheckbox(block, block.HeaderText, nil)
             local line = Render.AddObjective(block, 1,
@@ -210,13 +210,13 @@ function SourceViewer.Register(config)
                         checked = false,
                         tooltip = config.skipHeader and "Skip Step" or "Mark Step Complete",
                         detail = config.skipHeader and "Uses APR's native skip and undo behavior." or
-                        "Uses WoWPro's native completion behavior.",
+                            "Uses WoWPro's native completion behavior.",
                         onClick = function() Report(Invoke("complete", guide, index, nil, epoch)) end,
                     } or nil)
                 for i, row in ipairs(section.rows) do
                     local line = Render.AddObjective(block, i, row)
                     if line then
-                        Render.WireTipTooltip(line, row.tooltipTitle, row.tips)
+                        Render.WireTipTooltip(line, row.tooltipTitle, row.tips, row.tooltipKind, row.tooltipID)
                         local owner = row.ownerStepIndex
                         line:EnableMouse(true)
                         if taskAction and Common.Actions then
@@ -232,8 +232,10 @@ function SourceViewer.Register(config)
                                 end
                             end)
                         end
-                        if Common.QuestDetails then Common.QuestDetails.WireRow(line,
-                                function(anchor) Menu(anchor, false) end) end
+                        if Common.QuestDetails then
+                            Common.QuestDetails.WireRow(line,
+                                function(anchor) Menu(anchor, false) end)
+                        end
                     end
                 end
                 Render.EnsureBlockHeight(block, #section.rows > 0 and 28 or 22)
@@ -371,8 +373,11 @@ function SourceViewer.Register(config)
         controls.load = function(query)
             local native, catalog = api.GetRuntime(), {}
             for id, guide in pairs(native and (native.Guides or native.zoneGuideByKey) or {}) do
-                catalog[#catalog + 1] = { id = id, label = type(guide) == "table" and (guide.name or guide.zone) or
-                R.Call(native, "GetGuideName", id) or id }
+                catalog[#catalog + 1] = {
+                    id = id,
+                    label = type(guide) == "table" and (guide.name or guide.zone) or
+                        R.Call(native, "GetGuideName", id) or id
+                }
             end
             local id, reason = Common.Actions.ResolveGuide(query or "", catalog)
             if not id then return false, reason end

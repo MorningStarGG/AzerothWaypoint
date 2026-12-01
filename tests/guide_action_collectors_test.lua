@@ -66,6 +66,37 @@ assert(A.providers.zygor.collect().actions[1].owner == 5, "An ambiguous Zygor ta
 zActive[zOverlay] = nil
 local released = A.providers.zygor.collect().actions[1]
 assert(not released.icon and not released.framedIcon, "Released Zygor artwork was carried into a new observation")
+do
+    assert(loadfile("integrations/guides/zygor/professions.lua"))()
+    local crafted
+    local goal = {action="create", num=1, spellid=2330, spell="Minor Healing Potion"}
+    ZGV.CurrentStep = {num=5, goals={goal}}
+    ZGV.Professions = {KnowsRecipe=function() return true end}
+    ZGV.GOALTYPES = {create={onclick=function(g) crafted=g end}}
+    local button = Button({type="macro", macrotext1="#showtooltip Minor Healing Potion\n/run ZGV.ActionBar:CreateGoaltype(1)"})
+    ZGV.ActionBar.Buttons = {button}
+    local action = assert(A.providers.zygor.collect().actions[1])
+    assert(action.owner=="goal:5:1" and action.tooltipID==2330 and not A.IsSecureNative(action))
+    assert(A.InvokeNative("zygor", action, "LeftButton", true) and not crafted)
+    assert(A.InvokeNative("zygor", action, "LeftButton", false) and crafted==goal)
+    local other = {action="create", num=1, spellid=2337}
+    ZGV.CurrentStickies = {{num=3, goals={other}}}
+    assert(#A.providers.zygor.collect().actions==0, "Ambiguous preexisting native slot acquired a recipe")
+    ZGV.CurrentStep.goals[1], crafted = other, nil
+    assert(not A.InvokeNative("zygor", action, "LeftButton", false) and not crafted)
+    ZGV.ActionBar.SetButton=function(_, kind, object, _, slot)
+        assert(kind=="create" and object==goal and slot==1)
+    end
+    ZGV.db={profile={enable_actionbar=true}}
+    A.providers.zygor.install()
+    ZGV.ActionBar:SetButton("create",goal,nil,1)
+    assert(#A.providers.zygor.collect().actions==0, "A captured sticky recipe acquired the current step's slot")
+    ZGV.CurrentStep.goals[1]=goal
+    ZGV.ActionBar:SetButton("create",goal,nil,1)
+    action=assert(A.providers.zygor.collect().actions[1])
+    assert(A.InvokeNative("zygor",action,"RightButton",false) and not crafted)
+    assert(A.InvokeNative("zygor",action,"LeftButton",false) and crafted==goal)
+end
 local dItem = Button({ ["type*"] = "item", ["item*"] = "item:42", ["shift-type*"] = "dugisHandler" })
 local dTarget = Button({ type = "macro", macrotext = "/native target procedure" })
 _G.DugisGuideViewer = { Modules = { Target = { Frame = dTarget, lastSetQuestIndex = 5 } } }

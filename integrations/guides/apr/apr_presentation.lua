@@ -16,7 +16,8 @@ local DEFAULT_ACTION_ORDER = {
     "ExitTutorial", "PickUp", "DropQuest", "Qpart", "QpartPart", "Treasure", "Group", "Done",
     "Scenario", "EnterInstance", "LeaveInstance", "EnterScenario", "DoScenario", "LeaveScenario",
     "SetHS", "UseHS", "UseDalaHS", "UseGarrisonHS", "UseItem", "UseSpell", "GetFP", "UseFlightPath",
-    "TakePortal", "LearnProfession", "LootItems", "WarMode", "Grind", "Achievement", "RouteCompleted",
+    "TakePortal", "LearnProfession", "LearnSkill", "SkillGoal", "BuyMerchant", "LootItems", "WarMode", "Grind",
+    "Achievement", "RouteCompleted",
     "Waypoint", "DroppableQuest", "GossipOptionIDs", "Note",
 }
 
@@ -112,13 +113,13 @@ local function BuildActionOrder(APR)
     end
 
     local main = type(APR) == "table" and type(APR.mainStepOptions) == "table" and APR.mainStepOptions or
-    DEFAULT_ACTION_ORDER
+        DEFAULT_ACTION_ORDER
     for index = 1, #main do
         add(main[index])
     end
 
     local secondary = type(APR) == "table" and type(APR.secondaryStepOptions) == "table" and APR.secondaryStepOptions or
-    nil
+        nil
     if type(secondary) == "table" then
         for index = 1, #secondary do
             add(secondary[index])
@@ -340,7 +341,7 @@ local function IsObjectiveComplete(APR, questID, objectiveIndex)
     local active = type(APR) == "table" and type(APR.ActiveQuests) == "table" and APR.ActiveQuests[questID] or nil
     local objective = active and type(active.objectives) == "table" and active.objectives[objectiveIndex] or nil
     local completeStatus = type(APR) == "table" and type(APR.QUEST_STATUS) == "table" and APR.QUEST_STATUS.COMPLETE or
-    "COMPLETE"
+        "COMPLETE"
     return type(objective) == "table" and objective.status == completeStatus
 end
 
@@ -540,6 +541,18 @@ end
 -- APR's loot rows use item IDs, and merchant rows use BUY_ITEM_<name>, in
 -- their native questID field. Bind those exact native identities to the
 -- action's entries, neither representation is itself a quest ID.
+function M.ResolveMerchantItem(step, nativeQuestID, rowKey)
+    local match
+    for _, item in ipairs(step.BuyMerchant or {}) do
+        local name = ResolveItemName(item.itemID)
+        if name and (nativeQuestID == "BUY_ITEM_" .. name or rowKey == "BUY_ITEM_" .. name .. "-" .. name) then
+            if match and (match.itemID ~= item.itemID or match.questID ~= item.questID) then return nil end
+            match = item
+        end
+    end
+    return match
+end
+
 function M.ResolveRowQuestID(step, stepKey, nativeQuestID, rowKey)
     if stepKey == "Scenario" then
         local id = GetNestedQuestID(step.Scenario)
@@ -547,15 +560,15 @@ function M.ResolveRowQuestID(step, stepKey, nativeQuestID, rowKey)
     end
     local id = NormalizeID(nativeQuestID) or NormalizeID(rowKey)
     if not id and type(rowKey) == "string" then id = NormalizeID(rowKey:match("^(%d+)%-")) end
-    if stepKey ~= "LootItems" and stepKey ~= "BuyMerchant" then return id end
+    if stepKey == "BuyMerchant" then
+        local item = M.ResolveMerchantItem(step, nativeQuestID, rowKey)
+        return GetNestedQuestID(item)
+    end
+    if stepKey ~= "LootItems" then return id end
     local questID
     for _, item in ipairs(step[stepKey] or {}) do
         if type(item) == "table" then
             local matched = id and NormalizeID(item.itemID) == id
-            if stepKey == "BuyMerchant" then
-                local name = ResolveItemName(item.itemID)
-                matched = name and (nativeQuestID == "BUY_ITEM_" .. name or rowKey == "BUY_ITEM_" .. name .. "-" .. name)
-            end
             if matched then
                 local owner = GetNestedQuestID(item)
                 if not owner or questID and questID ~= owner then return nil end

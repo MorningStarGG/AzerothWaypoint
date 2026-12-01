@@ -128,8 +128,10 @@ end
 
 local function RunDugiAction(action, stepIndex, expectedGuide)
     local dugi = GetDugi()
-    if type(dugi) ~= "table" or InCombatLockdown() and action ~= "active" and action ~= "route" then return false,
-            "unavailable" end
+    if type(dugi) ~= "table" or InCombatLockdown() and action ~= "active" and action ~= "route" then
+        return false,
+            "unavailable"
+    end
     if expectedGuide and GetRawGuideTitle(dugi) ~= expectedGuide then return false, "stale_guide" end
     local index = tonumber(stepIndex) or CurrentIndex()
     local function invoke(object, method, ...)
@@ -163,7 +165,7 @@ local function RunDugiAction(action, stepIndex, expectedGuide)
             "DugiTrackerRoute", { explicit = true }) ~= false
     elseif action == "active" then
         ok = type(NS.SelectGuideProvider) == "function" and
-        NS.SelectGuideProvider(PROVIDER, "DugiTrackerMakeActive") ~= false
+            NS.SelectGuideProvider(PROVIDER, "DugiTrackerMakeActive") ~= false
     elseif action == "guides" or action == "chooser" then
         ok = invoke(dugi, "ShowLargeWindow", dugi)
         if ok and action == "chooser" then
@@ -192,8 +194,12 @@ local function DugiSkipAction(snapshot, step)
     local restore = fact.state == "X"
     local label = questAction and "This Quest" or "This Step"
     return {
-        provider = PROVIDER, action = restore and "restore_skip" or "skip",
-        snapshot = snapshot, step = step.ownerStepIndex, quest = fact.questID, tag = fact.action,
+        provider = PROVIDER,
+        action = restore and "restore_skip" or "skip",
+        snapshot = snapshot,
+        step = step.ownerStepIndex,
+        quest = fact.questID,
+        tag = fact.action,
         label = (restore and "Restore " or "Skip ") .. label,
         detail = questAction and not restore and "Dugi also skips quests that depend on this quest." or nil
     }
@@ -306,12 +312,12 @@ local function OnGuideChoiceClick(_, mouseButton)
     if mouseButton == "LeftButton" then RunDugiAction("chooser") end
 end
 
-local function WireDugiLine(line, hasGuideLinks, tooltipTitle, tips, snapshot, step)
+local function WireDugiLine(line, hasGuideLinks, tooltipTitle, tips, snapshot, step, kind, id)
     if not line then return end
     if type(line.EnableMouse) == "function" then
-        line:EnableMouse(hasGuideLinks == true or type(tips) == "table" and #tips > 0)
+        line:EnableMouse(hasGuideLinks == true or id ~= nil or type(tips) == "table" and #tips > 0)
     end
-    SharedRender.WireTipTooltip(line, tooltipTitle, tips)
+    SharedRender.WireTipTooltip(line, tooltipTitle, tips, kind, id)
     if type(line.SetScript) == "function" then
         local function menu(anchor) return ShowDugiActionMenu(anchor, snapshot, step) end
         local leftClick = hasGuideLinks and function(anchor) OnGuideChoiceClick(anchor, "LeftButton") end or nil
@@ -492,7 +498,7 @@ local function RenderModule(self)
                     tips = presentation.tooltipTips
                 end
                 WireDugiLine(line, presentation.hasGuideLinks, row.tooltipTitle or presentation.title, tips, snapshot,
-                    row.kind == "goal" and presentation or nil)
+                    row.kind == "goal" and presentation or nil, row.tooltipKind, row.tooltipID)
             end
         end
     end
@@ -813,7 +819,7 @@ local watcher = CreateFrame("Frame")
 watcher:RegisterEvent("PLAYER_LOGIN"); watcher:RegisterEvent("PLAYER_ENTERING_WORLD")
 local presentationEvents = {
     "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT", "QUEST_DATA_LOAD_RESULT", "QUEST_LOG_UPDATE", "UNIT_NAME_UPDATE",
-    "SPELL_DATA_LOAD_RESULT", "SPELLS_CHANGED",
+    "SPELL_DATA_LOAD_RESULT", "SPELLS_CHANGED", "SKILL_LINES_CHANGED", "TRADE_SKILL_LIST_UPDATE",
 }
 local startupTicker
 local function StartViewer(reason)

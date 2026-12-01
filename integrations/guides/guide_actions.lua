@@ -58,7 +58,7 @@ local function NativeRevision(key, button)
 end
 local standardTypes = { item = true, spell = true, toy = true, macro = true, target = true, focus = true, assist = true }
 local function SecureNative(action)
-    if not action or action.kind ~= "native" or not action.binding then return false end
+    if not action or action.kind ~= "native" or not action.binding or action.boundGoal then return false end
     for _, name in ipairs({ "type", "type1", "type2", "*type1", "type*", "shift-type*", "shift-type1", "ctrl-type1", "alt-type1" }) do
         local value = action.binding[attributeIndex[name]]
         if standardTypes[value] then return true end
@@ -109,7 +109,7 @@ function Actions.CreateBuilder(key, guide, step)
     }
     builders[key] = builder
     function builder:Emit(kind, category, payload, label, icon, owner, native, unsupported, iconRegion, portrait,
-                          framedIcon, instruction)
+                          framedIcon, instruction, boundGoal)
         local guide, step = self.guide, self.step
         if not guide or not step then return end
         payload, label, icon, owner = Scalar(payload), Scalar(label), Scalar(icon), Scalar(owner)
@@ -160,7 +160,7 @@ function Actions.CreateBuilder(key, guide, step)
         local same = old and old.kind == kind and old.category == category and old.payload == payload
             and old.label == label and old.icon == icon and old.owner == owner and old.native == native
             and old.iconAtlas == atlas and old.portrait == portrait and old.fallbackIcon == fallbackIcon
-            and old.framedIcon == framedIcon and old.tooltipInstruction == instruction
+            and old.framedIcon == framedIcon and old.tooltipInstruction == instruction and old.boundGoal == boundGoal
             and (not cropped and not oldCoords or cropped and oldCoords
                 and ulx == oldCoords[1] and uly == oldCoords[2] and llx == oldCoords[3] and lly == oldCoords[4]
                 and urx == oldCoords[5] and ury == oldCoords[6] and lrx == oldCoords[7] and lry == oldCoords[8])
@@ -191,6 +191,7 @@ function Actions.CreateBuilder(key, guide, step)
                 unsupported = unsupported,
                 nativeRevision = nativeRevision,
                 tooltipInstruction = instruction,
+                boundGoal = boundGoal,
                 fallbackIcon = fallbackIcon,
                 iconAtlas = atlas,
                 portrait = portrait,
@@ -334,6 +335,14 @@ function Actions.InvokeNative(key, action, button, down)
         Actions.Request(key); return false, "The guide action changed."
     end
     if SecureNative(action) then return false, "Use the guide action button's secure binding." end
+    if action.boundGoal then
+        -- A native recipe macro resolves a step index at execution time. Bind
+        -- the captured goal and let the provider recheck its identity instead.
+        if down or button and button ~= "LeftButton" then return true end
+        local ok, result, message = pcall(Actions.providers[key].runBoundGoal, action)
+        if not ok then return false, tostring(result) end
+        return result, message
+    end
     local ok, errorText = pcall(action.native.Click, action.native, button, down)
     if not ok then return false, tostring(errorText) end
     return true

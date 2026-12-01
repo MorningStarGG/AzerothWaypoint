@@ -111,7 +111,7 @@ end
 -- ============================================================
 --
 
-local function ShowContextMenu(anchorFrame)
+local function ShowContextMenu(anchorFrame, interaction)
     local MenuUtil = rawget(_G, "MenuUtil")
     if type(MenuUtil) ~= "table" or type(MenuUtil.CreateContextMenu) ~= "function" then
         return
@@ -128,6 +128,7 @@ local function ShowContextMenu(anchorFrame)
     NS.Internal.Menus.CreateContextMenu(parent, function(_, root)
         root:SetTag("MENU_AWP_ZYGOR_TRACKER")
         root:CreateTitle("Zygor Tracker Viewer")
+        if interaction then NS.Internal.GuideTrackerViewer.Actions.AddRowMenuEntry(root, interaction, anchorFrame) end
         local details = NS.Internal.GuideTrackerViewer.QuestDetails
         if details then details.AddMenu(root, anchorFrame) end
 

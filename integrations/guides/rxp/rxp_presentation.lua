@@ -11,7 +11,8 @@ local P = {}
 NS.Internal.RXPPresentation = P
 local cache, cacheGuide = {}, nil
 local rawFields = { "tag", "text", "rawtext", "tooltipText", "title", "questId", "obj", "objIndex", "id", "qty",
-    "completed", "skip", "hidden", "textOnly", "optional", "hideTooltip", "requestFromServer", "zone", "arrowtext", "location" }
+    "completed", "skip", "hidden", "textOnly", "optional", "hideTooltip",
+    "requestFromServer", "zone", "arrowtext", "location" }
 local actions = {
     daily = "accept", acceptmultiple = "accept", accept = "accept", turnin = "turnin", dailyturnin = "turnin",
     turninmultiple = "turnin", complete = "complete", scenario = "complete",
@@ -108,11 +109,31 @@ local function Identity(rxp, element)
     return UnitID(element), item, spell, UnitName(element)
 end
 
+local function VisibleSkill(element)
+    return (element.tag == "skill" or element.tag == "maxskill") and element.skill
+        and not element.hidden and not element.hideTooltip and not element.skipstep and element.text and element.text ~= ""
+end
+
+local function SkillRank(rxp, element)
+    if type(rxp.GetSkillLevel) == "function" then
+        local ok, rank = pcall(rxp.GetSkillLevel, element.skill, element.useMaxValue)
+        if ok and type(rank) == "number" and rank >= 0 then return rank end
+    end
+end
+
 local function Matches(record, rxp, step)
     if not record or record.dirty or record.title ~= step.title or record.sticky ~= step.sticky
         or record.completed ~= step.completed or record.stepID ~= step.stepId or record.arrowtext ~= step.arrowtext or #record.raw ~= #(step.elements or {}) then return false end
     for index, element in ipairs(step.elements or {}) do
         local previous = record.raw[index]
+        if actions[element.tag] == "collect" and (previous.count ~= element.count or previous.numRequired ~= element.numRequired
+            or previous.hideText ~= element.hideText or previous.itemList ~= element.ids) then return false end
+        if element.tag == "skill" or element.tag == "maxskill" then
+            if previous.skill ~= element.skill or previous.level ~= element.level
+                or previous.reverseLogic ~= element.reverseLogic or previous.skipstep ~= element.skipstep
+                or previous.useMaxValue ~= element.useMaxValue then return false end
+            if record.checkSkills and VisibleSkill(element) and previous.rank ~= SkillRank(rxp, element) then return false end
+        end
         for _, field in ipairs(rawFields) do if previous[field] ~= element[field] then return false end end
         local ids = multipleTags[element.tag] and type(element.ids) == "table" and element.ids
         local old = previous.candidateInput
@@ -127,6 +148,7 @@ local function Matches(record, rxp, step)
         if previous.npcID ~= npc or previous.activeItem ~= item or previous.activeSpell ~= spell
             or previous.npcName ~= name or previous.npcCount ~= UnitCount(element) then return false end
     end
+    record.checkSkills = nil
     return true
 end
 
@@ -186,7 +208,9 @@ end
 function P.Invalidate(event, id)
     local changed = false
     for _, record in pairs(cache) do
-        if not event or event == "UNIT_NAME_UPDATE" or record.dependencies[id] then
+        if event == "SKILL_LINES_CHANGED" then
+            if record.hasSkill then record.checkSkills, changed = true, true end
+        elseif not event or event == "UNIT_NAME_UPDATE" or record.dependencies[id] then
             record.dirty = true
             changed = true
         end
@@ -235,6 +259,15 @@ function P.ResolveStep(rxp, step)
         if element.zone and (element.arrow or actions[element.tag] == "goto") then groupMap = element.zone end
         local raw = {}
         for _, field in ipairs(rawFields) do raw[field] = element[field] end
+        if actions[element.tag] == "collect" then
+            raw.count, raw.numRequired = element.count, element.numRequired
+            raw.hideText, raw.itemList = element.hideText, element.ids
+        end
+        if element.tag == "skill" or element.tag == "maxskill" then
+            raw.skill, raw.level, raw.reverseLogic = element.skill, element.level, element.reverseLogic
+            raw.skipstep, raw.useMaxValue = element.skipstep, element.useMaxValue
+            if VisibleSkill(element) then record.hasSkill, raw.rank = true, SkillRank(rxp, element) end
+        end
         raw.npcID, raw.activeItem, raw.activeSpell, raw.npcName = Identity(rxp, element)
         raw.npcCount = UnitCount(element)
         raw.parentIndex = ordinals[element.parent]
@@ -312,6 +345,8 @@ function P.ResolveStep(rxp, step)
             if id then record.dependencies[id] = true end
         end
         if title and not element.hidden and not element.hideTooltip and not (element.tag == "target" and not text)
+            and not (action == "collect" and (element.hideText or element.numRequired == 0 and not element.text))
+            and not ((element.tag == "skill" or element.tag == "maxskill") and not P.Text(rxp, element.text))
             and not (element.parent and not text and (raw.npcID or raw.npcName)) then
             local status = (element.completed or element.skip) and not element.textOnly
             local viewerTips = tips
@@ -332,7 +367,20 @@ function P.ResolveStep(rxp, step)
             end
             local row = { text = title, status = element.skip and not element.textOnly and "skipped" or status and "complete" or "incomplete", kind = "goal", action = action,
                 fullHeight = true, tips = viewerTips, questID = questID, questIDs = raw.questCandidates }
-            if action == "note" and element.textOnly and #groups > 0 then
+            if VisibleSkill(element) then
+                row.action = "learn"
+                if not raw.reverseLogic then row.text = Common.WithProgress(title, raw.rank, raw.level) end
+            elseif action == "collect" and type(element.count) == "number" and (element.numRequired or 0) > 0 then
+                -- RestedXP has already accounted for bank, quest and skill
+                -- conditions. Its effective requirement can differ from qty.
+                local label = subject and ("Collect " .. subject) or title
+                row.text = Common.WithProgress(label, element.count, element.numRequired)
+            end
+            if itemID and not (type(raw.itemList) == "string" and raw.itemList:find("%d+%D+%d+")) then
+                row.tooltipKind, row.tooltipID = "item", itemID
+            elseif spellID then row.tooltipKind, row.tooltipID = "spell", spellID
+            elseif element.tag == "train" and tonumber(element.id) then row.tooltipKind, row.tooltipID = "spell", tonumber(element.id) end
+            if row.action == "note" and element.textOnly and #groups > 0 then
                 local group = groups[#groups]; group.tips[#group.tips + 1] = { text = title, kind = "tip", status = "incomplete", fullHeight = true }
             else groups[#groups + 1] = row end
         end

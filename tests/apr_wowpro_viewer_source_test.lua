@@ -47,6 +47,33 @@ _G.APR = { ActiveRoute = "route", PlayerID = "player", title = "APR", settings =
 -- Use deterministic presentation facts; extraction itself is exercised here,
 -- native text classification remains covered by its existing resolver suite.
 NS.Internal.APRPresentation.ResolveStep = function() return { title = "Accept 'Quest'", stepKey = "PickUp", primaryQuestID = 1 } end
+do
+    local skill, item = {rank=5}, {itemID=2447, quantity=3, questID=99}
+    nativeStep.SkillGoal, nativeStep.BuyMerchant = skill, {item}
+    APR.GetSkillGoalStepText = function(_, rule) return "Alchemy " .. rule.rank .. "/75" end
+    APR.GetMerchantPurchaseQuantity = function(_, rule) return rule.quantity end
+    local getItem = C_Item and C_Item.GetItemInfo
+    C_Item = C_Item or {}; C_Item.GetItemInfo = function() return "Peacebloom" end
+    APR.settings.profile.currentStepShow = false
+    apr.Schedule("hidden"); f.Flush()
+    local rows = apr.GetSnapshot().steps[1].rows
+    assert(rows[1].questID == 1 and rows[2].text == "Alchemy 5/75" and rows[2].action == "learn")
+    assert(rows[3].action == "buy" and rows[3].tooltipID == 2447 and rows[3].questID == 99)
+    skill.rank = 12
+    f.Fire("SKILL_LINES_CHANGED"); f.Flush()
+    assert(apr.GetSnapshot().steps[1].rows[2].text == "Alchemy 12/75")
+    local details = APR.currentStep.GetCurrentStepDetails
+    APR.currentStep.questsList = {m={questID="BUY_ITEM_Peacebloom"}, s={questID="SKILL_GOAL"}}
+    APR.currentStep.GetCurrentStepDetails = function() return {questSteps={{key="m",text="Buy 3 Peacebloom"},
+        {key="s",text="Alchemy 12/75"}}} end
+    APR.settings.profile.currentStepShow = true
+    apr.Schedule("shown"); f.Flush()
+    rows = apr.GetSnapshot().steps[1].rows
+    assert(#rows==2 and rows[1].questID==99 and rows[1].tooltipID==2447 and rows[2].action=="learn" and not rows[2].questID)
+    APR.currentStep.questsList, APR.currentStep.GetCurrentStepDetails = nil, details
+    nativeStep.SkillGoal, nativeStep.BuyMerchant, C_Item.GetItemInfo = nil, nil, getItem
+    APR.settings.profile.currentStepShow = nil
+end
 apr.Schedule("late_load"); f.Flush()
 assert(apr.GetSnapshot().state == "ready" and #apr.GetSnapshot().steps == 2)
 assert(apr.GetSnapshot().steps[1].rows[1].text == "Accept 'Quest'")
@@ -111,6 +138,26 @@ do
     WoWPro.action[3], WoWPro.QID[3], WoWPro.step[3] = "C", "123", "Collect Pelts"
     WoWPro.QuestLog, C_QuestLog = nil, client
     rawset(_G, "GetQuestID", nil)
+end
+do
+    local w, have = WoWPro, 9
+    w.Guides.g.guidetype, w.action[3], w.QID[3], w.step[3], w.note[3] = "Profession", "M", "171002330", "Minor Healing Potion", nil
+    w.craft, w.mats, w.item = {[3]="2330 65"}, {[3]="2447 1;765 1"}, {[3]="118"}
+    w.C_Item_GetItemInfo = function(id) return id==2447 and "Peacebloom" or "Silverleaf" end
+    wow.Schedule("craft"); f.Flush()
+    local rows = wow.GetSnapshot().steps[1].rows
+    assert(rows[1].text=="Minor Healing Potion" and rows[1].action=="craft" and rows[1].tooltipID==2330 and not rows[1].questID)
+    assert(rows[2].text=="Craft up to 65" and rows[3].text:find("Peacebloom",1,true))
+    w.action[3], w.item[3], w.step[3], w.lootitem = "l", "2447", "Peacebloom", {[3]={[2447]=65}}
+    w.C_Item_GetItemCount = function() return have end
+    wow.Schedule("bag"); f.Flush()
+    assert(wow.GetSnapshot().steps[1].rows[1].text=="Peacebloom 9/65")
+    have=13; wow.Schedule("bag"); f.Flush()
+    assert(wow.GetSnapshot().steps[1].rows[1].text=="Peacebloom 13/65")
+    w.action[3], w.QID[3], w.step[3] = "A", "7652", "A Blue Light Bargain"
+    wow.Schedule("quest"); f.Flush()
+    assert(wow.GetSnapshot().steps[1].rows[1].questID==7652)
+    w.Guides.g.guidetype, w.action[3], w.QID[3], w.step[3], w.note[3] = "Leveling", "C", "123", "Collect Pelts", "Kill boars"
 end
 NS.Internal.WoWProPresentation.ResolveStep = function(w, index) return { title = w.step[index], primaryQuestID = tonumber(w.QID[index]) } end
 wow.Schedule("late_load"); f.Flush()

@@ -83,9 +83,11 @@ local block = { AddObjective = function() return line end }
 local Render = Common.Render
 Render.AddObjective(block, 1, { text = "First", checkbox = {} })
 line:SetScript("OnMouseUp", function() error("Stale click") end)
-Render.WireTipTooltip(line, "Tips", { { text = "Old tip" } }); line:EnableMouse(true)
+function line:EnableMouseMotion(value) self.motion = value end
+Render.WireTipTooltip(line, "Tips", { { text = "Old tip" } }, "spell", 2330)
+assert(line._awpTipKind=="spell" and line._awpTipID==2330 and line.motion)
 Render.AddObjective(block, 1, { text = "Plain" })
-assert(not line.binding and not line._awpTips and not line.scripts.OnMouseUp and not line.scripts.OnEnter
+assert(not line.binding and not line._awpTips and not line._awpTipID and not line._awpTipKind and not line.scripts.OnMouseUp and not line.scripts.OnEnter
     and not line.scripts.OnLeave and line.mouse == false, "Reused row retained provider bindings")
 assert(line.scripts.OnUpdate == line.native, "Cleanup removed native host script")
 print("Native cloak restoration/replacement/combat and AWP row binding cleanup passed")

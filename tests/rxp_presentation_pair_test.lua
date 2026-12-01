@@ -141,3 +141,31 @@ expect(nameReads==reads,"Unchanged provider updates queried NPC names")
 step.elements[2].targets[2]=102
 API.Schedule("native_target_list_changed");fixture.drain()
 expect(fixture.provider.extractTarget().destinationName==nil,"An ambiguous native target list chose its first NPC")
+
+do
+    local reads, rank = 0, 12
+    rxp.GetSkillLevel = function(name, useMax)
+        assert(name=="Alchemy" and not useMax); reads=reads+1; return rank
+    end
+    local skill = {tag="skill",skill="Alchemy",level=75,text="Raise Alchemy"}
+    local gate = {tag="maxskill",skill="Herbalism",level=150,skipstep=1,rawtext=".maxskill Herbalism,150,1"}
+    local s = {index=1,stepId=258,elements={skill,gate}}
+    local display = P.ResolveStep(rxp,s)
+    assert(#display.rows==1 and display.rows[1].text=="Raise Alchemy 12/75" and display.rows[1].action=="learn")
+    assert(display.elements[1].role=="instruction")
+    local before=reads
+    for i=1,10 do assert(P.ResolveStep(rxp,s)==display) end
+    assert(reads==before and P.Invalidate("SKILL_LINES_CHANGED"))
+    rank=18
+    assert(P.ResolveStep(rxp,s).rows[1].text=="Raise Alchemy 18/75")
+    skill.reverseLogic=true
+    assert(P.ResolveStep(rxp,s).rows[1].text=="Raise Alchemy")
+    s.elements = {{tag="train", id=2330, text="Learn Minor Healing Potion from the trainer"}}
+    local training = P.ResolveStep(rxp,s).rows[1]
+    assert(training.text==s.elements[1].text and training.tooltipID==2330 and training.tooltipKind=="spell")
+    s.elements = {{tag="collect", id=100, qty=65, numRequired=50, count=12, text="Collect Journal"}}
+    local supply=P.ResolveStep(rxp,s).rows[1]
+    assert(supply.text=="Collect Journal 12/50" and supply.tooltipKind=="item" and supply.tooltipID==100)
+    s.elements[1].count=18
+    assert(P.ResolveStep(rxp,s).rows[1].text=="Collect Journal 18/50")
+end

@@ -67,8 +67,11 @@ local function ResolveRowGoal(d)
     end
     local goal = step and step.goals and step.goals[d.goal]
     if goal and goal.action == d.action and goal.loadguide == d.target and goal.loadguidestep == d.targetStep then
-        return
-            goal
+        if d.label and ((goal.spellid or goal.itemid) ~= d.recipe or (goal.tradeskill or goal.skill) ~= d.skill
+                or goal.skillparent ~= d.parentSkill or goal.count ~= d.quantity or goal.skilllevel ~= d.rank) then
+            return
+        end
+        return goal, z
     end
 end
 
@@ -79,14 +82,18 @@ if NS.Internal.GuideTrackerViewer.Actions then
                 return false,
                     "Guide loading is unavailable during combat."
             end
-            return ResolveRowGoal(d) ~= nil, "The guide action changed."
+            local goal, z = ResolveRowGoal(d)
+            if not goal then return false, "The guide action changed." end
+            if d.label then return NS.Internal.ZygorProfessions.Available(z, goal) end
+            return true
         end,
         run = function(d)
-            local goal = ResolveRowGoal(d)
+            local goal, z = ResolveRowGoal(d)
             if not goal then return false end
             if d.action == "confirm" then
                 ClickConfirmGoal(goal); return true
             end
+            if d.label then return NS.Internal.ZygorProfessions.Run(z, goal) end
             if type(goal.OnClick) ~= "function" then return false, "Native guide loading is unavailable." end
             goal:OnClick("LeftButton")
             return true
@@ -94,12 +101,13 @@ if NS.Internal.GuideTrackerViewer.Actions then
     })
 end
 
-local function WireGoalLineClick(line, block, tooltipTitle, tips, confirmGoal, interaction)
+local function WireGoalLineClick(line, block, tooltipTitle, tips, confirmGoal, interaction, kind, id)
     if not line then return end
     if interaction and NS.Internal.GuideTrackerViewer.Actions then
         NS.Internal.GuideTrackerViewer.Actions.BindRowAction(line, interaction,
-            function() Controls.ShowContextMenu(line) end)
-        CommonRender.WireTipTooltip(line, tooltipTitle, tips)
+            function() Controls.ShowContextMenu(line, interaction.label and interaction) end,
+            interaction.label and Controls.ShowContextMenu or nil)
+        CommonRender.WireTipTooltip(line, tooltipTitle, tips, kind, id)
         return
     end
 
@@ -115,7 +123,7 @@ local function WireGoalLineClick(line, block, tooltipTitle, tips, confirmGoal, i
             end
         end)
 
-        CommonRender.WireTipTooltip(line, tooltipTitle, tips)
+        CommonRender.WireTipTooltip(line, tooltipTitle, tips, kind, id)
     end
 end
 
@@ -174,7 +182,8 @@ local function RenderRowsIntoBlock(self, block, rows)
             actionStepOwner = block._awpOwnerStepIndex,
             fullHeight = row.useFullHeight == true,
         }) or nil
-        WireGoalLineClick(line, block, row.tooltipTitle, row.tips, row.confirmGoal, row.interaction)
+        WireGoalLineClick(line, block, row.tooltipTitle, row.tips, row.confirmGoal, row.interaction,
+            row.tooltipKind, row.tooltipID)
     end
     return lineCount
 end

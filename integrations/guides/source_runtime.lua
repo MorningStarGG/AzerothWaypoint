@@ -90,6 +90,9 @@ function Runtime.Signature(snapshot)
             parts[#parts + 1] = row.role or ""
             parts[#parts + 1] = row.colorRole or ""
             parts[#parts + 1] = row.tooltipTitle or ""
+            if row.tooltipID then
+                parts[#parts + 1] = tostring(row.tooltipKind) .. ":" .. row.tooltipID
+            end
             for _, tip in ipairs(row.tips or {}) do
                 parts[#parts + 1] = tip.text or ""; parts[#parts + 1] = tip.colorRole or ""
             end

@@ -257,7 +257,7 @@ local function ResolveLeaderboardProgress(WoWPro, questID)
     questID = NormalizeID(questID)
     local questInfo = questID and IsQuestInWoWProLog(WoWPro, questID) and WoWPro.QuestLog[questID] or nil
     local leaderBoard = type(questInfo) == "table" and type(questInfo.leaderBoard) == "table" and questInfo.leaderBoard or
-    nil
+        nil
     if type(leaderBoard) ~= "table" then
         return nil
     end
@@ -340,7 +340,7 @@ end
 -- Step presentation
 -- ============================================================
 
-function M.ResolveStep(WoWPro, stepIndex, useDialog)
+function M.ResolveStep(WoWPro, stepIndex, useDialog, guideType)
     if type(WoWPro) ~= "table" or type(stepIndex) ~= "number" then
         return nil
     end
@@ -358,12 +358,20 @@ function M.ResolveStep(WoWPro, stepIndex, useDialog)
     local handoff = (baseAction == "A" or action == "a") and "accept"
         or (action == "T" or action == "t") and "turnin" or nil
     local primaryQuestID, primaryQuestSource, alternatives
+    -- Profession guides assign internal tracking QIDs to recipes, supplies
+    -- and even introduction notes. A non-quest row can still refer to a real
+    -- active quest (e.g. Artisan's Consortium's "Alt Skip" instruction).
+    if guideType == "Profession" and not handoff and action ~= "C" then
+        for i = #questIDs, 1, -1 do
+            if not IsQuestInWoWProLog(WoWPro, questIDs[i]) then table.remove(questIDs, i) end
+        end
+    end
     if handoff then
         alternatives = #questIDs > 1 and type(rawQID) == "string" and rawQID:find("^", 1, true) ~= nil
         primaryQuestID = NS.Internal.GuideQuestSelection.Select(handoff, questIDs, alternatives,
             NativeQuestState, WoWPro, useDialog)
         primaryQuestSource = primaryQuestID and "questHandoff" or nil
-    else
+    elseif #questIDs > 0 then
         primaryQuestID, primaryQuestSource = SelectPrimaryQuestID(WoWPro, rawQID, questIDs)
     end
     local questTitle, questTitleSource = ResolveQuestTitle(WoWPro, primaryQuestID, stepText)
@@ -434,7 +442,7 @@ function M.ResolveStep(WoWPro, stepIndex, useDialog)
         local label = GetActionLabel(WoWPro, action)
         title = BuildLabelTitle(label, stepText) or noteText or "WoWPro step"
         titleSource = label and stepText and "actionLabelStep" or stepText and "stepText" or noteText and "note" or
-        "fallback"
+            "fallback"
         if noteText and noteText ~= title then
             subtext = noteText
             subtextSource = "note"

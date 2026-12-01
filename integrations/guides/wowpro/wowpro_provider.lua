@@ -209,6 +209,18 @@ local actionNames = {
 }
 local observation = R.CreateObservation()
 local destinationFields = { "action", "QID", "step", "note", "questtext", "sobjective", "map", "zone", "waypcomplete" }
+local professionFields = { "prof", "craft", "mats", "item", "recipe", "spell", "note" }
+local missingMaterialNames, materialRevision = {}, 0
+
+local function ObserveProfessionRow(w, index)
+    if not index then return end
+    for _, field in ipairs(professionFields) do observation:Push(w[field] and w[field][index]) end
+    local loot = w.lootitem and w.lootitem[index]
+    local item = tonumber(w.item and w.item[index])
+    if item and loot and loot[item] and w.C_Item_GetItemCount then
+        observation:Push(w.C_Item_GetItemCount(item))
+    end
+end
 
 -- ============================================================
 -- Changes and snapshot reuse
@@ -219,6 +231,7 @@ local function Changed()
     local guideID = w and GetCurrentGuideID(w)
     local saved = rawget(_G, "WoWProCharDB")
     local progress = saved and saved.Guide and saved.Guide[guideID]
+    local profession = guideID and w.Guides[guideID].guidetype == "Profession"
     observation:Begin()
     observation:Push(guideID); observation:Push(w and w.GuideLoaded)
     observation:Push(w and w.ActiveStep); observation:Push(w and w.stepcount)
@@ -226,16 +239,22 @@ local function Changed()
     observation:Push(w and w.GuideFrame and w.GuideFrame.IsVisible and w.GuideFrame:IsVisible())
     observation:Push(w and type(w.IsEnabled) == "function" and w:IsEnabled())
     observation:Push(pointRevision)
+    if profession then observation:Push(materialRevision) end
+    local owner = guideID and (explicitOwner and explicitOwner.guide == guideID and explicitOwner.index or w.ActiveStep)
     if guideID then
-        local owner = explicitOwner and explicitOwner.guide == guideID and explicitOwner.index or w.ActiveStep
         observation:Push(progress and progress.completion and progress.completion[owner])
         observation:Push(progress and progress.skipped and progress.skipped[owner])
         for _, key in ipairs(destinationFields) do
             observation:Push(w[key] and w[key][owner])
         end
+        if profession then ObserveProfessionRow(w, owner) end
     end
     for _, row in ipairs(w and w.rows or {}) do
         observation:Push(row.index)
+        if profession and row.index ~= owner and (not row.IsShown or row:IsShown()) then
+            ObserveProfessionRow(w,
+            row.index)
+        end
         observation:Push(progress and progress.completion and progress.completion[row.index])
         observation:Push(progress and progress.skipped and progress.skipped[row.index])
         for _, field in ipairs({ "step", "note", "track" }) do
@@ -255,7 +274,47 @@ local function Expand(w, text)
     return text:gsub("|H.-|h(.-)|h", "%1"):gsub("|T.-|t", ""):gsub("|A.-|a", "")
 end
 
+local function ProfessionRow(w, index, row)
+    local action = w.action[index]
+    local item = tonumber(w.item and w.item[index])
+    local craft = w.craft and w.craft[index]
+    if action == "M" and type(craft) == "string" then
+        row.action, row.tooltipKind, row.tooltipID = "craft", "spell", tonumber(craft:match("^(%d+)"))
+    elseif action == "=" then
+        local spell = w.spell and w.spell[index]
+        row.action, row.tooltipKind = "learn", "spell"
+        row.tooltipID = tonumber(w.recipe and w.recipe[index]) or
+            (type(spell) == "string" and tonumber(spell:match(";(%d+)$")) or nil)
+    elseif item and (action == "l" or action == "B" or action == "U") then
+        row.tooltipKind, row.tooltipID = "item", item
+        local loot = w.lootitem and w.lootitem[index]
+        if action == "l" and loot and loot[item] and w.C_Item_GetItemCount then
+            row.text = P.WithProgress(row.text, w.C_Item_GetItemCount(item), loot[item])
+        end
+    end
+end
+
+-- WoW-Pro's profession module writes the detailed crafting note when it
+-- paints a native row. A guide can publish the recipe before that happens.
+local function CraftNote(w, index)
+    if w.action[index] ~= "M" then return end
+    local craft = w.craft and w.craft[index]
+    local quantity = type(craft) == "string" and craft:match("^%d+%s+(%d+)$")
+    if not quantity then return end
+    local materials = {}
+    for item, count in (w.mats and w.mats[index] or ""):gmatch("(%d+)%s+(%d+)") do
+        local id = tonumber(item)
+        local name = w.C_Item_GetItemInfo and w.C_Item_GetItemInfo(id)
+        if not name and id then missingMaterialNames[id] = true end
+        materials[#materials + 1] = ("%s × %s"):format(count, name or ("Item " .. item))
+    end
+    local text = "Craft up to " .. quantity
+    if #materials > 0 then text = text .. "\nPer craft: " .. table.concat(materials, ", ") end
+    return text
+end
+
 local function ReadSnapshot()
+    for id in pairs(missingMaterialNames) do missingMaterialNames[id] = nil end
     local w = GetWoWPro()
     if not IsLoaded() or type(w) ~= "table" then return { state = "absent" } end
     local id, index = GetCurrentGuideID(w), GetCurrentStepIndex(w)
@@ -286,18 +345,22 @@ local function ReadSnapshot()
     local main = { title = s.title, ownerStepIndex = index, rows = {} }
     s.steps[1] = main
     local owner = explicitOwner and explicitOwner.guide == id and explicitOwner.index or index
-    local destination = Presentation.ResolveStep(w, owner, true)
+    local destination = Presentation.ResolveStep(w, owner, true, guide.guidetype)
     s.handoffAction = destination.handoffAction
     s.handoffQuestIDs = s.handoffAction and destination.questIDs or nil
     for _, i in ipairs(indices) do
-        local presentation = i == owner and destination or Presentation.ResolveStep(w, i)
+        local presentation = i == owner and destination or Presentation.ResolveStep(w, i, false, guide.guidetype)
         local status = progress.skipped and progress.skipped[i] and "skipped"
             or progress.completion and progress.completion[i] and "complete" or "incomplete"
-        local rows = R.Rows(presentation.title, Expand(w, w.note and w.note[i]), actionNames[w.action[i]] or "goal",
-            status)
+        local note = Expand(w, w.note and w.note[i])
+        if guide.guidetype == "Profession" and (not note or note == "") then note = CraftNote(w, i) end
+        local rows = R.Rows(presentation.title, note, actionNames[w.action[i]] or "goal", status)
         for _, row in ipairs(rows) do
             row.ownerStepIndex, row.questID = i, presentation.primaryQuestID
-            if row.kind == "goal" then row.questIDs = presentation.questIDs end
+            if row.kind == "goal" then
+                row.questIDs = presentation.questIDs
+                if guide.guidetype == "Profession" then ProfessionRow(w, i, row) end
+            end
         end
         if w.sticky and w.sticky[i] == true and i ~= index then
             s.steps[#s.steps + 1] = { title = presentation.title, ownerStepIndex = i, sticky = true, rows = rows }
@@ -600,8 +663,8 @@ local function GetDebugLines(genericLines)
     local mapID = guideID and stepIndex and ResolveStepMapID(WoWPro, guideID, stepIndex) or nil
     local presentation = type(Presentation) == "table"
         and type(Presentation.ResolveStep) == "function"
-        and stepIndex
-        and Presentation.ResolveStep(WoWPro, stepIndex)
+        and guideID and stepIndex
+        and Presentation.ResolveStep(WoWPro, stepIndex, false, WoWPro.Guides[guideID].guidetype)
         or nil
     local okTarget, target, suppressed = pcall(ExtractTarget)
     if not okTarget then
@@ -701,6 +764,7 @@ for _, event in ipairs({ "PLAYER_LOGIN", "ADDON_LOADED", "QUEST_LOG_UPDATE", "BA
     "SCENARIO_UPDATE", "SCENARIO_CRITERIA_UPDATE", "CRITERIA_UPDATE" }) do watcher:RegisterEvent(event) end
 watcher:SetScript("OnEvent", function(_, event, addon)
     if event == "ADDON_LOADED" and addon ~= "WoWPro" and addon ~= "AzerothWaypoint" then return end
+    if event == "GET_ITEM_INFO_RECEIVED" and missingMaterialNames[addon] then materialRevision = materialRevision + 1 end
     if IsLoaded() then
         InstallHooks(); API.Schedule(event)
     end

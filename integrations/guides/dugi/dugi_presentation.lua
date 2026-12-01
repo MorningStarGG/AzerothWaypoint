@@ -184,6 +184,7 @@ local DATA_EVENT_KINDS = {
     GET_ITEM_INFO_RECEIVED = "items", ITEM_DATA_LOAD_RESULT = "items",
     QUEST_DATA_LOAD_RESULT = "quests", QUEST_LOG_UPDATE = "quests",
     SPELL_DATA_LOAD_RESULT = "spells", SPELLS_CHANGED = "spells", UNIT_NAME_UPDATE = "npcs",
+    SKILL_LINES_CHANGED = "skills", TRADE_SKILL_LIST_UPDATE = "skills",
 }
 local DATA_PATTERNS = {
     { "items", "item:(%d+)" }, { "spells", "spell:(%d+)" },
@@ -191,6 +192,7 @@ local DATA_PATTERNS = {
 }
 
 local function ReadDependency(dugi, kind, id)
+    if kind == "skills" then return Call(dugi, "GetProfessionLevel", id) or false end
     if kind == "items" then return ItemName(id) or false end
     if kind == "spells" then return SpellName(id) or false end
     if kind == "npcs" then return M.StripMarkup(Call(dugi, "GetLocalizedNPC", id)) or false end
@@ -218,6 +220,8 @@ local function BuildDependencies(dugi, fact, sourceTitle)
     AddDependency(dependencies, dugi, "items", fact.itemID)
     AddDependency(dependencies, dugi, "items", fact.lootItemID)
     AddDependency(dependencies, dugi, "spells", fact.titleSpellID)
+    AddDependency(dependencies, dugi, "skills", fact.skillID)
+    AddDependency(dependencies, dugi, "skills", fact.optionalSkillID)
     for _, id in ipairs(fact.npcIDs) do AddDependency(dependencies, dugi, "npcs", id) end
     AddTextDependencies(dependencies, dugi, sourceTitle)
     AddTextDependencies(dependencies, dugi, fact.tags)
@@ -230,7 +234,7 @@ end
 function M.QueueDataEvent(event, id)
     local kind = DATA_EVENT_KINDS[event]
     if not kind then return false end
-    if event == "UNIT_NAME_UPDATE" or event == "QUEST_LOG_UPDATE" or event == "SPELLS_CHANGED" then id = nil
+    if kind == "skills" or event == "UNIT_NAME_UPDATE" or event == "QUEST_LOG_UPDATE" or event == "SPELLS_CHANGED" then id = nil
     else id = PositiveID(id); if not id then return false end end
     for _, entry in pairs(cache) do
         local dependencies = entry.dependencies and entry.dependencies[kind]
@@ -339,6 +343,7 @@ local function Classify(fact, dugi)
     local definition = ACTIONS[fact.action]
     if definition then return definition.semantic, "explicit_action" end
     if fact.hasGuideLinks then return "note", "guide_choice" end
+    if fact.recipeID then return "craft", "profession_recipe" end
     if fact.useItemID or fact.titleSpellID then return "use", "use_tag" end
     if fact.titleItemID or fact.lootItemID or Call(dugi, "ReturnTag", "T", fact.index) then
         return "collect", "item_or_collect_tag"
@@ -380,6 +385,15 @@ local function ReadFacts(dugi, index)
         mapID = PositiveID(Call(dugi, "ReturnTag", "Z", index)) or PositiveID(dugi.GuideMapID),
         playerPosition = not not Call(dugi, "ReturnTag", "PPOS", index),
     }
+    local guideType = dugi.gtype and dugi.gtype[fact.guide]
+    if guideType == "P" or guideType == "E" then
+        fact.skillID, fact.requiredRank = Call(dugi, "ReturnTag", "P", index)
+        fact.optionalSkillID, fact.optionalRank = Call(dugi, "ReturnTag", "OP", index)
+        if fact.titleSpellID and (fact.skillID or fact.optionalSkillID) and type(sourceTitle) == "string"
+            and sourceTitle:match("^%s*%d+%s*%-%s*%d+%s+%(spell:%d+%)%s*$") then
+            fact.recipeID = fact.titleSpellID
+        end
+    end
     if #fact.npcIDs == 0 and type(sourceTitle) == "string" then
         fact.npcIDs = CopyIDs(sourceTitle:match("%(npc:(%d+)%)"))
     end
@@ -409,6 +423,8 @@ local function ReadFacts(dugi, index)
     fact.fullNote, fact.richNote = fact.note, M.NormalizeRichText(note)
     fact.npcName = M.StripMarkup(Call(dugi, "GetLocalizedNPC", fact.npcIDs[1]))
     fact.itemID = fact.useItemID or fact.lootItemID or fact.titleItemID
+    fact.tooltipItem = fact.useItemID or fact.lootItemID or
+        (type(sourceTitle) == "string" and not sourceTitle:match("%(item:%d+%).-%(item:%d+%)") and fact.titleItemID or nil)
     fact.itemName = ItemName(fact.itemID)
     if fact.questID and fact.objectiveIndex and type(NS.ResolveQuestObjectiveText) == "function" then
         fact.objectiveText = NS.ResolveQuestObjectiveText(fact.questID, fact.objectiveIndex)
@@ -545,7 +561,15 @@ local function SelectInstructions(fact, title)
     return tips, suppression
 end
 
-local function ResolveFacts(fact)
+local function AppendSkillRank(rows, dugi, id, required)
+    if not id then return end
+    local skill = Call(dugi, "HasProfession", id)
+    if type(skill) ~= "table" or type(skill.name) ~= "string" or type(skill.level) ~= "number" or not tonumber(required) then return end
+    rows[#rows + 1] = { text = Common.WithProgress(skill.name, skill.level, tonumber(required)),
+        status = "passive", kind = "tip", action = "learn", useFullHeight = true }
+end
+
+local function ResolveFacts(fact, dugi)
     local title, titleReason = ChooseTitle(fact)
     local conciseTitle, locationRemoved = TrimAuthoredLocationSuffix(title, fact.location)
     if conciseTitle and locationRemoved then
@@ -567,7 +591,12 @@ local function ResolveFacts(fact)
     local rows = Common.GroupTipRows({ {
         text = title, status = fact.state == "X" and "skipped" or complete and "complete" or "incomplete", kind = "goal",
         action = fact.semantic, questID = fact.questID, useFullHeight = true, tips = tips,
+        tooltipKind = fact.recipeID and "spell" or fact.tooltipItem and "item", tooltipID = fact.recipeID or fact.tooltipItem,
     } })
+    AppendSkillRank(rows, dugi, fact.skillID, fact.requiredRank)
+    if fact.optionalSkillID ~= fact.skillID or fact.optionalRank ~= fact.requiredRank then
+        AppendSkillRank(rows, dugi, fact.optionalSkillID, fact.optionalRank)
+    end
     local detailParts = {}
     for _, tip in ipairs(tips) do detailParts[#detailParts + 1] = tip.text end
     return {
@@ -604,7 +633,7 @@ function M.ResolveStep(dugi, index)
         and previous.title == title and previous.note == note
         and previous.tags == tags and previous.questID == questID and previous.state == state
     then return previous.value end
-    local value = ResolveFacts(ReadFacts(dugi, index))
+    local value = ResolveFacts(ReadFacts(dugi, index), dugi)
     cache[index] = {
         action = action, sourceTitle = sourceTitle, title = type(dugi.quests1L) == "table" and dugi.quests1L[index],
         note = type(dugi.quests2) == "table" and dugi.quests2[index],

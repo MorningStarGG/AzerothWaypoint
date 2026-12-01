@@ -157,6 +157,40 @@ for _,client in ipairs({"retail","forever"}) do
     line.scripts.OnMouseUp(line,"LeftButton");assert(not loaded,"Reused goal changed a retained action's destination")
     goal.loadguide="Next Guide";z.CurrentGuide={title="Waiting"}
     line.scripts.OnMouseUp(line,"LeftButton");assert(not loaded,"Reopened guide with same title reused a stale action")
+
+    assert(loadfile("integrations/guides/zygor/professions.lua"))()
+    local nativeCreate = assert(src:match("GOALTYPES%['create'%] = {.-onclick = (function%(self%).-\n\tend),"))
+    z.GOALTYPES.create = { onclick = assert(loadstring("local ZGV=...; return " .. nativeCreate))(z) }
+    local crafted, learned = nil, true
+    z.PerformTradeSkillGoal = function(_, current) crafted = current end
+    z.Professions = { GetRecipe = function() return {} end, KnowsRecipe = function() return learned end }
+    goal = { action="create", num=1, spellid=2330, spell="Minor Healing Potion",
+        OnClick=function() error("Crafting dispatched to generic waypoint selection") end }
+    z.CurrentStep.goals = {goal}
+    row = shared.TrackerRows.BuildDockedGoalRows(z.CurrentStep)[1]
+    assert(row.tooltipKind == "spell" and row.tooltipID == 2330 and row.interaction.label == "Craft Minor Healing Potion")
+    local d = row.interaction
+    assert(Common.Actions.RunRowAction(d) and crafted == goal and NS.manual == initialManualRoute)
+    crafted, learned = nil, false
+    assert(not Common.Actions.RunRowAction(d) and not crafted)
+    learned, combat = true, true
+    assert(not Common.Actions.RunRowAction(d) and not crafted)
+    combat, goal.spellid = false, 2337
+    assert(not Common.Actions.RunRowAction(d) and not crafted)
+    goal.action, goal.skill, goal.skilllevel, goal.count = "skillmax", "Alchemy", 150, nil
+    local skill = {level=32, max=75}
+    z.Professions.GetSkill = function() return skill end
+    row = shared.TrackerRows.BuildDockedGoalRows(z.CurrentStep)[1]
+    assert(row.text:find("75/150", 1, true) and not row.interaction)
+    local opened
+    C_TradeSkillUI = {OpenTradeSkill=function(id) opened=id end}
+    goal.action, goal.tradeskill = "openskill", "Alchemy"
+    skill = {skillID=2485, parentskillID=171}
+    d = shared.TrackerRows.BuildDockedGoalRows(z.CurrentStep)[1].interaction
+    assert(Common.Actions.RunRowAction(d) and opened==171)
+    skill = {placeholder=true}
+    opened=nil
+    assert(not Common.Actions.RunRowAction(d) and not opened)
 end
 print("Shared row dispatch exercises native Polestar LevelBack/GoLevel and both clients' Zygor loadguide methods with stale-owner rejection")
 

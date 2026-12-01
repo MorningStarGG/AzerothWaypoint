@@ -1228,7 +1228,7 @@ NS.RegisterGuideTargetProvider("rxp", {
 local watcher = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD", "ADDON_LOADED", "TAXIMAP_OPENED",
     "ITEM_DATA_LOAD_RESULT", "GET_ITEM_INFO_RECEIVED", "QUEST_DATA_LOAD_RESULT", "SPELL_DATA_LOAD_RESULT", "UNIT_NAME_UPDATE",
-    "QUEST_REMOVED", "QUEST_ACCEPTED", "QUEST_TURNED_IN" }) do
+    "QUEST_REMOVED", "QUEST_ACCEPTED", "QUEST_TURNED_IN", "SKILL_LINES_CHANGED" }) do
     pcall(watcher.RegisterEvent, watcher, event)
 end
 watcher:SetScript("OnEvent", function(_, event, id, questID)
@@ -1243,7 +1243,7 @@ watcher:SetScript("OnEvent", function(_, event, id, questID)
         if event == "QUEST_ACCEPTED" and Numeric(questID) then id = questID end
         if lastStepSelection and lastStepSelection.questID == id then lastStepSelection = nil end
         if not Numeric(id) or not P.Invalidate(event, id) then return end
-    elseif event:find("DATA") or event == "GET_ITEM_INFO_RECEIVED" or event == "UNIT_NAME_UPDATE" then
+    elseif event:find("DATA") or event == "GET_ITEM_INFO_RECEIVED" or event == "UNIT_NAME_UPDATE" or event == "SKILL_LINES_CHANGED" then
         if event == "UNIT_NAME_UPDATE" and id ~= "target" and id ~= "npc" then return end
         if not P.Invalidate(event, id) then return end
     elseif NS.StartGuideRoutingEvaluation then

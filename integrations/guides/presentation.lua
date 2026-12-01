@@ -164,6 +164,16 @@ function Presentation.ApplyRoutePolicy(snapshot, context, fallbackAllowed)
     return snapshot
 end
 
+-- Keep provider-authored progress when it already includes a counter. Only
+-- callers with a known current value and threshold can add a numeric meter.
+function Presentation.WithProgress(text, current, required)
+    if not text or type(current) ~= "number" or current < 0 or type(required) ~= "number" or required <= 0
+        or text:find("%d+%s*/%s*%d+") then
+        return text
+    end
+    return ("%s %d/%d"):format(text, current, required)
+end
+
 -- Group authored tips, automatic wrapping never creates additional tip units.
 -- Preserve all provider metadata, including checkbox/confirmation bindings.
 function Presentation.GroupTipRows(groups)

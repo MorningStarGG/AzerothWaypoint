@@ -36,25 +36,58 @@ function Rows.GetGuideRevision(guide)
     return guideRevisions[guide]
 end
 
+local function ProfessionTooltip(goal)
+    local action = goal.action
+    if action == "create" and goal.spellid then return "spell", goal.spellid end
+    if action == "firstcraft" then return "spell", goal.itemid end
+    if action == "learn" then return "spell", goal.recipeid end
+    if action == "craft" or action == "create" then return "item", goal.itemid end
+    if action == "collect" or action == "get" or action == "buy" then
+        if not goal.targets or #goal.targets == 1 then return "item", goal.targetid end
+    end
+end
+
 local function Interaction(step, goal)
-    if goal.action ~= "confirm" and goal.action ~= "loadguide" then return end
+    local action = goal.action
+    local label
+    if action == "create" and goal.spellid then
+        local name = goal.spell or (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(goal.spellid))
+        label = name and ("Craft " .. name) or "Craft Recipe"
+    elseif (action == "craft" or action == "firstcraft") and goal.skill then
+        label = "Open Profession"
+    elseif action == "openskill" and goal.tradeskill then
+        label = "Open Profession"
+    elseif action ~= "confirm" and action ~= "loadguide" then
+        return
+    end
     local z = Shared.GetZygor and Shared.GetZygor()
     local guide = z and z.CurrentGuide
     if not guide then return end
-    for i, candidate in ipairs(step.goals or {}) do
-        if candidate == goal then
-            return {
-                provider = "zygor",
-                action = goal.action,
-                guide = guide.title,
-                revision = Rows.GetGuideRevision(guide),
-                step = Util.GetStepNum(step),
-                goal = i,
-                target = goal.loadguide,
-                targetStep = goal.loadguidestep
-            }
-        end
+    local goals, index = step.goals, goal.num
+    if not goals then return end
+    if goals[index] ~= goal then
+        index = nil
+        for i, candidate in ipairs(goals) do if candidate == goal then
+                index = i; break
+            end end
     end
+    if not index then return end
+    return {
+        provider = "zygor",
+        action = action,
+        guide = guide.title,
+        revision = Rows.GetGuideRevision(guide),
+        step = Util.GetStepNum(step),
+        goal = index,
+        label = label,
+        recipe = goal.spellid or goal.itemid,
+        skill = goal.tradeskill or goal.skill,
+        parentSkill = goal.skillparent,
+        quantity = goal.count,
+        rank = goal.skilllevel,
+        target = goal.loadguide,
+        targetStep = goal.loadguidestep
+    }
 end
 
 -- ============================================================
@@ -92,12 +125,25 @@ local function BuildDockedGoalRows(step)
 
         local questID = goal.questid or (type(goal.quest) == "table" and (goal.quest.id or goal.quest.questid) or nil)
         if issecretvalue and issecretvalue(questID) then questID = nil end
+        local tooltipKind, tooltipID = ProfessionTooltip(goal)
+        -- GetText already supplies totals on many steps. For cap and
+        -- craft-to-rank goals, use the profession record Zygor evaluates.
+        if (goal.action == "skillmax" or goal.action == "create" and not goal.count) and goal.skilllevel and goal.skill then
+            local z = Shared.GetZygor()
+            local skill = z.Professions and z.Professions:GetSkill(goal.skill)
+            if skill and not skill.placeholder then
+                local field = goal.action == "skillmax" and "max" or "level"
+                text = CommonPresentation.WithProgress(text, skill[field], goal.skilllevel)
+            end
+        end
         currentRow = {
             text = text,
             status = status,
             kind = kind,
             goal = goal,
             questID = tonumber(questID),
+            tooltipKind = tooltipKind,
+            tooltipID = tooltipID,
             confirmGoal = Util.IsConfirmGoal(goal) and goal or nil,
             interaction = Interaction(step, goal),
             useFullHeight = true,

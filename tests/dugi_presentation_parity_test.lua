@@ -507,5 +507,19 @@ assert(loadfile("integrations/guides/dugi/viewer.lua"))()
     nativeHooks[dugi.DugisArrow].WaypointsChanged()
     fresh = NS.Internal.DugiProvider.ExtractTarget()
     expect(fresh.mapID == 999, "Fresh associated native final waypoint was not restored")
+    dugi.gtype = { [_G.CurrentTitle] = "P" }
+    local rank, reads = 9, 0
+    dugi.HasProfession = function() return {name="Alchemy",level=rank} end
+    dugi.GetProfessionLevel = function() reads=reads+1; return rank end
+    local recipe = step(1,"N","1-70 (spell:2330)","Make healing potions",{P={171,70}},"Make Minor Healing Potion")
+    expect(recipe.rows[1].action=="craft" and recipe.rows[1].tooltipID==2330 and recipe.rows[1].tooltipKind=="spell",
+        "Craft lost native recipe identity")
+    expect(recipe.rows[#recipe.rows].text=="Alchemy 9/70", "Skill rank or threshold missing")
+    local previousReads = reads
+    expect(P.ResolveStep(dugi,1)==recipe and reads==previousReads, "An unchanged row polled the profession")
+    rank=11
+    expect(P.QueueDataEvent("SKILL_LINES_CHANGED") and P.FlushDataEvents(), "Rank-only update was lost")
+    recipe=P.ResolveStep(dugi,1)
+    expect(recipe.rows[#recipe.rows].text=="Alchemy 11/70", "Stale cached skill rank")
     print("Dugi presentation parity passed: " .. client.flavor .. " " .. client.version)
 end

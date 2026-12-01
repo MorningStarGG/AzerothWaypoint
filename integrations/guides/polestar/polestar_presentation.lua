@@ -267,7 +267,7 @@ function P.ProfessionRows(runtime, view, step, guide, epoch)
             local name = P.Text(skill.name)
             if name then
                 local text = skill.learned == false and (name .. " (not learned)")
-                    or string.format("%s %d/%d", name, skill.value or 0, skill.max or 0)
+                    or Common.WithProgress(name, skill.value, skill.max)
                 row(text, "passive").role = "heading"
             end
         end
@@ -300,7 +300,7 @@ function P.ProfessionRows(runtime, view, step, guide, epoch)
     local get = model("get")
     for _, item in ipairs(get and get.items or EMPTY) do
         local name = P.Text(item.name)
-        if name then row(string.format("%s %d/%d", name, item.have or 0, item.need or 0),
+        if name then row(Common.WithProgress(name, item.have, item.need),
             item.done and "complete" or "incomplete", "item", item.item).role = "heading" end
         for _, way in ipairs(item.ways or EMPTY) do
             local label = P.Text(way.verb) or (way.way == "buy" and "Buy at the Auction House"

@@ -83,7 +83,7 @@ local function GetRouteFallbackMapID(APR)
         end
     end
     return type(C_Map) == "table" and type(C_Map.GetBestMapForUnit) == "function" and C_Map.GetBestMapForUnit("player") or
-    nil
+        nil
 end
 
 -- ============================================================
@@ -156,6 +156,7 @@ local actionNames = {
     LootItems = "collect"
 }
 local observation = R.CreateObservation()
+local hiddenProfessionStep, professionRevision = nil, 0
 local function Changed()
     local a = GetAPR()
     observation:Begin()
@@ -163,6 +164,8 @@ local function Changed()
     observation:Push(a and GetCurrentStepIndex(a))
     observation:Push(a and a.settings and a.settings.profile and a.settings.profile.enableAddon)
     observation:Push(a and a.startupQuestStatePending)
+    observation:Push(a and a.settings and a.settings.profile and a.settings.profile.currentStepShow)
+    observation:Push(professionRevision)
     local runtime = a and a.runtimeRouteStep and a.runtimeRouteStep.step
     observation:Push(runtime and runtime.NoArrow)
     for _, name in ipairs({ "questsList", "questsExtraTextList", "fillersList" }) do
@@ -183,8 +186,24 @@ local function HasQuest(list, questID)
     end
     return false
 end
+local function LearnSkillSpell(rule)
+    if type(rule) == "table" then
+        return rule.spellID or rule.spellIDs and #rule.spellIDs == 1 and rule.spellIDs[1] or nil
+    end
+end
+
 local function RowFacts(a, step, entry, presentation)
     local native = a.currentStep and a.currentStep.questsList and a.currentStep.questsList[entry.key]
+    local key = native and native.questID
+    if key == "SKILL_GOAL" or key == "LEARN_PROFESSION" or key == "LearnSkill" then
+        local id = key == "LEARN_PROFESSION" and step.LearnProfession or
+        key == "LearnSkill" and LearnSkillSpell(step.LearnSkill)
+        return "learn", "incomplete", nil, id and "spell" or nil, tonumber(id)
+    end
+    if type(key) == "string" and key:find("BUY_ITEM_", 1, true) == 1 then
+        local item = APRPresentation.ResolveMerchantItem(step, key, entry.key)
+        return "buy", "incomplete", item and item.questID, item and "item", item and item.itemID
+    end
     local questID = APRPresentation.ResolveRowQuestID(step, presentation.stepKey, native and native.questID, entry.key)
     local action = HasQuest(step.PickUp, questID) and "accept" or HasQuest(step.Done, questID) and "turnin"
         or native and native.isQuestObjective and "complete" or actionNames[presentation.stepKey] or "goal"
@@ -205,7 +224,54 @@ local function NativeText(value)
     return text and text:gsub("^%-%s+", "") or nil
 end
 
+-- APR stops building its window rows while hidden. Its route instructions
+-- still own the quantities, trainer rules and rank text for the active step.
+local function AppendProfessionRows(a, step, rows)
+    local locale = LibStub and LibStub("AceLocale-3.0", true)
+    local labels = locale and locale.GetLocale and locale:GetLocale("APR", true)
+    local function append(text, action, key, kind, id, quest, complete)
+        if not text then return end
+        rows[#rows + 1] = {
+            text = text,
+            kind = "goal",
+            fullHeight = true,
+            status = complete and "complete" or "incomplete",
+            action = action,
+            objectiveKey = key,
+            tooltipKind = kind,
+            tooltipID = id,
+            questID = quest
+        }
+    end
+    if step.SkillGoal then
+        local text, complete = R.Call(a, "GetSkillGoalStepText", step.SkillGoal)
+        append(text, "learn", "SKILL_GOAL-SkillGoal", nil, nil, nil, complete)
+    end
+    local rule = step.LearnSkill
+    if rule then
+        local id = LearnSkillSpell(rule)
+        append(R.Call(a, "GetRouteActionText", "LearnSkill", rule, true), "learn", "LearnSkill-LearnSkill", "spell", id)
+    end
+    if step.LearnProfession then
+        local name = R.Call(a, "GetSpellName", step.LearnProfession) or UNKNOWN or "?"
+        append((labels and labels.LEARN_PROFESSION_DETAILS or "Learn %s"):format(name), "learn",
+            "LEARN_PROFESSION-" .. name, "spell", step.LearnProfession, nil,
+            R.Call(a, "IsSpellKnown", step.LearnProfession))
+    end
+    for _, item in ipairs(step.BuyMerchant or {}) do
+        local quantity = R.Call(a, "GetMerchantPurchaseQuantity", item) or item.quantity or 1
+        local completedQuest = item.questID and C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted
+            and C_QuestLog.IsQuestFlaggedCompleted(item.questID)
+        if quantity > 0 and not completedQuest then
+            local name = C_Item and C_Item.GetItemInfo and C_Item.GetItemInfo(item.itemID) or UNKNOWN or "?"
+            append((labels and labels.BUY_ITEM or "Buy %d %s"):format(quantity, name), "buy",
+                "BUY_ITEM_" .. name .. "-" .. name, "item", item.itemID, item.questID)
+        end
+    end
+end
+
 local function ReadSnapshot()
+    hiddenProfessionStep = nil
     local a = GetAPR()
     if not IsLoaded() or type(a) ~= "table" then return { state = "absent" } end
     local id, index = a.ActiveRoute, GetCurrentStepIndex(a)
@@ -231,14 +297,15 @@ local function ReadSnapshot()
     s.handoffAction = presentation.handoffAction
     s.handoffQuestIDs = s.handoffAction and presentation.questIDs or nil
     local details = (not profile or profile.currentStepShow ~= false) and
-    R.Call(a.currentStep, "GetCurrentStepDetails", true) or nil
+        R.Call(a.currentStep, "GetCurrentStepDetails", true) or nil
     local progress = details and details.progress or {}
     s.displayCurrent, s.total = progress.step or index, progress.total or 0
     local main = { title = s.title, ownerStepIndex = index, rows = {} }
     for _, entry in ipairs(details and details.questSteps or {}) do
-        local action, status, questID = RowFacts(a, step, entry, presentation)
+        local action, status, questID, kind, id = RowFacts(a, step, entry, presentation)
         local rows = R.Rows(NativeText(entry.text), nil, action, status)
         for _, row in ipairs(rows) do
+            row.tooltipKind, row.tooltipID = kind, id
             row.objectiveKey, row.questID = entry.key, questID; main.rows[#main.rows + 1] = row
         end
         for _, sub in ipairs(entry.subSteps or {}) do
@@ -249,10 +316,23 @@ local function ReadSnapshot()
         end
     end
     if #main.rows == 0 then
-        main.rows = R.Rows(presentation.title, presentation.subtext, actionNames[presentation.stepKey] or "goal")
+        local key = presentation.stepKey
+        local profession = step.SkillGoal or step.LearnSkill or step.LearnProfession or step.BuyMerchant
+        local professionPrimary = key == "SkillGoal" or key == "LearnSkill" or key == "LearnProfession" or
+        key == "BuyMerchant"
+        if not professionPrimary then main.rows = R.Rows(presentation.title, presentation.subtext,
+                actionNames[key] or "goal") end
         for _, row in ipairs(main.rows) do
             if row.kind == "goal" then row.questID, row.questIDs = presentation.primaryQuestID, presentation.questIDs end
         end
+        if profession then
+            hiddenProfessionStep = step
+            AppendProfessionRows(a, step, main.rows)
+            if professionPrimary and presentation.subtext then
+                for _, row in ipairs(R.Rows(nil, presentation.subtext)) do main.rows[#main.rows + 1] = row end
+            end
+        end
+        if #main.rows == 0 then main.rows = R.Rows(presentation.title, presentation.subtext, "goal") end
     else
         local notes = {}
         for _, extra in ipairs(details and details.extraLines or {}) do
@@ -260,8 +340,9 @@ local function ReadSnapshot()
         end
         if #notes > 0 then
             local primary = table.remove(main.rows)
-            for _, row in ipairs(R.Rows(primary.text, table.concat(notes, "\n"), primary.action)) do
+            for _, row in ipairs(R.Rows(primary.text, table.concat(notes, "\n"), primary.action, primary.status)) do
                 row.objectiveKey, row.questID = primary.objectiveKey, primary.questID
+                if row.kind == "goal" then row.tooltipKind, row.tooltipID = primary.tooltipKind, primary.tooltipID end
                 main.rows[#main.rows + 1] = row
             end
         end
@@ -491,9 +572,26 @@ NS.RegisterGuideTargetProvider(PROVIDER, {
 local watcher = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_LOGIN", "ADDON_LOADED", "QUEST_LOG_UPDATE", "BAG_UPDATE_DELAYED",
     "GET_ITEM_INFO_RECEIVED", "SPELLS_CHANGED", "ZONE_CHANGED_NEW_AREA", "PLAYER_REGEN_ENABLED",
-    "SCENARIO_UPDATE", "SCENARIO_CRITERIA_UPDATE", "CRITERIA_UPDATE" }) do watcher:RegisterEvent(event) end
+    "SCENARIO_UPDATE", "SCENARIO_CRITERIA_UPDATE", "CRITERIA_UPDATE", "SKILL_LINES_CHANGED" }) do watcher:RegisterEvent(
+    event) end
 watcher:SetScript("OnEvent", function(_, event, addon)
     if event == "ADDON_LOADED" and addon ~= "APR" and addon ~= "AzerothWaypoint" then return end
+    if event == "SKILL_LINES_CHANGED" then
+        if not (hiddenProfessionStep and hiddenProfessionStep.SkillGoal) then return end
+        professionRevision = professionRevision + 1
+    elseif event == "SPELLS_CHANGED" and hiddenProfessionStep and (hiddenProfessionStep.LearnSkill or hiddenProfessionStep.LearnProfession) then
+        professionRevision = professionRevision + 1
+    elseif hiddenProfessionStep and hiddenProfessionStep.BuyMerchant then
+        if event == "BAG_UPDATE_DELAYED" then
+            professionRevision = professionRevision + 1
+        elseif event == "GET_ITEM_INFO_RECEIVED" then
+            for _, item in ipairs(hiddenProfessionStep.BuyMerchant) do
+                if addon == item.itemID then
+                    professionRevision = professionRevision + 1; break
+                end
+            end
+        end
+    end
     if IsLoaded() then
         InstallHooks(); API.Schedule(event)
     end

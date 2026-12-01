@@ -148,6 +148,7 @@ integrations/guides/viewer_styles.lua
 integrations/guides/viewer_chat.lua
 integrations/guides/viewer_actions.lua
 integrations/guides/viewer_controls.lua
+integrations/guides/zygor/professions.lua
 integrations/guides/zygor/viewer/shared.lua
 integrations/guides/zygor/viewer/tracker_util.lua
 integrations/guides/viewer_custom_host.lua
