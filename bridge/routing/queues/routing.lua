@@ -48,7 +48,9 @@ function Queue.BuildRouteRequestFromQueueID(queueID, itemIndex)
     return Queue.BuildRouteRequestForQueue(queue, itemIndex)
 end
 
-local questContextFields = { "questID", "action", "entityKind", "entityID", "objectiveIndex", "objectiveType" }
+local questContextFields = {
+    "questID", "action", "entityKind", "entityID", "objectiveIndex", "objectiveType", "starterKind", "starterName",
+}
 local function SameQuestContext(a, b)
     if a == b then return true end
     if type(a) ~= "table" or type(b) ~= "table" then return false end

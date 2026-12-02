@@ -12,6 +12,8 @@ local questContext
 local hooked = setmetatable({}, { __mode = "k" })
 local entityKinds = { Npc = true, Object = true, Item = true }
 local roleKinds = { "Npc", "Object", "Item" }
+local factionFields = { "friendlyToFaction" }
+local starterKinds = { itemFromMonster = "item", itemFromObject = "item", Object = "object" }
 
 local function Call(owner, name, ...)
     if type(owner) ~= "table" or type(owner[name]) ~= "function" then return nil end
@@ -57,6 +59,28 @@ function Data.GetQuestName(id)
     return type(name) == "string" and name ~= "" and name or nil
 end
 
+local function GetFactionFinisher(db, npcs)
+    local faction = UnitFactionGroup and UnitFactionGroup("player")
+    local opposing = faction == "Alliance" and "H" or faction == "Horde" and "A"
+    if not opposing then return end
+
+    local eligible
+    for _, npc in ipairs(npcs) do
+        -- GetAll distinguishes a known unrestricted NPC from a missing record.
+        local record = Call(db.Npc, "GetAll", npc, factionFields)
+        if type(record) ~= "table" or record.n ~= #factionFields then return end
+        local restriction = record[1]
+        if restriction ~= opposing then
+            if (restriction ~= nil and restriction ~= "A" and restriction ~= "H" and restriction ~= "AH")
+                or eligible then
+                return
+            end
+            eligible = npc
+        end
+    end
+    return eligible
+end
+
 function Data.GetRoleEntity(id, action)
     local db = Database()
     if not db or not ID(id) then return end
@@ -66,6 +90,7 @@ function Data.GetRoleEntity(id, action)
         local owners = Call(db.Quest, "Get", id, action == "accept" and "startedBy" or "finishedBy")
         if type(owners) == "table" then
             local count, seen = 0, {}
+            local finishers = action == "turnin" and {} or nil
             for index, category in ipairs(roleKinds) do
                 local values = owners[index]
                 for _, value in ipairs(type(values) == "table" and values or {}) do
@@ -73,10 +98,16 @@ function Data.GetRoleEntity(id, action)
                     if key and not seen[key] then
                         seen[key] = true
                         count, kind, entity = count + 1, category, value
+                        if finishers and category == "Npc" then finishers[#finishers + 1] = value end
                     end
                 end
             end
-            if count > 1 then return nil, nil, "ambiguous" end
+            if count > 1 then
+                -- Non-NPC recipients still compete with any eligible NPC.
+                local finisher = finishers and #finishers == count and GetFactionFinisher(db, finishers)
+                if finisher then return "Npc", finisher end
+                return nil, nil, "ambiguous"
+            end
             if count ~= 1 then kind, entity = nil, nil end
         end
     end
@@ -126,13 +157,18 @@ local function PinContext(map, x, y)
             local objective = d.ObjectiveData
             local entityID = objective and ID(objective.Id)
             if not entityID and d.Type ~= "item" then entityID = ID(d.ObjectiveTargetId) end
+            local starterKind = d.Type == "available" and starterKinds[d.StarterType] or nil
+            local starterName = starterKind and NS.Internal.QuestData.Name(d.Name) or nil
+            if starterName and starterName:find("MissingName (", 1, true) == 1 then starterName = nil end
             return {
                 questID = d.Id,
                 objectiveIndex = ID(d.ObjectiveIndex),
                 entityKind = kinds[d.Type],
                 entityID = entityID,
                 objectiveType = objective and objective.Type,
-                action = d.Type == "available" and "accept" or d.Type == "complete" and "turnin" or nil
+                action = d.Type == "available" and "accept" or d.Type == "complete" and "turnin" or nil,
+                starterKind = starterName and starterKind or nil,
+                starterName = starterName
             }
         end
     end

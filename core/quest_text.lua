@@ -152,6 +152,7 @@ function NS.ResolveQuestPresentation(questID, fallbackTitle, owner)
     local contextAction, contextID = public(context.action), public(context.questID)
     local entityKind, entityID = public(context.entityKind), public(context.entityID)
     local objectiveIndex, objectiveType = public(context.objectiveIndex), public(context.objectiveType)
+    local starterKind, starterName = public(context.starterKind), public(context.starterName)
     local identity = owner.identity or owner.meta and owner.meta.identity
     local questSource = identity and public(identity.questSource)
     local selection = NS.Internal.GuideQuestSelection
@@ -163,6 +164,7 @@ function NS.ResolveQuestPresentation(questID, fallbackTitle, owner)
         and cached.contextAction == contextAction and cached.contextID == contextID
         and cached.contextKind == entityKind and cached.contextEntity == entityID
         and cached.contextIndex == objectiveIndex and cached.contextType == objectiveType
+        and cached.starterKind == starterKind and cached.starterName == starterName
         and cached.questSource == questSource and cached.dataGeneration == data.generation
         and cached.dialogRevision == dialogRevision then
         return cached
@@ -190,6 +192,14 @@ function NS.ResolveQuestPresentation(questID, fallbackTitle, owner)
         end
     end
     local detail = facts and facts.context
+    if action == "accept" and contextAction == "accept" and contextID == questID then
+        local sourceName = NormalizeText(starterName)
+        if sourceName and starterKind == "item" then
+            detail = "Get the quest item from " .. sourceName
+        elseif sourceName and starterKind == "object" then
+            detail = "Interact with " .. sourceName
+        end
+    end
     local objectiveText = objective and NormalizeText(objective.text or objective.description)
     if objectiveText then
         -- A selected objective owns its text, a quest-wide point retains the quest title.
@@ -218,6 +228,8 @@ function NS.ResolveQuestPresentation(questID, fallbackTitle, owner)
         contextEntity = entityID,
         contextIndex = objectiveIndex,
         contextType = objectiveType,
+        starterKind = starterKind,
+        starterName = starterName,
         questSource = questSource,
         dataGeneration = data.generation,
         dialogRevision = dialogRevision,

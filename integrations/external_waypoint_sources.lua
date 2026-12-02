@@ -106,6 +106,12 @@ function NS.CaptureExternalWaypointMetadata(sourceAddon, uid, mapID, x, y)
             value.entityKind
     end
     if value.action == "accept" or value.action == "turnin" then copy.action = value.action end
+    if copy.action == "accept" and (value.starterKind == "item" or value.starterKind == "object") then
+        local name = value.starterName
+        if not (issecretvalue and issecretvalue(name)) and type(name) == "string" and name ~= "" then
+            copy.starterKind, copy.starterName = value.starterKind, name
+        end
+    end
     if value.objectiveType == "monster" or value.objectiveType == "item" or value.objectiveType == "object" then
         copy.objectiveType =
             value.objectiveType
