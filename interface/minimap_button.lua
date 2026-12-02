@@ -108,10 +108,8 @@ function NS.ShowMinimapButtonMenu(anchorFrame)
     if not util or not util.CreateContextMenu then
         OpenOptions(); return
     end
-    local anchor = anchorFrame or UIParent
-    local function Generate(_, root)
+    local function Generate(anchor, root)
         root:SetTag("MENU_AWP_MINIMAP")
-        NS.Internal.MinimapMenus.HoldDrawer(root, anchor)
         root:CreateTitle("AzerothWaypoint")
         local active = NS.GetActiveGuideProvider and NS.GetActiveGuideProvider()
         local activeProvider = active and GuideAvailable(active)
@@ -153,11 +151,7 @@ function NS.ShowMinimapButtonMenu(anchorFrame)
         root:CreateButton("Reset Minimap Button Position", function() NS.ResetMinimapButtonPosition() end)
         root:CreateButton("Hide Minimap Button", function() NS.SetMinimapButtonEnabled(false) end)
     end
-    -- Keep the mouse menu beside its button when opened from a minimap drawer.
-    local menus = NS.Internal.Menus
-    local position = not menus.UsesController() and type(CreateAnchor) == "function"
-        and CreateAnchor("TOPLEFT", anchor, "TOPRIGHT") or nil
-    menus.CreateContextMenu(anchor, Generate, position)
+    NS.Internal.MinimapMenus.Open(anchorFrame, Generate)
 end
 
 -- ============================================================
