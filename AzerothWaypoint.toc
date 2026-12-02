@@ -1,4 +1,4 @@
-## Interface: 120105, 16001
+## Interface: 120105, 120107, 16001
 ## Title: AzerothWaypoint
 ## Notes: Unified navigation with smart travel routing, integrated guide viewers, waypoint queues, and customizable 3D world markers powered by TomTom.
 ## Author: MorningStarGG

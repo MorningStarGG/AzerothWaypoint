@@ -1,6 +1,6 @@
 # AzerothWaypoint
 
-> A TomTom-powered navigation bridge, route planner, waypoint queue, and 3D world overlay for World of Warcraft. One navigation arrow. Smarter routes. Your favorite guides. A more connected World of Warcraft experience.
+> A TomTom-powered navigation bridge, travel planner, waypoint queue, and 3D world overlay for World of Warcraft. One navigation arrow. Smarter routes. Your favorite guides. A more connected World of Warcraft experience.
 
 ![](https://github.com/MorningStarGG/AzerothWaypoint/blob/main/media/banner.png?raw=true)
 ![Version](https://img.shields.io/badge/version-4.3.0-blue)
@@ -77,7 +77,7 @@ See `/awp changelog` for detailed release notes.
 1. Install and enable **AzerothWaypoint** and **TomTom**.
 2. Install any optional guide or travel addon you want to use.
 3. Type `/awp options` to open settings.
-4. Under **General > Routing Backend**, choose how AWP should plan your routes. TomTom Direct works without any additional integrations.
+4. Under **General > Travel Planner**, choose how AWP should plan your routes. TomTom Direct works without any additional integrations.
 5. Select a supported quest, map destination, guide step, or TomTom waypoint and start navigating.
 
 Want to display guides in your objective tracker? Open the guide's AWP settings page and enable **Tracker Viewer**.
@@ -110,15 +110,15 @@ Optional integrations must be installed and enabled separately. Open `/awp optio
 
 ## Navigation and Routing
 
-AzerothWaypoint separates **where you want to go** from **how you get there**. Your destination can come from a guide, quest, map pin, waypoint queue, or another addon, while your chosen route planner determines the journey.
+AzerothWaypoint separates **where you want to go** from **how you get there**. Your destination can come from a guide, quest, map pin, waypoint queue, or another addon, while your chosen travel planner determines the journey.
 
 TomTom displays the navigation arrow, and AWP manages the route, contextual information, and optional world markers.
 
-### Choose Your Route Planner
+### Choose Your Travel Planner
 
-You do not have to use the route planner belonging to your active guide. For example, you can follow a RestedXP guide while using Zygor or Mapzeroth to plan your travel.
+You can use a different travel planner from your active guide. For example, you can follow a RestedXP guide while using Zygor or Mapzeroth to plan your travel.
 
-| Route planner | What it offers |
+| Travel planner | What it offers |
 |---|---|
 | **TomTom Direct** | Simple, direct navigation. Always available. |
 | **Zygor / LibRover** | Travel-aware routes, transport connections, and rich flight-path information. |
@@ -128,7 +128,7 @@ You do not have to use the route planner belonging to your active guide. For exa
 | **Dugi** | Travel planning using Dugi's Taxi System and your existing Dugi travel preferences. |
 | **QuestieRouter** | Forever travel planning with optional navigation packs for walking routes. |
 
-Change your planner under **General > Routing Backend** at any time.
+Change your planner under **General > Travel Planner** at any time.
 
 ### Automatic Route Fallback
 
@@ -309,7 +309,7 @@ Configure these features under **General > Routing**.
 
 ## Guide Integration
 
-Use your preferred leveling or questing guide with AWP's navigation, regardless of which supported route planner you choose.
+Use your preferred leveling or questing guide with any supported AWP travel planner.
 
 | Guide | Retail | Forever | Optional travel planner |
 |---|:---:|:---:|:---:|
@@ -337,7 +337,7 @@ If you prefer Zygor's original window, AWP also offers compact display and hover
 
 ### Dugi Guides
 
-Follow Dugi guides using any available AWP route planner, or select **Dugi** to use its own Taxi System preferences.
+Follow Dugi guides using any available AWP travel planner, or select **Dugi** to use its own Taxi System preferences.
 
 Guide switching uses Dugi's numbered guide slots, with up to six managed slots available through AWP when needed with Kaliel's Tracker. Separate copies of a guide can occupy separate slots. Closing a slot does not delete guide progress.
 
@@ -375,11 +375,11 @@ Polestar can provide guide destinations, travel planning, and optional terrain-a
 
 AWP respects Polestar's travel restrictions during escorts and timed quests. Native bag-management confirmations remain in place.
 
-Accept the **Let AWP Show Navigation** prompt if you want AWP to replace Polestar's navigation arrow. Its normal arrow preferences apply again when AWP routing is disabled.
+In **Settings > Navigation Compatibility**, choose **Hide Polestar's arrow while followed** to hide its own arrow while AWP or another addon shows its destination.
 
 ### QuestieRouter (WoW Forever)
 
-QuestieRouter provides a guide source, independent Tracker Viewer, and optional route planner.
+QuestieRouter provides a guide source, independent Tracker Viewer, and optional travel planner.
 
 Unlike linear guides, QuestieRouter organizes quests into tasks. Use **Choose Task** to select a specific task, **Return to Automatic Order** to resume its recommended ordering, or its native task menu to skip quests.
 
@@ -432,7 +432,7 @@ AzerothWaypoint supports several objective trackers for displaying Guide Viewers
 | **GW2 UI Tracker** | Retail / Forever | Dedicated | Guides share the custom tracker's scroll area above quests. |
 | **Blizzard Objective Tracker** | Retail / Forever | Experimental | No additional tracker addon required. |
 
-When using a shared scrolling tracker, scroll back up to return to your guides. Questie users can enable **Always Show Tracker** to keep Guide Viewers visible when no quests are tracked.
+When using a shared scrolling tracker, scroll back up to return to your guides. On Forever, Ellesmere hides its docked guides when no quests or recipes are tracked. Questie users can enable **Show Header For Empty Tracker** to keep Guide Viewers visible when no quests are tracked.
 
 > **Compatibility warning:** Experimental Blizzard docking can cause blocked actions or other UI errors. For the best experience, use a tracker with dedicated docking support. See [Compatibility and Known Limitations](#compatibility-and-known-limitations).
 
@@ -528,7 +528,7 @@ Open settings with `/awp options`, `/awp config`, or `/awp settings`. You can al
 
 | Section | Customize |
 |---|---|
-| **General** | Travel planner, UI Style, queue behavior, quest routing, flight assist, external waypoints, minimap button, and combat visibility. |
+| **General** | Travel Planner, UI Style, queue behavior, quest routing, flight assist, external waypoints, minimap button, and combat visibility. |
 | **TomTom Arrow** | Arrow skins, arrow size, and travel-button size. |
 | **World Overlay** | Overlay visibility, hover fading, context display, and shared colors. |
 | **Waypoint** | Long-range markers, beacons, distance units, size, opacity, and footer text. |
@@ -560,18 +560,19 @@ Most features are available through the settings window and minimap menu. Slash 
 |---|---|
 | `/awp` | Main addon command. |
 | `/awp options` | Open settings (`config` and `settings` also work). |
+| `/awp compatibility` | Open Navigation Compatibility. |
 | `/awp help` | Open in-game help. |
 | `/awp changelog` | View release notes. |
 | `/awp status` | Show routing, integration, and addon status. |
 | `/awp queue` | Open Waypoint Queues. |
 | `/awp routing on\|off\|toggle` | Enable or disable AWP routing. |
-| `/awp backend <name>` | Select a travel planner. |
+| `/awp planner <name>` | Select a travel planner. |
 | `/awp repair` | Repair required TomTom/Zygor settings. |
 | `/awp skin <skin>` | Select an arrow skin. |
 | `/awp scale <0.60-2.00>` | Adjust custom arrow size. |
 | `/awp minimap show\|hide\|toggle\|reset\|status` | Manage the minimap button. |
 
-Documented planner names include `direct`, `zygor`, `farstrider`, `mapzeroth`, `dugi`, and `polestar`. QuestieRouter can be selected from settings on Forever when available.
+Run `/awp planner` to see your preferred and active travel planner and the command names for your client.
 
 <details>
 
@@ -701,7 +702,7 @@ These commands help diagnose routing, guide, tracker, and performance issues.
 
 ### The navigation arrow is missing
 
-Make sure TomTom and AWP are installed and enabled. Check whether routing is enabled and whether combat visibility settings are hiding the arrow.
+Make sure TomTom and AWP are installed and enabled. Check whether routing is enabled and whether **Hide during combat** is on in TomTom's **Waypoint Arrow** settings.
 
 ```text
 /awp status
@@ -711,7 +712,7 @@ Make sure TomTom and AWP are installed and enabled. Check whether routing is ena
 
 ### Two navigation arrows are showing
 
-AWP can recommend disabling a guide addon's competing arrow. Accept the recommendation if you want to use TomTom as your only navigation arrow. AWP does not silently change these guide preferences.
+Type `/awp compatibility` or open **Settings > Navigation Compatibility** to review each guide's own arrow. You can hide a guide's arrow and still follow its guide with AWP. Select **Apply** to save your choices. Expand **Previously reviewed** or **No overlap** to revisit a choice. The review shows which changes need a reload.
 
 For Zygor, you can also open `/zygor options` and disable **Waypoint Arrow > Enable Waypoint Arrow**.
 
@@ -723,7 +724,7 @@ Another guide, quest, or manual queue may currently be active. Select the intend
 
 Check that the guide addon is installed and loaded, its **Tracker Viewer** option is enabled in AWP, and the objective tracker is visible.
 
-On Forever with Questie, enable **Always Show Tracker**. Use `/awp status` to check which tracker AWP detected and whether it appears hidden or transparent.
+On Forever with Questie, enable **Show Header For Empty Tracker**. Use `/awp status` to check which tracker AWP detected and whether it appears hidden or transparent.
 
 ### Imported waypoints aren't appearing in a queue
 
@@ -759,7 +760,7 @@ Check that your chosen appearance addon and any required modules are enabled. Ve
 <summary><strong>Advanced integration behavior</strong></summary>
 
 - Preferred-planner recovery can be requested after moving 100 yards while using a fallback, with retry delays of 10, 20, 40, and 60 seconds. Confirmed travel transitions, map changes, and travel-capability changes can bypass the delay. Ordinary inventory and cooldown updates do not.
-- Dugi's native duplicate travel searches are bypassed while AWP routing is enabled. The Dugi backend follows the existing Taxi System setting and respects direct navigation when it is disabled.
+- Dugi's native duplicate travel searches are bypassed while AWP routing is enabled. The Dugi travel planner follows their Taxi System settings and uses direct navigation when that setting is off.
 - Polestar retains its native route-line appearance, AWP follows the current route point without adding a separate map-line renderer. Its native follower integration prevents competing navigation while AWP routing is active.
 - Native guide-window hiding leaves guide engines running. AWP does not automatically enable native helper bars, alter guide completion flags, or reset guide progress.
 - Only one UI Style can style AWP at a time. Tracker hosting is selected separately. ElvUI uses Blizzard's tracker and therefore shares its native docking limitation.
@@ -790,7 +791,7 @@ AzerothWaypoint is created and maintained by **MorningStarGG**.
 
 Found a bug, have a suggestion, or want to contribute? Open an issue or submit a pull request.
 
-Helpful bug reports include your game client, the active guide and route planner, what you were trying to do, and the output of `/awp status`. For guide or navigation issues, include `/awp stepdebug` and `/awp waytype` where relevant. For display issues, include your tracker and appearance settings. Include any Lua errors and steps to reproduce the problem.
+Helpful bug reports include your game client, the active guide and travel planner, what you were trying to do, and the output of `/awp status`. For guide or navigation issues, include `/awp stepdebug` and `/awp waytype` where relevant. For display issues, include your tracker and appearance settings. Include any Lua errors and steps to reproduce the problem.
 
 ## License
 

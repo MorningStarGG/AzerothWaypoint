@@ -1,5 +1,77 @@
 # Changelog
 
+## 5.1.0
+
+This update adds Navigation Compatibility, Ellesmere UI 10 support, and improves guide tracking, quest waypoints, and travel on Retail and WoW Forever.
+
+### Navigation Compatibility
+
+- Open **Navigation Compatibility** at the bottom of AWP Settings or type `/awp compatibility`. The window brings guide arrows, duplicate world markers, and overlapping navigation addons into one review.
+- Choose which features to keep, then select **Apply**. The review shows which choices require a reload, and you can revisit earlier choices at any time.
+- Ellesmere hides docked guides when its custom tracker on Forever has no tracked quests. Turning off the custom tracker moves the guides to the next available tracker after a reload.
+
+### Azeroth Pilot Reloaded (Retail and WoW Forever)
+
+- AWP can use the resolved destination from APR 7.9, including its floor when known. APR's temporary Shift-click waypoints and destinations chosen through APR's nearby services can also route through AWP.
+- Choose **Recover Missing Quest** from an eligible Tracker Viewer row to start APR's recovery route while keeping your original guide progress.
+- **Search Nearby** can use APR's service data for vendors, repairs, flight masters, trainers, and other services. Your selected Travel Planner routes to the result.
+
+### Polestar (WoW Forever)
+
+- Profession steps in Tracker Viewer show skill ranks, specialization choices, material counts, and ways to get supplies. Choose among the options Polestar offers, with item and recipe tooltips where available.
+- Targeting and ping buttons update when either mouse button's behavior changes, even if the guide stays on the same step.
+- The World Overlay now tells you which object to click to pick up or turn in a quest. When the next quest uses the same object, AWP can update the quest details and keep the current walking route.
+- **Search Nearby > Riding Trainer** can use Polestar to find a trainer your character can use.
+- Walking guidance keeps the guide's destination and shows **Follow the approach** where the guide's approach matches the route. The approach advances as you walk past it.
+- Polestar routing accounts for escort walking speed and can reconsider a route after measuring a longer walk than expected. It respects guide steps that tell you to save your Hearthstone or Astral Recall for later.
+
+### Questie and QuestieDB (WoW Forever)
+
+- Waypoints placed from Questie's loot-bag and cogwheel pins show where to get the quest-starting item or which object to interact with. The details carry over when you reuse a saved stop and updates as the quest progresses.
+- For shared quests, AWP can name the turn-in NPC when QuestieDB's faction data identifies a single eligible recipient. If several recipients are still possible, AWP shows the generic turn-in instruction.
+
+### Tracker Viewers
+
+- **Zygor** shows recipe tooltips and skill progress. Eligible rows can open the profession window or craft the selected recipe through Zygor.
+- **RestedXP** shows live skill ranks and material counts using the guide's current requirements, with item and spell tooltips where available.
+- **Dugi Guides** shows skill ranks for required and optional profession steps, recognizes crafting steps, and adds item and recipe tooltips.
+- **APR** shows skill goals, trainer instructions, and purchase quantities even when its native step window is hidden.
+- **WoWPro** shows recipe and material details. Profession tracking IDs no longer appear as quest details.
+- **QuestieRouter** keeps task selection and automatic-order options in sync with the current guide state.
+
+### Mapzeroth (Retail and WoW Forever)
+
+- Switching between AWP and Mapzeroth navigation clears pending quest routing from the previous navigator. Newly tracked quests still route or prompt according to your settings when their map location becomes available.
+- Routes to cities such as Ironforge show a single arrival when the same destination is marked on the surrounding zone map. Walking directions and quest details carry through to the destination.
+
+### Travel Action Cooldowns
+
+- The travel button shows how long to wait when Polestar or Zygor chooses a Hearthstone or teleport that is on cooldown.
+- The countdown also covers Dreamwalk on Dugi routes and the cooldown after equipping a teleport item on Mapzeroth routes. The button becomes usable when the selected action is ready.
+
+### TomTom Arrow
+
+- Use TomTom's **Waypoint Arrow > Hide during combat** for the arrow. AWP keeps your existing world overlay choice under **General > Hide World Overlay During Combat**. The travel button always hides during combat.
+- Fixed **Replace Arrow**, the travel button now stays in place of the arrow when TomTom refreshes its settings or changes waypoints, including with the **Modern purple** theme.
+
+### Dungeon and Delve Entrances
+
+- In addition to Blizzard, Farstrider, and Mapzeroth, AWP can use verified entrances from Polestar on Forever and APR on both clients. AWP checks Blizzard, Farstrider, Polestar, Mapzeroth, then APR.
+- Blackmaw Hold guidance can lead to the cave mouth before the portal. With Polestar walking enabled, the route can continue on the correct floor.
+
+### Settings and UI
+
+- AWP's quick menu stays open when GW2 UI closes its minimap drawer, so you can use **Search Nearby** and the guide submenus.
+- Updated Ellesmere UI 10 support. The Forever custom tracker shares scrolling and folding between AWP guides and native rows, including quest-item buttons. AWP also follows Ellesmere's window background style changes.
+- Improved button sizing, text wrapping, and style matching across settings, dialogs, profile management, and the Integrations page. Controller focus starts on the current choice in settings dropdowns when available.
+- Settings, Help, and commands consistently use **Travel Planner**. Use `/awp planner` to see your preferred and active planners or choose a planner by name. Settings search also indexes additional UI style options.
+
+### Performance and Diagnostics
+
+- Combined repeated route checks so bursts of travel updates require less work. Mapzeroth checks each flight node it needs once per route validation pass.
+- Reduced guide refreshes when unrelated quest data changes, and reduced repeated frame discovery for the map's queue panel and world waypoint display.
+- Expanded diagnostics for route validation and waypoint activity, and refreshed regression fixtures for the supported guides, planners, and UI styles.
+
 ## 5.0.2
 
 This update adds quest skipping to the Polestar and Dugi Tracker Viewers and makes skipped quests easier to read in Polestar.

@@ -2,6 +2,101 @@ local NS = _G.AzerothWaypointNS
 
 NS.CHANGELOG_DATA = {
     {
+        version = "5.1.0",
+        sections = {
+            {
+                title = "Navigation Compatibility",
+                entries = {
+                    { text = "Open **Navigation Compatibility** at the bottom of AWP Settings or type `/awp compatibility`. The window brings guide arrows, duplicate world markers, and overlapping navigation addons into one review.", level = 1 },
+                    { text = "Choose which features to keep, then select **Apply**. The review shows which choices require a reload, and you can revisit earlier choices at any time.",                                                   level = 1 },
+                    { text = "Ellesmere hides docked guides when its custom tracker on Forever has no tracked quests. Turning off the custom tracker moves the guides to the next available tracker after a reload.",                     level = 1 },
+                }
+            },
+            {
+                title = "Azeroth Pilot Reloaded (Retail and WoW Forever)",
+                entries = {
+                    { text = "AWP can use the resolved destination from APR 7.9, including its floor when known. APR's temporary Shift-click waypoints and destinations chosen through APR's nearby services can also route through AWP.", level = 1 },
+                    { text = "Choose **Recover Missing Quest** from an eligible Tracker Viewer row to start APR's recovery route while keeping your original guide progress.",                                                             level = 1 },
+                    { text = "**Search Nearby** can use APR's service data for vendors, repairs, flight masters, trainers, and other services. Your selected Travel Planner routes to the result.",                                        level = 1 },
+                }
+            },
+            {
+                title = "Polestar (WoW Forever)",
+                entries = {
+                    { text = "Profession steps in Tracker Viewer show skill ranks, specialization choices, material counts, and ways to get supplies. Choose among the options Polestar offers, with item and recipe tooltips where available.",      level = 1 },
+                    { text = "Targeting and ping buttons update when either mouse button's behavior changes, even if the guide stays on the same step.",                                                                                              level = 1 },
+                    { text = "The World Overlay now tells you which object to click to pick up or turn in a quest. When the next quest uses the same object, AWP can update the quest details and keep the current walking route.",                   level = 1 },
+                    { text = "**Search Nearby > Riding Trainer** can use Polestar to find a trainer your character can use.",                                                                                                                         level = 1 },
+                    { text = "Walking guidance keeps the guide's destination and shows **Follow the approach** where the guide's approach matches the route. The approach advances as you walk past it.",                                             level = 1 },
+                    { text = "Polestar routing accounts for escort walking speed and can reconsider a route after measuring a longer walk than expected. It respects guide steps that tell you to save your Hearthstone or Astral Recall for later.", level = 1 },
+                }
+            },
+            {
+                title = "Questie and QuestieDB (WoW Forever)",
+                entries = {
+                    { text = "Waypoints placed from Questie's loot-bag and cogwheel pins show where to get the quest-starting item or which object to interact with. The details carry over when you reuse a saved stop and updates as the quest progresses.", level = 1 },
+                    { text = "For shared quests, AWP can name the turn-in NPC when QuestieDB's faction data identifies a single eligible recipient. If several recipients are still possible, AWP shows the generic turn-in instruction.",                     level = 1 },
+                }
+            },
+            {
+                title = "Tracker Viewers",
+                entries = {
+                    { text = "**Zygor** shows recipe tooltips and skill progress. Eligible rows can open the profession window or craft the selected recipe through Zygor.",  level = 1 },
+                    { text = "**RestedXP** shows live skill ranks and material counts using the guide's current requirements, with item and spell tooltips where available.", level = 1 },
+                    { text = "**Dugi Guides** shows skill ranks for required and optional profession steps, recognizes crafting steps, and adds item and recipe tooltips.",   level = 1 },
+                    { text = "**APR** shows skill goals, trainer instructions, and purchase quantities even when its native step window is hidden.",                          level = 1 },
+                    { text = "**WoWPro** shows recipe and material details. Profession tracking IDs no longer appear as quest details.",                                      level = 1 },
+                    { text = "**QuestieRouter** keeps task selection and automatic-order options in sync with the current guide state.",                                      level = 1 },
+                }
+            },
+            {
+                title = "Mapzeroth (Retail and WoW Forever)",
+                entries = {
+                    { text = "Switching between AWP and Mapzeroth navigation clears pending quest routing from the previous navigator. Newly tracked quests still route or prompt according to your settings when their map location becomes available.", level = 1 },
+                    { text = "Routes to cities such as Ironforge show a single arrival when the same destination is marked on the surrounding zone map. Walking directions and quest details carry through to the destination.",                          level = 1 },
+                }
+            },
+            {
+                title = "Travel Action Cooldowns",
+                entries = {
+                    { text = "The travel button shows how long to wait when Polestar or Zygor chooses a Hearthstone or teleport that is on cooldown.",                                                                level = 1 },
+                    { text = "The countdown also covers Dreamwalk on Dugi routes and the cooldown after equipping a teleport item on Mapzeroth routes. The button becomes usable when the selected action is ready.", level = 1 },
+                }
+            },
+            {
+                title = "TomTom Arrow",
+                entries = {
+                    { text = "Use TomTom's **Waypoint Arrow > Hide during combat** for the arrow. AWP keeps your existing world overlay choice under **General > Hide World Overlay During Combat**. The travel button always hides during combat.", level = 1 },
+                    { text = "Fixed **Replace Arrow**, the travel button now stays in place of the arrow when TomTom refreshes its settings or changes waypoints, including with the **Modern purple** theme.",                                      level = 1 },
+                }
+            },
+            {
+                title = "Dungeon and Delve Entrances",
+                entries = {
+                    { text = "In addition to Blizzard, Farstrider, and Mapzeroth, AWP can use verified entrances from Polestar on Forever and APR on both clients. AWP checks Blizzard, Farstrider, Polestar, Mapzeroth, then APR.", level = 1 },
+                    { text = "Blackmaw Hold guidance can lead to the cave mouth before the portal. With Polestar walking enabled, the route can continue on the correct floor.",                                                     level = 1 },
+                }
+            },
+            {
+                title = "Settings and UI",
+                entries = {
+                    { text = "AWP's quick menu stays open when GW2 UI closes its minimap drawer, so you can use **Search Nearby** and the guide submenus.",                                                                                              level = 1 },
+                    { text = "Updated Ellesmere UI 10 support. The Forever custom tracker shares scrolling and folding between AWP guides and native rows, including quest-item buttons. AWP also follows Ellesmere's window background style changes.", level = 1 },
+                    { text = "Improved button sizing, text wrapping, and style matching across settings, dialogs, profile management, and the Integrations page. Controller focus starts on the current choice in settings dropdowns when available.",   level = 1 },
+                    { text = "Settings, Help, and commands consistently use **Travel Planner**. Use `/awp planner` to see your preferred and active planners or choose a planner by name. Settings search also indexes additional UI style options.",    level = 1 },
+                }
+            },
+            {
+                title = "Performance and Diagnostics",
+                entries = {
+                    { text = "Combined repeated route checks so bursts of travel updates require less work. Mapzeroth checks each flight node it needs once per route validation pass.", level = 1 },
+                    { text = "Reduced guide refreshes when unrelated quest data changes, and reduced repeated frame discovery for the map's queue panel and world waypoint display.",    level = 1 },
+                    { text = "Expanded diagnostics for route validation and waypoint activity, and refreshed regression fixtures for the supported guides, planners, and UI styles.",    level = 1 },
+                }
+            },
+        },
+    },
+    {
         version = "5.0.2",
         sections = {
             {
