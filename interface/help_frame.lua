@@ -348,7 +348,7 @@ end
 -- prose, float a read-only, transparent multiline EditBox exactly over each
 -- FontString, using the SAME text and font so it lays out identically and its
 -- selection highlight lines up with the visible glyphs. The FontString stays
--- the visible (non-editable-looking) text; the EditBox only adds drag-selection
+-- the visible (non-editable-looking) text, the EditBox only adds drag-selection
 -- + Ctrl+C. The box is attached to that FontString and pooled/hidden with it.
 local function MakeSelectable(frameRef, fontString)
     local eb = fontString.awpSelect
@@ -359,7 +359,7 @@ local function MakeSelectable(frameRef, fontString)
     eb:SetAutoFocus(false)
     eb:EnableMouse(true)
     eb:SetTextInsets(0, 0, 0, 0)
-    eb:SetTextColor(1, 1, 1, 0) -- invisible glyphs; the FontString below shows the text
+    eb:SetTextColor(1, 1, 1, 0) -- invisible glyphs, the FontString below shows the text
     eb:SetHighlightColor(0.30, 0.40, 0.55, 0.45)
     eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     eb:SetScript("OnEditFocusLost", function(self) self:HighlightText(0, 0) end)
@@ -424,7 +424,7 @@ local function SplitIntoSegments(text, maxLines)
             segments[#segments + 1] = { text = " ", selectable = false }
         else
             current[#current + 1] = line
-            -- Optional cap so even long sections can't accumulate drift; maxLines
+            -- Optional cap so even long sections can't accumulate drift, maxLines
             -- = 1 makes every line its own segment (zero accumulation).
             if maxLines and #current >= maxLines then flush() end
         end
@@ -1004,14 +1004,14 @@ local function LayoutPage(frameRef, pageIndex, resetScroll)
             end
             widget:SetPoint("TOPLEFT", frameRef.content, "TOPLEFT", offsetX, cursorY)
             cursorY = cursorY - math.ceil(widget.totalHeight or widget:GetHeight() or 0) -
-            (tonumber(block.spacingAfter) or BLOCK_SPACING)
+                (tonumber(block.spacingAfter) or BLOCK_SPACING)
         elseif block.type == "image_row" then
             local row = AcquireImageRow(frameRef)
             LayoutImageRow(row, block, contentWidth)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", frameRef.content, "TOPLEFT", 0, cursorY)
             cursorY = cursorY - math.ceil(row.totalHeight or row:GetHeight() or 0) -
-            (tonumber(block.spacingAfter) or BLOCK_SPACING)
+                (tonumber(block.spacingAfter) or BLOCK_SPACING)
         elseif block.type == "recent_changelog" then
             -- Changelog sections can be long (entries wrap to 2-3 lines each), so
             -- split per line (maxLines = 1) — each entry is its own segment and the
@@ -1222,13 +1222,13 @@ local function GetOrCreateFrame()
     frame.pageIntro:SetTextColor(0.95, 0.95, 0.85, 1)
 
     -- Pools
-    frame.textPool        = { nextIndex = 1 }
-    frame.dividerPool     = { nextIndex = 1 }
-    frame.imagePool       = { nextIndex = 1 }
-    frame.rowPool         = { nextIndex = 1 }
-    frame.notePool        = { nextIndex = 1 }
-    frame.headingLinePool = { nextIndex = 1 }
-    frame.linkPool        = { nextIndex = 1 }
+    frame.textPool         = { nextIndex = 1 }
+    frame.dividerPool      = { nextIndex = 1 }
+    frame.imagePool        = { nextIndex = 1 }
+    frame.rowPool          = { nextIndex = 1 }
+    frame.notePool         = { nextIndex = 1 }
+    frame.headingLinePool  = { nextIndex = 1 }
+    frame.linkPool         = { nextIndex = 1 }
     frame.linkFragmentPool = { nextIndex = 1 }
 
     -- Scripts

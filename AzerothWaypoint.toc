@@ -2,7 +2,7 @@
 ## Title: AzerothWaypoint
 ## Notes: Unified navigation with smart travel routing, integrated guide viewers, waypoint queues, and customizable 3D world markers powered by TomTom.
 ## Author: MorningStarGG
-## Version: 5.0.2
+## Version: 5.1.0
 ## IconTexture: Interface\AddOns\AzerothWaypoint\media\icon.png
 ## SavedVariables: AzerothWaypointDB
 ## SavedVariablesPerCharacter: AzerothWaypointCharDB
@@ -201,6 +201,9 @@ interface/queue/list_view.lua
 interface/queue/detail_view.lua
 interface/queue/map_host.lua
 interface/queue/panel.lua
+interface/overlap_review.lua
+interface/overlap_sources.lua
+interface/options/overlap_window.lua
 interface/options/shared.lua
 interface/options/canvas_data.lua
 interface/options/canvas_dropdown.lua

@@ -16,32 +16,32 @@ end
 
 ---@class AWPWorldOverlayTarget
 ---@field active boolean
----@field uid table|nil
----@field mapID number|nil
----@field x number|nil
----@field y number|nil
----@field title string|nil
----@field source string|nil
----@field kind string|nil
----@field sig string|nil
----@field contentSig string|nil
----@field contentSnapshot table|nil
+---@field uid table?
+---@field mapID number?
+---@field x number?
+---@field y number?
+---@field title string?
+---@field source string?
+---@field kind string?
+---@field sig string?
+---@field contentSig string?
+---@field contentSnapshot table?
 
 ---@class AWPWorldOverlayArrival
 ---@field seconds number
----@field lastDistance number|nil
----@field lastTime number|nil
----@field averageSpeed number|nil
+---@field lastDistance number?
+---@field lastTime number?
+---@field averageSpeed number?
 
 ---@class AWPWorldOverlayDerived
----@field distance number|nil
+---@field distance number?
 ---@field mode string
 ---@field clamped boolean
----@field navFrame table|nil
----@field anchorFrame table|nil
----@field anchorX number|nil
----@field anchorY number|nil
----@field iconKey string|nil
+---@field navFrame table?
+---@field anchorFrame table?
+---@field anchorX number?
+---@field anchorY number?
+---@field iconKey string?
 
 -- ============================================================
 -- State initialization
@@ -133,10 +133,9 @@ state.WorldOverlay = state.WorldOverlay or {
     instanceCapabilityPending = false,
     instanceCapabilityLastProbeAt = 0,
     -- SuperTrackedFrame suppression
-    superTrackedFrameHooked = false,
     suppressedSuperTrackedVisuals = nil,
     suppressedSuperTrackedVisualRootRef = nil,
-    lastSuppressionWanted = false,
+    nextSuperTrackedDiscovery = nil,
     -- Navigation frame cache
     cachedNavFrame = nil,
     -- Special travel

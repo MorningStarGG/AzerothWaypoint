@@ -370,8 +370,8 @@ local function CaveIntent()
         portal = { mapID = 1, x = .35, y = .235, navigationHeight = 166 },
         instanceName = "Blackmaw Hold", travelType = "dungeon" }
 end
-r.Compat.GetPlayerWorldPosition = function() return 1, 390, 337 end
-r.Compat.GetPlayerUnitPosition = function() return 390, 337, 136, 1 end
+replaceMethod(r.Compat, "GetPlayerWorldPosition", function() return 1, 390, 337 end)
+replaceMethod(r.Compat, "GetPlayerUnitPosition", function() return 390, 337, 136, 1 end)
 local function CavePlan(p)
     return { { kind = "walk", from = { c = 1, map = 1, wx = 390, wy = 337, z = 136 }, to = p.target } }
 end

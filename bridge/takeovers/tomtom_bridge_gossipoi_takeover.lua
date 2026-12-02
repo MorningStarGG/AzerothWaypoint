@@ -406,7 +406,7 @@ local function GetActiveGossipPoiSearchKind(sig)
 
     local destination = GetActiveManualDestination and GetActiveManualDestination() or nil
     local identity = type(destination) == "table" and type(destination.identity) == "table" and destination.identity or
-    nil
+        nil
     if type(destination) ~= "table"
         or destination.type ~= "manual"
         or type(identity) ~= "table"
@@ -446,7 +446,7 @@ end
 
 local function BuildBlizzardGossipPoiMeta(mapID, x, y, sig, searchKind, optionName)
     local normalizedSearchKind = type(searchKind) == "string" and searchKind ~= "" and searchKind or
-    GetGossipFallbackTypeKey()
+        GetGossipFallbackTypeKey()
     return NS.BuildRouteMeta(NS.BuildGossipPoiIdentity(mapID, x, y, {
         sig = sig,
         optionName = optionName,
@@ -585,7 +585,7 @@ end
 
 function NS.HandleRemovedGossipPoiDestination(destination, clearReason)
     local identity = type(destination) == "table" and type(destination.identity) == "table" and destination.identity or
-    nil
+        nil
     if type(identity) ~= "table" or identity.kind ~= "gossip_poi" then
         return false
     end

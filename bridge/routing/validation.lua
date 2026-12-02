@@ -125,37 +125,14 @@ local function ExecuteRouteBackendStateValidation(request)
     NS.NoteRouteBackendInvalidated(backendID, backendID .. "_state_changed")
 end
 
-local function ScheduleValidationRequest(request, delay)
-    local backendID = request.backendID
-    request.deferred = false
-    NS.After(delay, function()
-        if requests[backendID] ~= request then return end
-        local combat = IsCombatLocked()
-        if combat or Core.IsActionTransactionLocked() then
-            request.deferred = true
-            if combat then NoteRouteValidationChurn(backendID, "combatDeferred") end
-            return
-        end
-        requests[backendID] = nil
-        ExecuteRouteBackendStateValidation(request)
-    end)
-end
+local function ProbeRouteDependencies(request)
+    local record, backendID = request.record, request.backendID
+    local probe = routeBackendValidators[backendID].dependencyProbe
+    local dependencies = record._routeTravelDependencies
+    if not probe or not dependencies then return false end
 
-local function ProbeRouteDependencies(record, backendID)
-    local registration = routeBackendValidators[backendID]
-    local probe = type(registration) == "table" and registration.dependencyProbe or nil
-    local dependencies = type(record._routeTravelDependencies) == "table"
-        and record._routeTravelDependencies
-        or nil
-    if type(probe) ~= "function" or type(dependencies) ~= "table" or #dependencies == 0 then
-        return false
-    end
-
-    local states = type(record._routeTravelDependencyStates) == "table"
-        and record._routeTravelDependencyStates
-        or {}
-    record._routeTravelDependencyStates = states
-    local changed = false
+    local states = record._routeTravelDependencyStates or {}
+    local updates
     for index = 1, #dependencies do
         local dependency = dependencies[index]
         NoteRouteValidationChurn(backendID, "dependencyChecked")
@@ -164,15 +141,69 @@ local function ProbeRouteDependencies(record, backendID)
             NoteRouteValidationChurn(backendID, "dependencyUnknown")
         else
             local key = dependency.key or Core.DependencyKey(dependency.kind, dependency.id)
-            local previous = states[key]
-            states[key] = result
-            if previous and previous ~= result then
-                changed = true
-                NoteRouteValidationChurn(backendID, "dependencyChanged")
+            if states[key] ~= result then
+                updates = updates or {}
+                updates[key] = result
             end
         end
     end
+
+    if not updates or requests[backendID] ~= request or not MatchesPlan(request, Core.GetActiveRecord())
+        or dependencies ~= record._routeTravelDependencies then
+        return false
+    end
+    local changed = false
+    for key, result in pairs(updates) do
+        if states[key] then
+            changed = true
+            NoteRouteValidationChurn(backendID, "dependencyChanged")
+        end
+        states[key] = result
+    end
+    record._routeTravelDependencyStates = states
     return changed
+end
+
+local function RunValidation(request, probeOnly)
+    local backendID = request.backendID
+    if requests[backendID] ~= request or (probeOnly and not request.probePending) then return end
+    if not MatchesPlan(request, Core.GetActiveRecord()) then
+        requests[backendID] = nil
+        NoteRouteValidationChurn(backendID, "stale")
+        return
+    end
+    local combat = IsCombatLocked()
+    if combat or Core.IsActionTransactionLocked() then
+        request.deferred = true
+        if combat then NoteRouteValidationChurn(backendID, "combatDeferred") end
+        return
+    end
+
+    if request.probePending then
+        request.probePending = false
+        local changed = ProbeRouteDependencies(request)
+        if requests[backendID] ~= request then return end
+        if changed then
+            request.requestClass = "selected_action"
+        elseif probeOnly then
+            return
+        end
+    end
+    requests[backendID] = nil
+    ExecuteRouteBackendStateValidation(request)
+end
+
+local function ScheduleValidationRequest(request, delay)
+    request.deferred = false
+    NS.After(delay, function() RunValidation(request, false) end)
+end
+
+local function QueueDependencyProbe(request)
+    if request.probePending then return end
+    request.probePending = true
+    if not request.deferred and request.priority == ROUTE_VALIDATION_PRIORITY.cooldown then
+        NS.After(0, function() RunValidation(request, true) end)
+    end
 end
 
 -- ============================================================
@@ -202,7 +233,8 @@ end
 function NS.RequestRouteBackendStateValidation(backendID, reason, requestClass)
     NS.SignalPreferredRouteRecovery(backendID, reason)
     local record = Core.GetActiveRecord()
-    if type(record) ~= "table" or record.backend ~= backendID or not routeBackendValidators[backendID] then
+    local registration = routeBackendValidators[backendID]
+    if type(record) ~= "table" or record.backend ~= backendID or not registration then
         return false
     end
 
@@ -211,11 +243,8 @@ function NS.RequestRouteBackendStateValidation(backendID, reason, requestClass)
 
     local combatLocked = IsCombatLocked()
     local blocked = combatLocked or Core.IsActionTransactionLocked() == true
-    if requestClass == "cooldown" and not blocked then
-        if ProbeRouteDependencies(record, backendID) then
-            requestClass = "selected_action"
-        end
-    end
+    local dependencies = record._routeTravelDependencies
+    local needsProbe = requestClass == "cooldown" and registration.dependencyProbe and dependencies and #dependencies > 0
 
     local previous = requests[backendID]
     if previous then
@@ -224,8 +253,10 @@ function NS.RequestRouteBackendStateValidation(backendID, reason, requestClass)
             NoteRouteValidationChurn(backendID, "coalesced")
             if previous.priority >= priority and previous.deferred == blocked then
                 -- Keep the first deadline for a burst of equal or lower priority events.
+                if needsProbe then QueueDependencyProbe(previous) end
                 return true
             end
+            needsProbe = needsProbe or previous.probePending
             if previous.priority > priority then
                 requestClass, reason = previous.requestClass, previous.reason
             end
@@ -243,6 +274,7 @@ function NS.RequestRouteBackendStateValidation(backendID, reason, requestClass)
         local delay = incoming.requestClass == "cooldown" and ROUTE_VALIDATION_COOLDOWN_WINDOW_SECONDS or 0
         ScheduleValidationRequest(incoming, delay)
     end
+    if needsProbe then QueueDependencyProbe(incoming) end
     return true
 end
 

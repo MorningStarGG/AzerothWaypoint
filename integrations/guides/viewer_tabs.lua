@@ -63,7 +63,7 @@ function Tabs.GetState(key)
             }
             if state.mode ~= "recent" and slot.id ~= "" then
                 local prefix = type(slot.index) == "number" and slot.index > 0 and ("Tab " .. slot.index) or
-                "Current Guide"
+                    "Current Guide"
                 slot.label = prefix .. " — " .. slot.label
             end
             state.slots[#state.slots + 1] = slot
@@ -93,8 +93,10 @@ function Tabs.Run(key, action, expected)
     if InCombatLockdown() then return false, "combat" end
     if not state.mutable then return false, state.reason or "guide_controls_unavailable" end
     if expected then
-        if expected.epoch ~= state.epoch or expected.source ~= state.source then return false,
-                "guide_list_changed_list_again" end
+        if expected.epoch ~= state.epoch or expected.source ~= state.source then
+            return false,
+            "guide_list_changed_list_again"
+        end
         local found
         for _, entry in ipairs(state.entries) do
             if entry.index == expected.index and entry.id == expected.id then

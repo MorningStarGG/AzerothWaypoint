@@ -16,22 +16,47 @@ end
 local Node = {}
 Node.__index = Node
 local function Add(parent, kind, text, callback, selected)
-    local entry = setmetatable({ kind = kind, text = text, callback = callback,
-        selected = selected, enabled = true, children = {} }, Node)
+    local entry = setmetatable({
+        kind = kind,
+        text = text,
+        callback = callback,
+        selected = selected,
+        enabled = true,
+        children = {}
+    }, Node)
     parent.children[#parent.children + 1] = entry
     return entry
 end
 function Node:CreateButton(text, callback) return Add(self, "button", text, callback) end
+
 function Node:CreateTitle(text) return Add(self, "title", text) end
+
 function Node:CreateDivider() return Add(self, "divider") end
+
 function Node:CreateSpacer() return Add(self, "spacer") end
+
 function Node:CreateRadio(text, selected, callback) return Add(self, "radio", text, callback, selected) end
+
 function Node:CreateCheckbox(text, selected, callback) return Add(self, "checkbox", text, callback, selected) end
-function Node:SetEnabled(value) self.enabled = value; return self end
-function Node:SetIsSelected(value) self.selected = value; return self end
-function Node:SetTooltip(callback) self.tooltip = callback; return self end
-function Node:SetTag(tag) self.tag = tag; return self end
+
+function Node:SetEnabled(value)
+    self.enabled = value; return self
+end
+
+function Node:SetIsSelected(value)
+    self.selected = value; return self
+end
+
+function Node:SetTooltip(callback)
+    self.tooltip = callback; return self
+end
+
+function Node:SetTag(tag)
+    self.tag = tag; return self
+end
+
 function Node:AddMenuAcquiredCallback(callback) self.acquired = callback end
+
 function Node:AddMenuReleasedCallback(callback) self.released = callback end
 
 function Menus.Build(owner, generator)
@@ -54,6 +79,7 @@ local function CompactStyle(base)
                 bottom = math.min(inset.bottom, inset.top),
             }
         end
+
         defaultStyle, compactStyle = base, style
     end
     return compactStyle
@@ -70,7 +96,7 @@ function Menus.CreateContextMenu(owner, generator, anchor)
     local manager = menu and menu.GetManager and menu.GetManager()
     local open = manager and (anchor and manager.OpenMenu or not anchor and manager.OpenContextMenu)
     if not (owner and open and util.CreateRootMenuDescription and menu.PopulateDescription
-        and variants and variants.GetDefaultContextMenuMixin) or (not anchor and owner.menuMixin) then
+            and variants and variants.GetDefaultContextMenuMixin) or (not anchor and owner.menuMixin) then
         return util.CreateContextMenu(owner, generator)
     end
 
@@ -91,11 +117,13 @@ function Dialogs.Visible(name)
     local modal = NS.Internal.Controller and NS.Internal.Controller.Modal
     return modal and modal.DialogVisible(name) or StaticPopup_Visible(name)
 end
+
 function Dialogs.Hide(name)
     local modal = NS.Internal.Controller and NS.Internal.Controller.Modal
     if modal and modal.DialogVisible(name) then return modal.Close("override") end
     return StaticPopup_Hide(name)
 end
+
 function Dialogs.Show(name, text, text2, data)
     if Menus.UsesController() then
         local modal = NS.Internal.Controller and NS.Internal.Controller.Modal

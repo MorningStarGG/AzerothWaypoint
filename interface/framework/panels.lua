@@ -187,7 +187,8 @@ local function CreateCloseButton(titleFrame, opts)
     if NS.Internal.Appearance then
         local regions = { closeButton.bg }
         if closeButton.border then regions[#regions + 1] = closeButton.border end
-        NS.Internal.Appearance.RegisterVisual(closeButton, { kind = "close", regions = regions, text = closeButton.label })
+        NS.Internal.Appearance.RegisterVisual(closeButton,
+            { kind = "close", regions = regions, text = closeButton.label })
     end
     return closeButton
 end
@@ -195,7 +196,10 @@ end
 function M.CreatePanelShell(frame, opts)
     opts = type(opts) == "table" and opts or {}
     local pad = NS.Internal.Controller
-    if pad and opts.controller ~= false then pad.RegisterWindow(frame, { close = opts.onClose, manual = opts.controllerManual }) end
+    if pad and opts.controller ~= false then
+        pad.RegisterWindow(frame,
+        { close = opts.onClose, manual = opts.controllerManual })
+    end
     local appearance = NS.Internal.Appearance
     if appearance and opts.surface then appearance.Tag(frame, opts.surface) end
 
@@ -284,9 +288,12 @@ function M.CreatePanelShell(frame, opts)
     if appearance then
         appearance.Text(titleText, nil, "TITLE", "shell")
         if titleFrame.versionText then appearance.Text(titleFrame.versionText, nil, "LABEL", "shell") end
-        appearance.RegisterVisual(frame, { kind = "window", titleTarget = titleFrame,
+        appearance.RegisterVisual(frame, {
+            kind = "window",
+            titleTarget = titleFrame,
             regions = { mainBg, titleBg, footerBg, titleSeparator, footerSeparator,
-                borders.top, borders.bottom, borders.left, borders.right } })
+                borders.top, borders.bottom, borders.left, borders.right }
+        })
     end
     return {
         frame = frame,
@@ -310,7 +317,7 @@ end
 
 local function SetPanelButtonLabelPosition(button, left, right, x, y)
     button.label:SetPoint("LEFT", button, "LEFT", left + x, y)
-    button.label:SetPoint("RIGHT", button, "RIGHT", right + x, y)
+    button.label:SetPoint("RIGHT", button, "RIGHT", x - right, y)
 end
 
 function M.CreatePanelButton(parent, opts)
@@ -333,9 +340,10 @@ function M.CreatePanelButton(parent, opts)
     M.ColorTexture(button.inset, opts.insetColor or M.COLORS.buttonInset)
 
     local appearance = NS.Internal.Appearance
-    local labelLeft, labelRight = opts.labelInsetLeft or 9, -(opts.labelInsetRight or 9)
+    local labelLeft, labelRight = opts.labelInsetLeft or 9, opts.labelInsetRight or 9
 
     if not opts.iconOnly then
+        button.labelHorizontalPadding = labelLeft + labelRight
         button.label = button:CreateFontString(nil, "OVERLAY", opts.fontObject or "GameFontHighlightSmall")
         SetPanelButtonLabelPosition(button, labelLeft, labelRight, 0, 0)
         button.label:SetJustifyH(opts.justifyH or "CENTER")
@@ -362,8 +370,11 @@ function M.CreatePanelButton(parent, opts)
     end)
     button:SetScript("OnEnable", function(self)
         if self.label and type(self.label.SetTextColor) == "function" then
-            if opts.textColor then self.label:SetTextColor(unpack(opts.textColor))
-            else self.label:SetTextColor(1, 1, 1, 1) end
+            if opts.textColor then
+                self.label:SetTextColor(unpack(opts.textColor))
+            else
+                self.label:SetTextColor(1, 1, 1, 1)
+            end
             if appearance then appearance.Text(self.label, nil, "TEXT", "shell") end
         end
         M.ColorTexture(self.inset, opts.insetColor or M.COLORS.buttonInset)
@@ -391,10 +402,89 @@ function M.CreatePanelButton(parent, opts)
     if appearance then
         appearance.Text(button.label, nil, "TEXT", "shell")
         if not opts.skipShell then
-            appearance.RegisterVisual(button, { kind="button", regions={button.bg,button.border,button.inset}, text=button.label })
+            appearance.RegisterVisual(button,
+                { kind = "button", regions = { button.bg, button.border, button.inset }, text = button.label })
         end
     end
     return button
+end
+
+-- ============================================================
+-- Wrapped panel content
+-- ============================================================
+
+-- Keep interactive children above the inset's provider-owned background.
+function M.CreateInsetCard(parent)
+    local card = CreateFrame("Frame", nil, parent)
+    card.bg = card:CreateTexture(nil, "BACKGROUND")
+    card.bg:SetAllPoints()
+    card.bg:SetColorTexture(0.030, 0.024, 0.018, 0.76)
+
+    card.border = card:CreateTexture(nil, "BORDER")
+    card.border:SetAllPoints()
+    card.border:SetColorTexture(0.55, 0.36, 0.18, 0.36)
+
+    -- The shared button skin sits below the button. Put both above the card art.
+    local content = CreateFrame("Frame", nil, card)
+    content:SetAllPoints(card)
+
+    local appearance = NS.Internal.Appearance
+    if appearance then appearance.Shell(card, nil, { card.bg, card.border }, nil, "inset") end
+    return card, content
+end
+
+-- Measure after the selected UI style has set the font. Clear the previous
+-- height first so a pooled label can grow or shrink after a font change.
+function M.MeasureParagraph(label, width, minimum)
+    label:SetWidth(math.max(1, width))
+    label:SetWordWrap(true)
+    label:SetNonSpaceWrap(true)
+    label:SetMaxLines(0)
+    label:SetHeight(0)
+    local height = math.max(minimum or 1, math.ceil(label:GetStringHeight()))
+    label:SetHeight(height)
+    return height
+end
+
+function M.GetPanelButtonPreferredWidth(button, minimum)
+    return math.max(minimum, math.ceil(button.label:GetUnboundedStringWidth()) + button.labelHorizontalPadding + 10)
+end
+
+-- Links and footer buttons fit their captions. Related choices can share
+-- columns, including across cards with different numbers of choices.
+function M.LayoutPanelButtons(buttons, anchor, width, top, layout)
+    local gap = 6
+    local columnWidth
+    if layout.maxColumns then
+        local columns = math.max(1, math.min(layout.maxColumns, math.floor((width + gap) / (layout.minWidth + gap))))
+        columnWidth = (width - (columns - 1) * gap) / columns
+    end
+    local first, lineWidth, lineHeight, used = 1, 0, 0, 0
+    local function PlaceLine(last)
+        if last < first then return end
+        local x = layout.align == "RIGHT" and width - lineWidth or 0
+        for i = first, last do
+            local button = buttons[i]
+            button:SetHeight(lineHeight)
+            button:ClearAllPoints()
+            button:SetPoint("TOPLEFT", anchor, "TOPLEFT", x, -(top + used))
+            x = x + button:GetWidth() + gap
+        end
+        used = used + lineHeight + 4
+        first, lineWidth, lineHeight = last + 1, 0, 0
+    end
+    for i, button in ipairs(buttons) do
+        local label = button.label
+        local inset = button.labelHorizontalPadding
+        local w = columnWidth or math.min(width, M.GetPanelButtonPreferredWidth(button, layout.minWidth))
+        if lineWidth > 0 and lineWidth + gap + w > width then PlaceLine(i - 1) end
+        button:SetWidth(w)
+        local h = math.max(layout.minHeight, M.MeasureParagraph(label, w - inset) + 8)
+        lineWidth = lineWidth + (lineWidth > 0 and gap or 0) + w
+        lineHeight = math.max(lineHeight, h)
+    end
+    PlaceLine(#buttons)
+    return math.max(0, used - 4)
 end
 
 function M.CreateDisclosureButton(parent, height)
@@ -418,13 +508,18 @@ function M.CreateDisclosureButton(parent, height)
         local appearance = NS.Internal.Appearance
         if appearance then appearance.UpdateVisual(self) end
     end
+
     button:SetCollapsed(false)
 
     local appearance = NS.Internal.Appearance
     if appearance then
-        appearance.RegisterVisual(button, { kind = "button", regions = { button.bg, button.border, button.inset },
-            getCollapsed = function() return button._awpCollapsed end, disclosureRegions = { horizontal, vertical },
-            tints = { { region = horizontal, shade = 1 }, { region = vertical, shade = 1 } } })
+        appearance.RegisterVisual(button, {
+            kind = "button",
+            regions = { button.bg, button.border, button.inset },
+            getCollapsed = function() return button._awpCollapsed end,
+            disclosureRegions = { horizontal, vertical },
+            tints = { { region = horizontal, shade = 1 }, { region = vertical, shade = 1 } }
+        })
     end
     return button
 end
@@ -585,7 +680,7 @@ function M.StyleScrollBar(scrollFrame, opts)
         if scrollBar.awpAppearanceRegistered then
             appearance.UpdateVisual(scrollBar)
         elseif appearance.RegisterVisual(scrollBar, { kind = "scrollbar", target = thumb, track = track,
-            scrollFrame = scrollFrame, regions = { thumb, track } }) then
+                scrollFrame = scrollFrame, regions = { thumb, track } }) then
             scrollBar.awpAppearanceRegistered = true
         end
     end
@@ -594,6 +689,12 @@ function M.StyleScrollBar(scrollFrame, opts)
 end
 
 function M.StyleAttachedListScrollBar(scrollFrame, owner)
-    return M.StyleScrollBar(scrollFrame, { anchorTo = owner, offsetX = -7, topOffsetY = -12, bottomOffsetY = 12,
-        thumbColor = { 0.85, 0.85, 0.85, 0.95 }, trackColor = { 0, 0, 0, 0.45 } })
+    return M.StyleScrollBar(scrollFrame, {
+        anchorTo = owner,
+        offsetX = -7,
+        topOffsetY = -12,
+        bottomOffsetY = 12,
+        thumbColor = { 0.85, 0.85, 0.85, 0.95 },
+        trackColor = { 0, 0, 0, 0.45 }
+    })
 end

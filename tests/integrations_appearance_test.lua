@@ -3,6 +3,7 @@ local Frame = getmetatable(fixture.Frame())
 function Frame:GetFrameLevel()
     return self.level or (self.parent and self.parent:GetFrameLevel() + 1 or 5)
 end
+
 function Frame:SetJustifyV() end
 
 local getWidth = Frame.GetWidth
@@ -51,25 +52,41 @@ NS.Internal.Interface.canvas = {
         SetCursorY = function(value) cursor = value end,
         SectionHeader = function() end,
         AddText = function() end,
+        AddActionButton = function(title, width, click)
+            local button = NS.Internal.Interface.Framework.CreatePanelButton(scroll)
+            button:SetWidth(width); button:SetDisplayText(title); button:SetScript("OnClick", click)
+            return button
+        end,
         Spacer = function() end,
     },
 }
 NS.GetIntegrationInfo = function()
     return {
-        { category = "Trackers", name = "A guide viewer with a longer title", url = "https://example.invalid/tracker",
+        {
+            category = "Trackers",
+            name = "A guide viewer with a longer title",
+            url = "https://example.invalid/tracker",
             summary = "A description that wraps to several lines at the selected Options font size.",
-            bullets = { "These details can wrap too." } },
+            bullets = { "These details can wrap too." }
+        },
         { category = "Trackers", name = "Pending" },
-        { category = "Trackers", name = "Travel", links = {
-            { label = "FarstriderLib", url = "https://example.invalid/library" },
-            { label = "FarstriderLib Data", url = "https://example.invalid/data" },
-        } },
+        {
+            category = "Trackers",
+            name = "Travel",
+            links = {
+                { label = "FarstriderLib",      url = "https://example.invalid/library" },
+                { label = "FarstriderLib Data", url = "https://example.invalid/data" },
+            }
+        },
     }, { "Trackers" }
 end
 NS.GetIntegrationDisplayStatus = function()
     return "Not available on WoW Forever", { 1, 0.34, 0.28, 1 }
 end
 
+local opened = 0
+dofile("interface/overlap_review.lua")
+NS.Internal.OverlapReview.Open = function() opened = opened + 1 end
 assert(loadfile("interface/options/canvas_sections.lua"))()
 NS.Internal.Interface.canvas.Renderers.integrations()
 local buttons, texts = {}, {}
@@ -78,6 +95,10 @@ for _, frame in ipairs(fixture.frames) do
     if appearance.texts[frame] then texts[frame:GetText()] = frame end
 end
 
+local review = assert(buttons["Navigation Compatibility"])
+assert(review:GetWidth() >= review.label:GetUnboundedStringWidth() + review.labelHorizontalPadding)
+review:GetScript("OnClick")(review)
+assert(opened == 1)
 local copy = assert(buttons["Copy Link"])
 local copyVisual = assert(appearance.visuals[copy])
 local content = copy:GetParent()
@@ -129,15 +150,24 @@ local previewEnd = assert(canvasSource:find("-- Center scroll frame", previewSta
 local layoutStart = assert(canvasSource:find("local function UpdateContentLayoutForSection", 1, true))
 local layoutEnd = assert(canvasSource:find("local function CreateDropdownButton", layoutStart, true))
 local build = assert(loadstring(canvasSource:sub(previewStart, previewEnd - 1)
-    .. canvasSource:sub(layoutStart, layoutEnd - 1) .. "\nreturn previewColumn, previewLine, UpdateContentLayoutForSection"))
+.. canvasSource:sub(layoutStart, layoutEnd - 1) ..
+    "\nreturn previewColumn, previewLine, UpdateContentLayoutForSection"))
 local body = fixture.Frame()
 appearance.Tag(body, "windows.options")
 local pageScroll = fixture.Frame(body)
 setfenv(build, setmetatable({
-    bodyFrame = body, scrollFrame = pageScroll, PREVIEW_W = 350, PREVIEW_MAX_W = 334, PREVIEW_MAX_H = 208,
-    NAV_W = 225, COLOR_PANEL = { 0, 0, 0, 1 }, COLOR_LINE = { 1, 1, 1, 1 }, ICON_PATH = "Fixture",
+    bodyFrame = body,
+    scrollFrame = pageScroll,
+    PREVIEW_W = 350,
+    PREVIEW_MAX_W = 334,
+    PREVIEW_MAX_H = 208,
+    NAV_W = 225,
+    COLOR_PANEL = { 0, 0, 0, 1 },
+    COLOR_LINE = { 1, 1, 1, 1 },
+    ICON_PATH = "Fixture",
     ColorTexture = NS.Internal.Interface.Framework.ColorTexture,
-    AnchorPreviewDescription = function() end, NS = NS,
+    AnchorPreviewDescription = function() end,
+    NS = NS,
 }, { __index = _G }))
 daylight.SetSetting("windows.options", "shell", true)
 fixture.Flush()

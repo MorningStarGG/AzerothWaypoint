@@ -125,7 +125,7 @@ local function BuildAlternateOrPresentationContext(rawArrowTitle, actionFacts, r
     end
 
     local titleOwnerFact = FindActionFactByText(actionFacts, titleText) or resolvedHeaderFact or
-    SelectPrimaryActionFact(actionFacts)
+        SelectPrimaryActionFact(actionFacts)
     local semanticOwnerFact = titleOwnerFact ~= resolvedHeaderFact and titleOwnerFact
         or currentGoalFact
         or SelectPrimaryActionFact(actionFacts)

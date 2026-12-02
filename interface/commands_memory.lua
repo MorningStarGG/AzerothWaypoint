@@ -101,7 +101,8 @@ local function handleMem()
     NS.Msg("[MEM] AddOn memory snapshot")
     local init = state.init
     if init and init.fileLoadMS and init.addonLoadedMS and init.playerLoginMS then
-        NS.Msg(string.format("[MEM] Startup: TOC file span %.1f ms, core ADDON_LOADED %.1f ms, core PLAYER_LOGIN %.1f ms",
+        NS.Msg(string.format(
+            "[MEM] Startup: TOC file span %.1f ms, core ADDON_LOADED %.1f ms, core PLAYER_LOGIN %.1f ms",
             init.fileLoadMS, init.addonLoadedMS, init.playerLoginMS))
         if init.fileLoadGroups then
             local groups = {}
@@ -128,14 +129,17 @@ local function handleMem()
         "Loaded=" .. tostring(NS.IsRXPLoaded())
     )
     if NS.IsWoWForever() then
-        NS.Msg("[MEM] Polestar:", formatMemoryKB(polestarMem), "Loaded=" .. tostring(NS.IsPolestarLoaded and NS.IsPolestarLoaded()))
+        NS.Msg("[MEM] Polestar:", formatMemoryKB(polestarMem),
+            "Loaded=" .. tostring(NS.IsPolestarLoaded and NS.IsPolestarLoaded()))
     end
     for _, name in ipairs({ "APR", "WoWPro" }) do
-        NS.Msg("[MEM] " .. name .. ":", formatMemoryKB(getAddonMemoryKB(name)), "Loaded=" .. tostring(IsAddonLoaded(name)))
+        NS.Msg("[MEM] " .. name .. ":", formatMemoryKB(getAddonMemoryKB(name)),
+            "Loaded=" .. tostring(IsAddonLoaded(name)))
     end
     if NS.IsWoWForever() then
         for _, name in ipairs({ "Questie", "QuestieDB", "QuestieRouter" }) do
-            NS.Msg("[MEM] " .. name .. ":", formatMemoryKB(getAddonMemoryKB(name)), "Loaded=" .. tostring(IsAddonLoaded(name)))
+            NS.Msg("[MEM] " .. name .. ":", formatMemoryKB(getAddonMemoryKB(name)),
+                "Loaded=" .. tostring(IsAddonLoaded(name)))
         end
     end
     NS.Msg(
@@ -348,14 +352,15 @@ local function formatCount(count)
     return tostring(tonumber(count) or 0)
 end
 
-local PLANNING_COUNTERS = { "attempted", "failed", "deferred", "cancelled", "stale", "committed", "fallback", "recoveryAttempt", "recovered" }
+local PLANNING_COUNTERS = { "attempted", "failed", "deferred", "cancelled", "stale", "committed", "fallback",
+    "recoveryAttempt", "recovered" }
 local function outputRoutePlanning(churn)
     local counters = churn.routePlanning or {}
     for _, entry in ipairs(NS.Internal.RoutingBackends.entries) do
         local values = counters[entry.id]
         if values then
             local parts = {}
-            for _, key in ipairs(PLANNING_COUNTERS) do parts[#parts+1] = key .. "=" .. formatCount(values[key]) end
+            for _, key in ipairs(PLANNING_COUNTERS) do parts[#parts + 1] = key .. "=" .. formatCount(values[key]) end
             NS.Msg("[CHURN] Planning " .. entry.label .. " " .. table.concat(parts, " "))
         end
     end
@@ -493,7 +498,8 @@ local function handleChurn(rest)
             formatMemoryKB(churn.peakMemKB),
             formatMemoryKB(grossMem),
             formatMemoryKB(endMem)))
-        NS.Msg(string.format("[CHURN] Peak above start=%.1f KB  peak growth / duration=%.1f KB/s  post-GC minus start=%+.1f KB",
+        NS.Msg(string.format(
+            "[CHURN] Peak above start=%.1f KB  peak growth / duration=%.1f KB/s  post-GC minus start=%+.1f KB",
             peakGrowth, peakGrowth / actualSeconds, endDelta))
         local phaseMemoryWasEnabled = churn.phaseMemoryEnabled == true
         churn.phaseMemoryEnabled = false
@@ -508,7 +514,8 @@ local function handleChurn(rest)
             formatRate(churn.buildFacts, actualSeconds),
             formatRate(churn.invalidateFacts, actualSeconds),
             formatRate(churn.invalidateDialog, actualSeconds)))
-        NS.Msg(string.format("[CHURN] Resolver missBy noCache=%s step=%s goal=%s target=%s map=%s coord=%s kind=%s leg=%s route=%s title=%s factsEpoch=%s dialogEpoch=%s factsDirty=%s fullDebug=%s other=%s",
+        NS.Msg(string.format(
+            "[CHURN] Resolver missBy noCache=%s step=%s goal=%s target=%s map=%s coord=%s kind=%s leg=%s route=%s title=%s factsEpoch=%s dialogEpoch=%s factsDirty=%s fullDebug=%s other=%s",
             formatCount(churn.resolveMissNoCache),
             formatCount(churn.resolveMissStep),
             formatCount(churn.resolveMissGoal),
@@ -570,40 +577,48 @@ local function handleChurn(rest)
         if NS.IsWoWForever() and polestar then
             local a, b = polestar.counters, churn.polestarStart or {}
             NS.Msg(string.format("[CHURN] Polestar received=%d coalesced=%d built=%d reused=%d waypoint=%d",
-                a.received-(b.received or 0), a.coalesced-(b.coalesced or 0), a.built-(b.built or 0),
-                a.reused-(b.reused or 0), a.waypoint-(b.waypoint or 0)))
+                a.received - (b.received or 0), a.coalesced - (b.coalesced or 0), a.built - (b.built or 0),
+                a.reused - (b.reused or 0), a.waypoint - (b.waypoint or 0)))
             local c, d = NS.RoutingBackend_Polestar.counters, churn.polestarWalkStart or {}
-            NS.Msg(string.format("[CHURN] Polestar walking searches=%d cancelled=%d stale=%d reused=%d failed=%d stages=%d expanded=%d",
-                c.searches-(d.searches or 0), c.cancelled-(d.cancelled or 0), c.stale-(d.stale or 0),
-                c.reused-(d.reused or 0), c.failed-(d.failed or 0), c.stages-(d.stages or 0), c.expanded-(d.expanded or 0)))
+            NS.Msg(string.format(
+                "[CHURN] Polestar walking searches=%d cancelled=%d stale=%d reused=%d failed=%d stages=%d expanded=%d",
+                c.searches - (d.searches or 0), c.cancelled - (d.cancelled or 0), c.stale - (d.stale or 0),
+                c.reused - (d.reused or 0), c.failed - (d.failed or 0), c.stages - (d.stages or 0),
+                c.expanded - (d.expanded or 0)))
         end
         local rxp = NS.Internal.RXPProvider
         if NS.IsWoWForever() and NS.RoutingBackend_QuestieRouter then
             local a, b = NS.RoutingBackend_QuestieRouter.counters, churn.questieRouterTravelStart
-            NS.Msg(string.format("[CHURN] QuestieRouter travel plannerCalls=%d searches=%d retries=%d cancelled=%d stale=%d failed=%d",
+            NS.Msg(string.format(
+                "[CHURN] QuestieRouter travel plannerCalls=%d searches=%d retries=%d cancelled=%d stale=%d failed=%d",
                 a.plannerCalls - (b.plannerCalls or 0), a.paths - (b.paths or 0), a.retries - (b.retries or 0),
                 a.cancelled - (b.cancelled or 0), a.stale - (b.stale or 0), a.failed - (b.failed or 0)))
         end
         if rxp then
             local counts, start = rxp.counters, churn.rxpStart or {}
-            NS.Msg(string.format("[CHURN] RestedXP received=%d coalesced=%d snapshotBuilt=%d snapshotReused=%d waypointChanged=%d",
+            NS.Msg(string.format(
+                "[CHURN] RestedXP received=%d coalesced=%d snapshotBuilt=%d snapshotReused=%d waypointChanged=%d",
                 counts.received - (start.received or 0), counts.coalesced - (start.coalesced or 0),
-                counts.built - (start.built or 0), counts.reused - (start.reused or 0), counts.waypoint - (start.waypoint or 0)))
+                counts.built - (start.built or 0), counts.reused - (start.reused or 0),
+                counts.waypoint - (start.waypoint or 0)))
         end
         for _, provider in ipairs(NS.Internal.Appearance.GetProviders()) do
             if provider.id ~= "daylight" and provider.GetSettings().enabled then
                 local counts, start = provider.counters, churn.appearanceStart[provider.id] or {}
                 NS.Msg(string.format("[CHURN] %s styles=%d requests=%d coalesced=%d", provider.label,
-                    counts.applied-(start.applied or 0), counts.requested-(start.requested or 0), counts.coalesced-(start.coalesced or 0)))
+                    counts.applied - (start.applied or 0), counts.requested - (start.requested or 0),
+                    counts.coalesced - (start.coalesced or 0)))
             end
         end
         local daylight = NS.Internal.Daylight
         local host = NS.Internal.GuideTrackerViewer and NS.Internal.GuideTrackerViewer.DaylightHost
         if daylight and daylight.GetAPI() and host then
             local c, h, start, hs = daylight.counters, host.counters, churn.daylightStart, churn.daylightHostStart
-            NS.Msg(string.format("[CHURN] Daylight styles=%d requests=%d coalesced=%d layouts=%d layoutRequests=%d layoutCoalesced=%d",
-                c.applied-(start.applied or 0), c.requested-(start.requested or 0), c.coalesced-(start.coalesced or 0),
-                h.layouts-(hs.layouts or 0), h.requested-(hs.requested or 0), h.coalesced-(hs.coalesced or 0)))
+            NS.Msg(string.format(
+                "[CHURN] Daylight styles=%d requests=%d coalesced=%d layouts=%d layoutRequests=%d layoutCoalesced=%d",
+                c.applied - (start.applied or 0), c.requested - (start.requested or 0),
+                c.coalesced - (start.coalesced or 0),
+                h.layouts - (hs.layouts or 0), h.requested - (hs.requested or 0), h.coalesced - (hs.coalesced or 0)))
         end
         local gw2Host = NS.Internal.GuideTrackerViewer and NS.Internal.GuideTrackerViewer.GW2UIHost
         if gw2Host and gw2Host.IsSelected() then
@@ -617,14 +632,16 @@ local function handleChurn(rest)
             if source then
                 local a, b = source.counters, churn.guideSourceStart[key] or {}
                 NS.Msg(string.format("[CHURN] %s received=%d coalesced=%d built=%d reused=%d", definition.label,
-                    a.received-(b.received or 0), a.coalesced-(b.coalesced or 0), a.built-(b.built or 0), a.reused-(b.reused or 0)))
+                    a.received - (b.received or 0), a.coalesced - (b.coalesced or 0), a.built - (b.built or 0),
+                    a.reused - (b.reused or 0)))
             end
         end
         local actions = NS.Internal.GuideTrackerViewer and NS.Internal.GuideTrackerViewer.GuideActions
         if actions then
             local a, b = actions.counters, churn.guideActionStart or {}
             NS.Msg(string.format("[CHURN] Guide actions received=%d coalesced=%d built=%d reused=%d",
-                a.received-(b.received or 0), a.coalesced-(b.coalesced or 0), a.built-(b.built or 0), a.reused-(b.reused or 0)))
+                a.received - (b.received or 0), a.coalesced - (b.coalesced or 0), a.built - (b.built or 0),
+                a.reused - (b.reused or 0)))
         end
         NS.Msg(string.format("[CHURN] Driver total=%s  hidden=%s  visuals=%s  worldOverlayUpdate=%s",
             formatRate(churn.driverUpdate, actualSeconds),
@@ -636,21 +653,24 @@ local function handleChurn(rest)
             formatRate(churn.hostNotReady, actualSeconds),
             formatRate(churn.hostThrottled, actualSeconds),
             formatRate(churn.resolveSettableTarget, actualSeconds)))
-        NS.Msg(string.format("[CHURN] Host trySet=%s  setUserWaypoint=%s  USER_WAYPOINT_UPDATED=%s  refreshWorldOverlay=%s",
+        NS.Msg(string.format(
+            "[CHURN] Host trySet=%s  setUserWaypoint=%s  USER_WAYPOINT_UPDATED=%s  refreshWorldOverlay=%s",
             formatRate(churn.trySetHost, actualSeconds),
             formatRate(churn.setUserWaypointCall, actualSeconds),
             formatRate(churn.userWaypointUpdatedEvent, actualSeconds),
             formatRate(churn.refreshWorldOverlay, actualSeconds)))
         if phaseMemoryWasEnabled then
-            NS.Msg("[CHURN] PhaseKB format total/peak/calls; totals are diagnostic and may include sampling overhead.")
-            NS.Msg(string.format("[CHURN] PhaseKB bridge setup=%s manualExtract=%s manualLookup=%s manualMapPinResolve=%s manualMapPinKey=%s manualIdentityResolve=%s",
+            NS.Msg("[CHURN] PhaseKB format total/peak/calls, totals are diagnostic and may include sampling overhead.")
+            NS.Msg(string.format(
+                "[CHURN] PhaseKB bridge setup=%s manualExtract=%s manualLookup=%s manualMapPinResolve=%s manualMapPinKey=%s manualIdentityResolve=%s",
                 formatPhaseKB(churn, "phaseBridgeSetupKB"),
                 formatPhaseKB(churn, "phaseManualExtractKB"),
                 formatPhaseKB(churn, "phaseManualLookupKB"),
                 formatPhaseKB(churn, "phaseManualMapPinResolveKB"),
                 formatPhaseKB(churn, "phaseManualMapPinKeyKB"),
                 formatPhaseKB(churn, "phaseManualIdentityResolveKB")))
-            NS.Msg(string.format("[CHURN] PhaseKB target=%s route=%s resolver=%s finalize=%s statePrep=%s statePersist=%s stateCompare=%s push=%s overlayCall=%s",
+            NS.Msg(string.format(
+                "[CHURN] PhaseKB target=%s route=%s resolver=%s finalize=%s statePrep=%s statePersist=%s stateCompare=%s push=%s overlayCall=%s",
                 formatPhaseKB(churn, "phaseTargetKB"),
                 formatPhaseKB(churn, "phaseRouteKB"),
                 formatPhaseKB(churn, "phaseResolverKB"),

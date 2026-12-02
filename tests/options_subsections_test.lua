@@ -3,22 +3,31 @@ local NS = AzerothWaypointNS
 local Frame = getmetatable(UIParent)
 local function noop() end
 function Frame:SetScrollChild(child) self.child, self.offset = child, 0 end
+
 function Frame:GetVerticalScroll() return self.offset or 0 end
+
 function Frame:GetVerticalScrollRange() return math.max(0, self.child:GetHeight() - self:GetHeight()) end
+
 function Frame:SetVerticalScroll(offset) self.offset = offset end
+
 function Frame:SetNormalFontObject(font) self:GetFontString():SetFontObject(font) end
+
 function Frame:GetFontString()
     self.fontString = self.fontString or self:CreateFontString()
     return self.fontString
 end
+
 function Frame:SetText(text)
     self.text = text
     if self.objectType == "Button" then self:GetFontString():SetText(text) end
     local changed = self:GetScript("OnTextChanged")
     if changed then changed(self) end
 end
+
 function Frame:LockHighlight() self.highlightLocked = true end
+
 function Frame:UnlockHighlight() self.highlightLocked = nil end
+
 for _, method in ipairs({ "UpdateScrollChildRect", "EnableMouseWheel", "SetMovable", "SetClampedToScreen",
     "SetFrameStrata", "SetToplevel", "SetAutoFocus", "SetTextInsets", "SetMultiLine", "SetDrawLayer",
     "SetHighlightFontObject", "SetJustifyV", "SetCheckedTexture", "SetPushedTexture", "RegisterForDrag" }) do
@@ -34,7 +43,7 @@ end
 
 for _, path in ipairs({ "core/core", "core/routing_backends", "core/db_defaults", "core/db", "core/guide_settings", "interface/appearance/controller",
     "interface/appearance/provider", "interface/appearance/providers/daylight", "interface/framework/panels", "interface/startup_notices",
-    "interface/options/shared" }) do
+    "interface/overlap_review", "interface/options/shared" }) do
     assert(loadfile(path .. ".lua"))()
 end
 local loaded = {}
@@ -42,6 +51,7 @@ for _, provider in ipairs(NS.Constants.GUIDE_PROVIDERS) do loaded[provider.key] 
 function NS.GetGuideTargetProvider(key)
     return { isLoaded = function() return loaded[key] end }
 end
+
 local appearance = NS.Internal.Appearance
 local reflow
 appearance.RegisterReflow = function(_, callback) reflow = callback end
@@ -70,14 +80,16 @@ local sidebar, page, search
 for _, frame in ipairs(f.frames) do
     if frame.objectType == "ScrollFrame" then
         if not sidebar then sidebar = frame else page = frame end
-    elseif frame.objectType == "EditBox" then search = frame end
+    elseif frame.objectType == "EditBox" then
+        search = frame
+    end
 end
 assert(sidebar and page and search)
 
 local function Find(parent, label)
     for _, frame in ipairs(f.frames) do
         if frame:GetParent() == parent and frame:IsShown() and (frame:GetText() == label
-            or frame.label and frame.label:GetText() == label or frame.title and frame.title:GetText() == label) then
+                or frame.label and frame.label:GetText() == label or frame.title and frame.title:GetText() == label) then
             return frame
         end
     end
@@ -86,6 +98,23 @@ local function Click(button)
     assert(button, "Button missing")
     return assert(button:GetScript("OnClick"))(button)
 end
+
+local review = NS.Internal.OverlapReview
+local compatibilityOrigin
+review.Open = function(origin) compatibilityOrigin = origin end
+local footer
+for _, frame in ipairs(f.frames) do
+    if frame:GetParent() == window and Find(frame, "Navigation Compatibility") then
+        footer = frame; break
+    end
+end
+local compatibility = assert(Find(footer, "Navigation Compatibility"))
+compatibility.label:SetFont("Fixture.ttf", 24, "")
+reflow()
+assert(compatibility:GetWidth() >= compatibility.label:GetUnboundedStringWidth() + compatibility.labelHorizontalPadding)
+assert(Find(footer, "Help").point[2] == compatibility)
+Click(compatibility)
+assert(compatibilityOrigin == "settings")
 
 local function IsCollapsed(button)
     for _, frame in ipairs(f.frames) do
@@ -96,7 +125,8 @@ local function IsCollapsed(button)
     error("Missing vertical disclosure stroke")
 end
 
-local dugi, zygor, daylight = Find(sidebar.child, "Dugi"), Find(sidebar.child, "Zygor"), Find(sidebar.child, "DaylightUI")
+local dugi, zygor, daylight = Find(sidebar.child, "Dugi"), Find(sidebar.child, "Zygor"),
+    Find(sidebar.child, "DaylightUI")
 assert(dugi and zygor and daylight and not Find(sidebar.child, "Tracker Viewer"))
 local overlay = assert(Find(sidebar.child, "World Overlay"))
 assert(not IsCollapsed(overlay.disclosure) and Find(sidebar.child, "Pinpoint") and Find(sidebar.child, "Navigator"))
@@ -187,8 +217,38 @@ assert(styleResult.section:GetText() == "General" and styleResult.markerTag:IsSh
 Click(styleResult)
 assert(Find(page.child, "UI Style"))
 
+for _, query in ipairs({ "travel planner", "routing backend", "travel backend", "route planner" }) do
+    search:SetText(query)
+    local plannerResult = assert(Find(page.child, "Travel Planner"), query)
+    assert(plannerResult.section:GetText() == "General")
+end
+Click(assert(Find(page.child, "Travel Planner")))
+assert(Find(page.child, "Travel Planner"))
+
+local filterButton
+for _, frame in ipairs(f.frames) do
+    if frame.iconStem and frame.iconTop then filterButton = frame; break end
+end
+local function CheckTravelPlannerFilters()
+    local oldDropdown = canvas.Dropdown
+    for _, scope in ipairs({ "navigation", "integrations" }) do
+        canvas.Dropdown = { Open = function(_, spec) spec.onSelect(scope) end }
+        Click(filterButton)
+        search:SetText("travel planner")
+        local plannerResult = assert(Find(page.child, "Travel Planner"), scope)
+        assert(plannerResult.section:GetText() == "General")
+        Click(plannerResult)
+        assert(Find(page.child, "Travel Planner"))
+    end
+    canvas.Dropdown = oldDropdown
+end
+CheckTravelPlannerFilters()
+
 f.flavor = "retail"
 local _, retail = canvas.Data.BuildSections()
 assert(not retail.daylight and not retail.questierouter and not retail.polestar)
 assert(retail["dugi.viewer"] and retail["apr.viewer"] and retail["wowpro.viewer"])
-print("Options subsections: independent expansion, sidebar scrolling, exact search, Viewer links, reflow and client gating passed")
+window:Hide(); window:Show()
+CheckTravelPlannerFilters()
+print(
+"Options subsections: independent expansion, sidebar scrolling, exact search, Viewer links, reflow and client gating passed")

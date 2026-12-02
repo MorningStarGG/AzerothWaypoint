@@ -251,9 +251,11 @@ local function Changed()
     end
     for _, row in ipairs(w and w.rows or {}) do
         observation:Push(row.index)
+        observation:Push(w.QID and w.QID[row.index])
+        observation:Push(w.questtext and w.questtext[row.index])
         if profession and row.index ~= owner and (not row.IsShown or row:IsShown()) then
             ObserveProfessionRow(w,
-            row.index)
+                row.index)
         end
         observation:Push(progress and progress.completion and progress.completion[row.index])
         observation:Push(progress and progress.skipped and progress.skipped[row.index])
@@ -313,7 +315,29 @@ local function CraftNote(w, index)
     return text
 end
 
+local waypointQuestID
+local ObserveQuestFacts = R.CreateQuestFactObserver(function(push, id)
+    local w = GetWoWPro()
+    local entry = w.QuestLog and w.QuestLog[id]
+    push(type(entry) == "table")
+    if type(entry) == "table" then
+        push(entry.complete)
+        local lines = entry.leaderBoard
+        push(lines and #lines)
+        for index, text in ipairs(lines or {}) do
+            push(text)
+            push(entry.ocompleted and entry.ocompleted[index])
+            push(entry.ncompleted and entry.ncompleted[index])
+        end
+    end
+    if id == waypointQuestID and C_QuestLog and C_QuestLog.GetNextWaypoint then
+        local map, x, y = C_QuestLog.GetNextWaypoint(id)
+        push(map); push(x); push(y)
+    end
+end)
+
 local function ReadSnapshot()
+    waypointQuestID = nil
     for id in pairs(missingMaterialNames) do missingMaterialNames[id] = nil end
     local w = GetWoWPro()
     if not IsLoaded() or type(w) ~= "table" then return { state = "absent" } end
@@ -345,10 +369,20 @@ local function ReadSnapshot()
     local main = { title = s.title, ownerStepIndex = index, rows = {} }
     s.steps[1] = main
     local owner = explicitOwner and explicitOwner.guide == id and explicitOwner.index or index
+    local questFacts = {}
+    s.questFactIDs = questFacts
+    local function ObserveRowQuestIDs(i)
+        for _, questID in ipairs(Presentation.CollectQuestIDs(w.QID and w.QID[i])) do questFacts[questID] = true end
+    end
+    if not seen[owner] then ObserveRowQuestIDs(owner) end
     local destination = Presentation.ResolveStep(w, owner, true, guide.guidetype)
+    if (w.action[owner] == "C" or w.action[owner] == "T") and not ParseFirstCoordPair(w.map and w.map[owner]) then
+        waypointQuestID = destination.primaryQuestID
+    end
     s.handoffAction = destination.handoffAction
     s.handoffQuestIDs = s.handoffAction and destination.questIDs or nil
     for _, i in ipairs(indices) do
+        ObserveRowQuestIDs(i)
         local presentation = i == owner and destination or Presentation.ResolveStep(w, i, false, guide.guidetype)
         local status = progress.skipped and progress.skipped[i] and "skipped"
             or progress.completion and progress.completion[i] and "complete" or "incomplete"
@@ -378,7 +412,9 @@ local function ReadSnapshot()
     return s
 end
 
-local API = R.Create({ key = PROVIDER, read = ReadSnapshot, changed = Changed, questHandoffs = true })
+local API = R.Create({
+    key = PROVIDER, read = ReadSnapshot, changed = Changed, questHandoffs = true, observeQuestFacts = ObserveQuestFacts
+})
 NS.Internal.WoWProProvider = API
 API.GetRuntime = GetWoWPro
 local function ExtractTarget()

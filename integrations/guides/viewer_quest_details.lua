@@ -82,7 +82,7 @@ end
 -- Resolve the active host at invocation, not the selected AWP appearance.
 -- Replacement windows are native addon methods, isolated here as current contracts.
 ---@return string? kind
----@return table|string|nil nativeOrReason
+---@return table|string nativeOrReason
 local function Opener()
     local host = Common.Host.GetHostID()
     if host == "daylight" then

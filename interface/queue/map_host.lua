@@ -110,12 +110,14 @@ function MapHost.Watch(worldMap, questMap, requestLayout, onMapHide)
 end
 
 -- Compare frames and screen bounds in UIParent units even when the map is scaled.
-local function GetRect(frame, uiScale)
+local function GetRect(frame, uiScale, rect)
     if not frame or not frame:IsVisible() then return end
     local left, right, top, bottom = frame:GetLeft(), frame:GetRight(), frame:GetTop(), frame:GetBottom()
     if not (left and right and top and bottom) then return end
     local scale = frame:GetEffectiveScale() / uiScale
-    return { left = left * scale, right = right * scale, top = top * scale, bottom = bottom * scale }
+    rect = rect or {}
+    rect.left, rect.right, rect.top, rect.bottom = left * scale, right * scale, top * scale, bottom * scale
+    return rect
 end
 
 local function Overlaps(rect, left, right, top, bottom)
@@ -145,23 +147,32 @@ local function MapAttachment(frame, roots, own, seen, origin, depth)
     return match
 end
 
-local function CollectDetachedNeighbors(worldMap, questMap, tab, panel)
-    local roots, own, found, neighbors, chrome = {}, {}, {}, {}, {}
-    local hosts = { worldMap, questMap or false, worldMap.BorderFrame or false, worldMap.MiniBorderFrame or false }
+local function DiscoverDetachedNeighbors(observation, worldMap, questMap, tab, panel)
+    local scratch = observation.discovery
+    if not scratch then
+        scratch = { roots = {}, own = {}, found = {}, chrome = {}, seen = {} }
+        observation.discovery = scratch
+    end
+    local roots, own, found, chrome, seen = scratch.roots, scratch.own, scratch.found, scratch.chrome, scratch.seen
+    local neighbors = observation.neighbors or {}
+    observation.neighbors = neighbors
+    for frame in pairs(neighbors) do neighbors[frame] = nil end
+    local function RegisterRoot(host)
+        if not host then return end
+        roots[host] = true
+        if host.FrameGlow then chrome[host.FrameGlow] = true end
+    end
     -- Native focus art and the map backdrop never reserve a side slot.
     if worldMap.BlackoutFrame then chrome[worldMap.BlackoutFrame] = true end
-    for _, host in ipairs(hosts) do
-        if host then
-            roots[host] = true
-            if host.FrameGlow then chrome[host.FrameGlow] = true end
-        end
-    end
+    RegisterRoot(worldMap)
+    RegisterRoot(questMap)
+    RegisterRoot(worldMap.BorderFrame)
+    RegisterRoot(worldMap.MiniBorderFrame)
     own[tab] = true
     if panel then own[panel] = true end
 
     -- Each candidate has its own traversal mark. Shared anchors must be
     -- reconsidered for the next candidate, and may change by the next scan.
-    local seen = {}
     local function IsMapNeighbor(frame)
         return IsReadable(frame) and type(frame.IsVisible) == "function"
             and (not frame.GetObjectType or frame:GetObjectType() ~= "GameTooltip")
@@ -175,13 +186,20 @@ local function CollectDetachedNeighbors(worldMap, questMap, tab, panel)
         if ok and matches then neighbors[frame] = attached end
     end
 
-    for _, host in ipairs(hosts) do
-        if host and host.GetChildren then
-            for _, child in ipairs({ host:GetChildren() }) do Inspect(child, true) end
+    local function InspectChildren(attached, ...)
+        for index = 1, select("#", ...) do
+            Inspect(select(index, ...), attached)
         end
     end
-    for _, child in ipairs({ UIParent:GetChildren() }) do Inspect(child, false) end
-    return neighbors
+    for host in pairs(roots) do
+        if host.GetChildren then InspectChildren(true, host:GetChildren()) end
+    end
+    InspectChildren(false, UIParent:GetChildren())
+    for frame in pairs(roots) do roots[frame] = nil end
+    for frame in pairs(own) do own[frame] = nil end
+    for frame in pairs(found) do found[frame] = nil end
+    for frame in pairs(chrome) do chrome[frame] = nil end
+    for frame in pairs(seen) do seen[frame] = nil end
 end
 
 -- ============================================================
@@ -195,26 +213,45 @@ end
 
 -- Keep all layout math in UIParent units, and skip widgets with temporarily
 -- unavailable or restricted geometry. Never change an obstacle's anchors.
-local function DetachedObstacles(neighbors, map, edge, uiScale)
-    local obstacles = {}
-    local mapzeroth = GetMapzerothFrame()
-    local function Read(frame)
-        if not IsReadable(frame) or frame:GetEffectiveAlpha() <= 0 then return end
-        local rect = GetRect(frame, uiScale)
-        if rect and rect.right > rect.left and rect.top > rect.bottom
-            and rect.left > -math.huge and rect.right < math.huge
-            and rect.bottom > -math.huge and rect.top < math.huge then return rect end
+local function ReadObstacle(frame, uiScale, rect)
+    if not IsReadable(frame) or frame:GetEffectiveAlpha() <= 0 then return end
+    rect = GetRect(frame, uiScale, rect)
+    if rect and rect.right > rect.left and rect.top > rect.bottom
+        and rect.left > -math.huge and rect.right < math.huge
+        and rect.bottom > -math.huge and rect.top < math.huge then
+        return rect
     end
+end
+
+local function DetachedObstacles(observation, map, edge, uiScale)
+    local neighbors, rects, obstacles = observation.neighbors, observation.obstacleRects, observation.obstacles
+    local mapzeroth = GetMapzerothFrame()
+    local count, changed = 0, false
     for frame, attached in pairs(neighbors) do
-        local ok, rect = pcall(Read, frame)
+        local previous = rects[frame]
+        if not previous then
+            previous = {}; rects[frame] = previous
+        end
+        local left, right, top, bottom = previous.left, previous.right, previous.top, previous.bottom
+        local ok, rect = pcall(ReadObstacle, frame, uiScale, previous)
         -- Skins can add their own surrounds as children or detached frames.
         -- Their full bounds cover the map even when only the rim is painted.
-        if ok and rect and rect.bottom < map.top and rect.top > map.bottom and not SurroundsMap(rect, map)
+        local included = false
+        if ok and rect and rect.bottom < map.top and rect.top > map.bottom
+            and not SurroundsMap(rect, map)
             and (not attached or rect.left < map.left or rect.right > edge or frame == mapzeroth) then
-            obstacles[#obstacles + 1] = rect
+            included = true
+            count = count + 1
+            obstacles[count] = rect
+            if left ~= rect.left or right ~= rect.right or top ~= rect.top or bottom ~= rect.bottom then
+                changed = true
+            end
         end
+        if (previous.included == true) ~= included then changed = true end
+        previous.included = included
     end
-    return obstacles
+    for index = count + 1, #obstacles do obstacles[index] = nil end
+    return changed or count ~= observation.obstacleCount, count
 end
 
 local function FreeTabTop(rects, left, width, height, top, bottom)
@@ -251,7 +288,9 @@ local function SetDetachedPosition(frame, anchor, rect, left, top, uiScale)
     local x, y = (left - rect.left) / scale, (top - rect.top) / scale
     local point, relative, target, oldX, oldY = frame:GetPoint(1)
     if point == "TOPLEFT" and relative == anchor and target == "TOPLEFT"
-        and math.abs((oldX or 0) - x) < 0.01 and math.abs((oldY or 0) - y) < 0.01 then return end
+        and math.abs((oldX or 0) - x) < 0.01 and math.abs((oldY or 0) - y) < 0.01 then
+        return
+    end
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", anchor, "TOPLEFT", x, y)
 end
@@ -296,10 +335,14 @@ local function PlaceDetachedTab(tab, worldMap, screen, map, insideLeft, insideRi
     for _, column in ipairs(columns) do
         if column >= screen.left and column + width <= screen.right then
             top = FreeTabTop(obstacles, column, width, height, preferredTop, bottom)
-            if top then left = column; break end
+            if top then
+                left = column; break
+            end
         end
     end
-    if not left or not top then tab:Hide(); return end
+    if not left or not top then
+        tab:Hide(); return
+    end
     SetDetachedPosition(tab, worldMap, map, left, top, uiScale)
     if not tab:IsShown() then tab:Show() end
     return { left = left, right = left + width, top = top, bottom = top - height }
@@ -314,8 +357,11 @@ local function FitDock(obstacles, left, width, minimum, maximum, top, bottom, di
         local nextLeft = left
         for _, rect in ipairs(obstacles) do
             if Overlaps(rect, left, left + width, top, bottom) then
-                if direction == 1 then nextLeft = math.max(nextLeft, rect.right + GAP)
-                else nextLeft = math.min(nextLeft, rect.left - GAP - width) end
+                if direction == 1 then
+                    nextLeft = math.max(nextLeft, rect.right + GAP)
+                else
+                    nextLeft = math.min(nextLeft, rect.left - GAP - width)
+                end
             end
         end
         if nextLeft == left then return left end
@@ -323,31 +369,87 @@ local function FitDock(obstacles, left, width, minimum, maximum, top, bottom, di
     end
 end
 
+local function ReadLayoutRect(bounds, key, frame, uiScale)
+    local rect = bounds[key]
+    if not rect then
+        rect = {}; bounds[key] = rect
+    end
+    local left, right, top, bottom = rect.left, rect.right, rect.top, rect.bottom
+    local current = GetRect(frame, uiScale, rect)
+    local valid = current ~= nil
+    local changed = rect.valid ~= valid or (valid
+        and (rect.left ~= left or rect.right ~= right or rect.top ~= top or rect.bottom ~= bottom))
+    rect.valid = valid
+    return current, changed
+end
+
+local function ObserveLayoutInputs(inputs, ...)
+    local changed = false
+    for index = 1, select("#", ...) do
+        local value = select(index, ...)
+        if inputs[index] ~= value then
+            inputs[index] = value
+            changed = true
+        end
+    end
+    return changed
+end
+
 function MapHost.LayoutDetached(worldMap, questMap, tab, host, panelOpen, observation, rediscover)
+    if not observation.bounds then
+        observation.bounds, observation.inputs = {}, {}
+        observation.obstacleRects, observation.obstacles = {}, {}
+    end
     local uiScale = UIParent:GetEffectiveScale()
-    local screen, map = GetRect(UIParent, uiScale), GetRect(worldMap, uiScale)
-    if not screen or not map then tab:Hide(); return end
-    if rediscover or not observation.neighbors then
-        observation.neighbors = CollectDetachedNeighbors(worldMap, questMap, tab, host)
+    local bounds = observation.bounds
+    local screen, screenChanged = ReadLayoutRect(bounds, "screen", UIParent, uiScale)
+    local map, mapChanged = ReadLayoutRect(bounds, "map", worldMap, uiScale)
+    if not screen or not map then
+        tab:Hide(); return
+    end
+    if rediscover or not observation.neighbors or observation.worldMap ~= worldMap or observation.questMap ~= questMap then
+        observation.worldMap, observation.questMap = worldMap, questMap
+        DiscoverDetachedNeighbors(observation, worldMap, questMap, tab, host)
+        for frame in pairs(observation.obstacleRects) do
+            if observation.neighbors[frame] == nil then
+                local removed = observation.obstacleRects[frame]
+                if removed.included then observation.obstacleCount = nil end
+                observation.obstacleRects[frame] = nil
+            end
+        end
     end
 
-    local quest = GetRect(questMap, uiScale)
-    local canvas = GetRect(worldMap.ScrollContainer, uiScale) or map
+    local quest, questChanged = ReadLayoutRect(bounds, "quest", questMap, uiScale)
+    local canvas, canvasChanged = ReadLayoutRect(bounds, "canvas", worldMap.ScrollContainer, uiScale)
+    canvas = canvas or map
     local edge = math.max(map.right, quest and quest.right or map.right)
+    local obstaclesChanged, obstacleCount = DetachedObstacles(observation, map, edge, uiScale)
+    observation.obstacleCount = obstacleCount
+    local level = math.max(worldMap:GetFrameLevel(), questMap and questMap:GetFrameLevel() or 0) + 10
+    local inputsChanged = ObserveLayoutInputs(observation.inputs, worldMap, questMap, tab, host, panelOpen,
+        uiScale, worldMap:GetEffectiveScale(), worldMap:GetFrameStrata(), level, tab:GetWidth(), tab:GetHeight(),
+        host._awpDragging, host._awpMoved)
+    if not (inputsChanged or screenChanged or mapChanged or questChanged or canvasChanged or obstaclesChanged) then
+        return observation.floating
+    end
+
     local insideLeft = math.max(canvas.left, screen.left + GAP)
     local insideRight = math.min(canvas.right, screen.right - GAP)
     if quest and quest.left > canvas.left and Overlaps(quest, canvas.left, insideRight, canvas.top, canvas.bottom) then
         insideRight = quest.left - GAP
     end
-    local obstacles = DetachedObstacles(observation.neighbors, map, edge, uiScale)
-    local level = math.max(worldMap:GetFrameLevel(), questMap and questMap:GetFrameLevel() or 0) + 10
+    local obstacles = observation.obstacles
+    observation.floating = nil
     FollowMapLayer(tab, worldMap, level)
     local tabRect = PlaceDetachedTab(tab, worldMap, screen, map, insideLeft, insideRight, edge, obstacles, uiScale)
     if not panelOpen then return end
     if tabRect then obstacles[#obstacles + 1] = tabRect end
 
     FollowMapLayer(host, worldMap, level)
-    if host._awpDragging or host._awpMoved then return true end
+    if host._awpDragging or host._awpMoved then
+        observation.floating = true
+        return true
+    end
     local minimum, maximum = screen.left + GAP, screen.right - GAP
     local width = math.min(math.max(quest and (quest.right - quest.left) or 360, 320), maximum - minimum)
     local height = math.min(map.top - map.bottom, screen.top - screen.bottom - 2 * GAP)
@@ -359,6 +461,7 @@ function MapHost.LayoutDetached(worldMap, questMap, tab, host, panelOpen, observ
     if left then
         FitDetachedPanel(host, width, height, false)
         SetDetachedPosition(host, worldMap, map, left, top, uiScale)
+        observation.floating = false
         return false
     end
 
@@ -370,6 +473,7 @@ function MapHost.LayoutDetached(worldMap, questMap, tab, host, panelOpen, observ
     else
         MapHost.PlaceStandalone(host)
     end
+    observation.floating = true
     return true
 end
 

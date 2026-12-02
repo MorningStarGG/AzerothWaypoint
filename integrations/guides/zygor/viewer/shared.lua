@@ -374,7 +374,7 @@ function M.OutputCurrentZygorStepToChat(mode)
         end
         if kind == "sticky_title" or kind == "summary_title" then
             return (kind == "summary_title" and "    - " or "    ") ..
-            Colorize(text, StepChatTextColor(settings, 0, 0.67, 1))
+                Colorize(text, StepChatTextColor(settings, 0, 0.67, 1))
         end
         local r, g, b = M.StatusToRGBForColorMode(row.status, row.kind, row.action, settings.textColorMode,
             settings.textCustomColor)

@@ -854,6 +854,15 @@ local function Initialize()
     ui.RegisterSkin("AzerothWaypoint", function(facade)
         skin = facade
         if type(skin.OnLooksChanged) == "function" then skin.OnLooksChanged(Changed) end
+        -- Background Style refreshes native shells on a separate signal.
+        -- Radius edits take the same path and need no AWP surface rebuild.
+        local module = ui._ModuleNS and ui._ModuleNS.EllesmereUIBlizzardSkin
+        local windows = module and module.WSkin
+        if windows and windows.OnStylesChanged then
+            windows.OnStylesChanged(function()
+                if theme.signature and not themeDirty and theme.windowStyle ~= skin.GetStyle() then Changed() end
+            end)
+        end
         Changed()
     end)
     local sharedMedia = LibStub and LibStub("LibSharedMedia-3.0", true)

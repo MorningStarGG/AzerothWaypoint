@@ -75,7 +75,7 @@ local function Banner(module, snapshot)
     end
     if banner._awpCurrent ~= snapshot.displayCurrent or banner._awpTotal ~= snapshot.total then
         banner.caption:SetText(snapshot.total > 0 and
-        string.format("%d / %d quests", snapshot.displayCurrent, snapshot.total) or "QuestieRouter")
+            string.format("%d / %d quests", snapshot.displayCurrent, snapshot.total) or "QuestieRouter")
         banner._awpCurrent, banner._awpTotal = snapshot.displayCurrent, snapshot.total
     end
     block.height = 84
@@ -102,21 +102,26 @@ local viewer = Common.SourceViewer.Register({
             menu = function(root, snapshot)
                 root:CreateTitle("Choose Task"); API.AddTaskChoices(root, snapshot)
             end,
-            enabled = function(snapshot) return snapshot and snapshot.state == "ready" and snapshot.canChooseTask and
-                not InCombatLockdown() end
+            enabled = function(snapshot)
+                return snapshot and snapshot.state == "ready" and snapshot.canChooseTask and
+                    not InCombatLockdown()
+            end
         },
         right = {
             atlas = "common-icon-rotateleft",
             tooltip = "Return to Automatic Order",
             action = "automatic",
-            enabled = function(snapshot) return snapshot and snapshot.state == "ready" and snapshot.pinned and
-                not InCombatLockdown() end
+            enabled = function(snapshot)
+                return snapshot and snapshot.state == "ready" and snapshot.pinned and
+                    not InCombatLockdown()
+            end
         },
     },
     beforeLayout = Banner,
     resetLayout = function(module, snapshot)
         if not snapshot or snapshot.state ~= "ready" or not NS.GetGuideTrackerViewerProviderSettings("questierouter").showBanner then
-            HideBanner(module) end
+            HideBanner(module)
+        end
     end,
     frames = function()
         local q = API.GetRuntime()
@@ -124,32 +129,3 @@ local viewer = Common.SourceViewer.Register({
     end,
 })
 NS.GetQuestieRouterTrackerViewerStatus = viewer.GetStatus
-local recommend = NS.Internal.StartupNotices.RegisterArrow("AWP_QUESTIEROUTER_ARROW", {
-    deferCombat = true,
-    check = function()
-        local q, s, db = API.GetRuntime(), API.GetSnapshot(), rawget(_G, "AzerothWaypointCharDB")
-        if not q or not q.db or not db or db.questieRouterArrowPromptShown or not q.db.arrow.shown
-            or not s.id or not NS.IsRoutingEnabled() then
-            return
-        end
-        return NS.GetGuideTrackerViewerProviderSettings("questierouter").enabled or
-        NS.GetActiveGuideProvider() == "questierouter"
-    end,
-    dialog = {
-        text = "AWP can provide navigation for QuestieRouter. Turn off QuestieRouter's own arrow?",
-        button1 = "Turn Off QuestieRouter Arrow",
-        button2 = "Keep Enabled",
-        timeout = 0,
-        whileDead = true,
-        hideOnEscape = true,
-        OnAccept = function()
-            local q = API.GetRuntime()
-            if q and q.db then
-                q.db.arrow.shown = false; q:Fire("SETTINGS_CHANGED")
-            end
-            AzerothWaypointCharDB.questieRouterArrowPromptShown = true
-        end,
-        OnCancel = function() AzerothWaypointCharDB.questieRouterArrowPromptShown = true end
-    },
-})
-API.Subscribe(function() recommend() end)

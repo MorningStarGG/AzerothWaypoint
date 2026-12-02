@@ -50,11 +50,11 @@ local function AddDivider(root)
 end
 
 local guideCommands = {
-    {"Make Active", "active"}, {"Route This Step", "route"},
-    {"Next Step", "next"}, {"Previous Step", "prev"}, {"Skip Step", "skip"},
-    {"Mark Step Complete", "complete"}, {"Choose Task", "tasks"},
-    {"Return to Automatic Order", "automatic"}, {"Recheck Progress", "reload"},
-    {"Current Guide Steps", "steps"}, {"Native Guide Menu", "menu"}, {"Native Settings", "settings"},
+    { "Make Active", "active" }, { "Route This Step", "route" },
+    { "Next Step",   "next" }, { "Previous Step", "prev" }, { "Skip Step", "skip" },
+    { "Mark Step Complete",        "complete" }, { "Choose Task", "tasks" },
+    { "Return to Automatic Order", "automatic" }, { "Recheck Progress", "reload" },
+    { "Current Guide Steps", "steps" }, { "Native Guide Menu", "menu" }, { "Native Settings", "settings" },
 }
 
 local function GuideAvailable(key)
@@ -84,10 +84,13 @@ local function AddGuideMenu(root, key, provider, anchor)
         end, enabled)
     end
     for _, entry in ipairs(guideCommands) do Command(entry[1], entry[2]) end
-    if common.Tabs.Supports(key) then common.Tabs.AddMenu(key, root, anchor)
-    else Command("Open New Guide...", "picker") end
+    if common.Tabs.Supports(key) then
+        common.Tabs.AddMenu(key, root, anchor)
+    else
+        Command("Open New Guide...", "picker")
+    end
     AddDivider(root)
-    for _, option in ipairs({{"enabled", "Show AWP Tracker Viewer"}, {"hideNative", "Hide Native Guide Frame"}}) do
+    for _, option in ipairs({ { "enabled", "Show AWP Tracker Viewer" }, { "hideNative", "Hide Native Guide Frame" } }) do
         local field, label = option[1], option[2]
         root:CreateCheckbox(label, function()
             return NS.GetGuideTrackerViewerProviderSettings(key)[field] == true
@@ -102,7 +105,9 @@ end
 
 function NS.ShowMinimapButtonMenu(anchorFrame)
     local util = rawget(_G, "MenuUtil")
-    if not util or not util.CreateContextMenu then OpenOptions(); return end
+    if not util or not util.CreateContextMenu then
+        OpenOptions(); return
+    end
     local anchor = anchorFrame or UIParent
     local function Generate(_, root)
         root:SetTag("MENU_AWP_MINIMAP")
@@ -126,7 +131,8 @@ function NS.ShowMinimapButtonMenu(anchorFrame)
         if services and #services > 0 then
             local function AddSearchEntries(parent, entries)
                 for _, entry in ipairs(entries) do
-                    if entry.children then AddSearchEntries(parent:CreateButton(entry.label), entry.children)
+                    if entry.children then
+                        AddSearchEntries(parent:CreateButton(entry.label), entry.children)
                     else
                         local query = entry.query
                         parent:CreateButton(entry.label, function() search.Request(query) end)

@@ -2444,6 +2444,7 @@ end
 function NS.SetRoutingEnabled(enabled)
     enabled = enabled == true
     if not enabled and NS.Internal.ServiceSearch then NS.Internal.ServiceSearch.Cancel() end
+    if NS.GetDB().routingEnabled ~= enabled and NS.Internal.OverlapReview then NS.Internal.OverlapReview.Invalidate() end
     NS.GetDB().routingEnabled = enabled
     local mapzeroth = GetBackendObject("mapzeroth")
     local syncOwnership = mapzeroth and mapzeroth.RefreshNativeNavigationOwnership

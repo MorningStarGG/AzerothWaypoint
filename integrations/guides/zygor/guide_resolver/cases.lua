@@ -157,11 +157,29 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Field Marshal Brock" }),
                 makeFact(2,
-                    { action = "accept", status = "incomplete", questid = 1001, orlogic = 1, mapID = 100, x = 0.1000, y = 0.2000, text =
-                    "Accept 'Quest A'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 1001,
+                        orlogic = 1,
+                        mapID = 100,
+                        x = 0.1000,
+                        y = 0.2000,
+                        text =
+                        "Accept 'Quest A'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "incomplete", questid = 1002, orlogic = 2, mapID = 100, x = 0.1000, y = 0.2000, text =
-                    "Accept 'Quest B'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 1002,
+                        orlogic = 2,
+                        mapID = 100,
+                        x = 0.1000,
+                        y = 0.2000,
+                        text =
+                        "Accept 'Quest B'"
+                    }),
             },
             expected = {
                 title = "Talk to Field Marshal Brock",
@@ -188,11 +206,29 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Quartermaster Brevin" }),
                 makeFact(2,
-                    { action = "turnin", status = "incomplete", questid = 2001, orlogic = 1, mapID = 101, x = 0.2200, y = 0.3300, text =
-                    "Turn in 'Quest A'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 2001,
+                        orlogic = 1,
+                        mapID = 101,
+                        x = 0.2200,
+                        y = 0.3300,
+                        text =
+                        "Turn in 'Quest A'"
+                    }),
                 makeFact(3,
-                    { action = "turnin", status = "incomplete", questid = 2002, orlogic = 2, mapID = 101, x = 0.2200, y = 0.3300, text =
-                    "Turn in 'Quest B'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 2002,
+                        orlogic = 2,
+                        mapID = 101,
+                        x = 0.2200,
+                        y = 0.3300,
+                        text =
+                        "Turn in 'Quest B'"
+                    }),
             },
             expected = {
                 title = "Talk to Quartermaster Brevin",
@@ -216,11 +252,25 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Commander Althea" }),
                 makeFact(2,
-                    { action = "accept", visible = false, status = "hidden", questid = 3001, orlogic = 1, text =
-                    "Accept 'Quest A'" }),
+                    {
+                        action = "accept",
+                        visible = false,
+                        status = "hidden",
+                        questid = 3001,
+                        orlogic = 1,
+                        text =
+                        "Accept 'Quest A'"
+                    }),
                 makeFact(3,
-                    { action = "accept", visible = false, status = "hidden", questid = 3002, orlogic = 2, text =
-                    "Accept 'Quest B'" }),
+                    {
+                        action = "accept",
+                        visible = false,
+                        status = "hidden",
+                        questid = 3002,
+                        orlogic = 2,
+                        text =
+                        "Accept 'Quest B'"
+                    }),
             },
             expected = {
                 title = "Talk to Commander Althea",
@@ -274,11 +324,29 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Archivist Lyra" }),
                 makeFact(2,
-                    { action = "accept", status = "incomplete", questid = 9701, orlogic = 1, mapID = 110, x = 0.4100, y = 0.2200, text =
-                    "Accept 'Quest A'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 9701,
+                        orlogic = 1,
+                        mapID = 110,
+                        x = 0.4100,
+                        y = 0.2200,
+                        text =
+                        "Accept 'Quest A'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "incomplete", questid = 9702, orlogic = 2, mapID = 110, x = 0.4100, y = 0.2200, text =
-                    "Accept 'Quest B'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 9702,
+                        orlogic = 2,
+                        mapID = 110,
+                        x = 0.4100,
+                        y = 0.2200,
+                        text =
+                        "Accept 'Quest B'"
+                    }),
             },
             expected = {
                 title = "Talk to Archivist Lyra",
@@ -318,11 +386,29 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Lorekeeper Sela" }),
                 makeFact(2,
-                    { action = "accept", status = "incomplete", questid = 9801, orlogic = 1, mapID = 111, x = 0.4600, y = 0.2800, text =
-                    "Accept 'Quest A'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 9801,
+                        orlogic = 1,
+                        mapID = 111,
+                        x = 0.4600,
+                        y = 0.2800,
+                        text =
+                        "Accept 'Quest A'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "incomplete", questid = 9802, orlogic = 2, mapID = 111, x = 0.4600, y = 0.2800, text =
-                    "Accept 'Quest B'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 9802,
+                        orlogic = 2,
+                        mapID = 111,
+                        x = 0.4600,
+                        y = 0.2800,
+                        text =
+                        "Accept 'Quest B'"
+                    }),
             },
             expected = {
                 title = "Talk to Lorekeeper Sela",
@@ -357,11 +443,27 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Prophet Velen" }),
                 makeFact(2,
-                    { action = "turnin", status = "incomplete", questid = 34575, mapID = 539, x = 0.2697, y = 0.0810, text =
-                    "Turn in 'Step Three: Prophet!'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 34575,
+                        mapID = 539,
+                        x = 0.2697,
+                        y = 0.0810,
+                        text =
+                        "Turn in 'Step Three: Prophet!'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "incomplete", questid = 34582, mapID = 539, x = 0.2697, y = 0.0810, text =
-                    "Accept 'Finding a Foothold'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 34582,
+                        mapID = 539,
+                        x = 0.2697,
+                        y = 0.0810,
+                        text =
+                        "Accept 'Finding a Foothold'"
+                    }),
             },
             expected = {
                 title = "Accept 'Finding a Foothold'",
@@ -391,11 +493,27 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Field Marshal Brock" }),
                 makeFact(2,
-                    { action = "turnin", status = "incomplete", questid = 10382, mapID = 100, x = 0.6829, y = 0.2855, text =
-                    "Turn in 'Go to the Front'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 10382,
+                        mapID = 100,
+                        x = 0.6829,
+                        y = 0.2855,
+                        text =
+                        "Turn in 'Go to the Front'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "incomplete", questid = 10394, mapID = 100, x = 0.6829, y = 0.2855, text =
-                    "Accept 'Disruption - Forge Camp: Mageddon'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 10394,
+                        mapID = 100,
+                        x = 0.6829,
+                        y = 0.2855,
+                        text =
+                        "Accept 'Disruption - Forge Camp: Mageddon'"
+                    }),
             },
             expected = {
                 title = "Turn in 'Go to the Front'",
@@ -431,11 +549,27 @@ local function BuildCases()
                 makeFact(1, { action = "click", npcid = 230933, text = "Click Defense Pylon Central Control Console" }),
                 makeFact(2, { tooltip = "Inside the building." }),
                 makeFact(3,
-                    { action = "turnin", status = "incomplete", questid = 34780, mapID = 539, x = 0.5694, y = 0.3473, text =
-                    "Turn in 'Invisible Ramparts'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 34780,
+                        mapID = 539,
+                        x = 0.5694,
+                        y = 0.3473,
+                        text =
+                        "Turn in 'Invisible Ramparts'"
+                    }),
                 makeFact(4,
-                    { action = "accept", status = "incomplete", questid = 34781, mapID = 539, x = 0.5694, y = 0.3473, text =
-                    "Accept 'Defenstrations'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 34781,
+                        mapID = 539,
+                        x = 0.5694,
+                        y = 0.3473,
+                        text =
+                        "Accept 'Defenstrations'"
+                    }),
             },
             expected = {
                 title = "Accept 'Defenstrations'",
@@ -471,11 +605,27 @@ local function BuildCases()
                 makeFact(1, { action = "click", npcid = 230933, text = "Click Defense Pylon Central Control Console" }),
                 makeFact(2, { tooltip = "Inside the building." }),
                 makeFact(3,
-                    { action = "turnin", status = "complete", questid = 34780, mapID = 539, x = 0.5694, y = 0.3473, text =
-                    "Turned in 'Invisible Ramparts'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 34780,
+                        mapID = 539,
+                        x = 0.5694,
+                        y = 0.3473,
+                        text =
+                        "Turned in 'Invisible Ramparts'"
+                    }),
                 makeFact(4,
-                    { action = "accept", status = "incomplete", questid = 34781, mapID = 539, x = 0.5694, y = 0.3473, text =
-                    "Accept 'Defenstrations'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 34781,
+                        mapID = 539,
+                        x = 0.5694,
+                        y = 0.3473,
+                        text =
+                        "Accept 'Defenstrations'"
+                    }),
             },
             expected = {
                 title = "Accept 'Defenstrations'",
@@ -503,14 +653,38 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Exarch Othaar" }),
                 makeFact(2,
-                    { action = "turnin", status = "complete", questid = 34782, mapID = 539, x = 0.5937, y = 0.2656, text =
-                    "Turned in 'The Exarch Council'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 34782,
+                        mapID = 539,
+                        x = 0.5937,
+                        y = 0.2656,
+                        text =
+                        "Turned in 'The Exarch Council'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "complete", questid = 34783, mapID = 539, x = 0.5937, y = 0.2656, text =
-                    "Accepted 'Naielle, The Rangari'" }),
+                    {
+                        action = "accept",
+                        status = "complete",
+                        questid = 34783,
+                        mapID = 539,
+                        x = 0.5937,
+                        y = 0.2656,
+                        text =
+                        "Accepted 'Naielle, The Rangari'"
+                    }),
                 makeFact(4,
-                    { action = "accept", status = "incomplete", questid = 34785, mapID = 539, x = 0.5937, y = 0.2656, text =
-                    "Accept 'Hataaru, the Artificer'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 34785,
+                        mapID = 539,
+                        x = 0.5937,
+                        y = 0.2656,
+                        text =
+                        "Accept 'Hataaru, the Artificer'"
+                    }),
             },
             expected = {
                 title = "Accept 'Hataaru, the Artificer'",
@@ -539,11 +713,27 @@ local function BuildCases()
                 makeFact(1, { action = "talk", text = "Talk to Prophet Velen" }),
                 makeFact(2, { tooltip = "In the entrance of the tree." }),
                 makeFact(3,
-                    { action = "turnin", status = "incomplete", questid = 33076, mapID = 539, x = 0.3527, y = 0.4913, text =
-                    "Turn in 'The Clarity Elixir'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 33076,
+                        mapID = 539,
+                        x = 0.3527,
+                        y = 0.4913,
+                        text =
+                        "Turn in 'The Clarity Elixir'"
+                    }),
                 makeFact(4,
-                    { action = "accept", status = "incomplete", questid = 33059, mapID = 539, x = 0.3527, y = 0.4913, text =
-                    "Accept 'The Fate of Karabor'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 33059,
+                        mapID = 539,
+                        x = 0.3527,
+                        y = 0.4913,
+                        text =
+                        "Accept 'The Fate of Karabor'"
+                    }),
             },
             expected = {
                 title = "Accept 'The Fate of Karabor'",
@@ -573,11 +763,27 @@ local function BuildCases()
                 makeFact(1, { action = "talk", text = "Talk to Prophet Velen" }),
                 makeFact(2, { tooltip = "In the entrance of the tree." }),
                 makeFact(3,
-                    { action = "turnin", status = "complete", questid = 33076, mapID = 539, x = 0.3527, y = 0.4913, text =
-                    "Turned in 'The Clarity Elixir'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 33076,
+                        mapID = 539,
+                        x = 0.3527,
+                        y = 0.4913,
+                        text =
+                        "Turned in 'The Clarity Elixir'"
+                    }),
                 makeFact(4,
-                    { action = "accept", status = "incomplete", questid = 33059, mapID = 539, x = 0.3527, y = 0.4913, text =
-                    "Accept 'The Fate of Karabor'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 33059,
+                        mapID = 539,
+                        x = 0.3527,
+                        y = 0.4913,
+                        text =
+                        "Accept 'The Fate of Karabor'"
+                    }),
             },
             expected = {
                 title = "Accept 'The Fate of Karabor'",
@@ -608,14 +814,38 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Exarch Othaar" }),
                 makeFact(2,
-                    { action = "turnin", status = "complete", questid = 34782, mapID = 539, x = 0.5937, y = 0.2656, text =
-                    "Turned in 'The Exarch Council'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 34782,
+                        mapID = 539,
+                        x = 0.5937,
+                        y = 0.2656,
+                        text =
+                        "Turned in 'The Exarch Council'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "incomplete", questid = 34783, mapID = 539, x = 0.5937, y = 0.2656, text =
-                    "Accept 'Naielle, The Rangari'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 34783,
+                        mapID = 539,
+                        x = 0.5937,
+                        y = 0.2656,
+                        text =
+                        "Accept 'Naielle, The Rangari'"
+                    }),
                 makeFact(4,
-                    { action = "accept", status = "incomplete", questid = 34785, mapID = 539, x = 0.5937, y = 0.2656, text =
-                    "Accept 'Hataaru, the Artificer'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 34785,
+                        mapID = 539,
+                        x = 0.5937,
+                        y = 0.2656,
+                        text =
+                        "Accept 'Hataaru, the Artificer'"
+                    }),
             },
             expected = {
                 title = "Accept 'Naielle, The Rangari'",
@@ -643,14 +873,38 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", npcid = 81176, text = "Talk to Rangari Saa'to" }),
                 makeFact(2,
-                    { action = "accept", status = "incomplete", questid = 33083, mapID = 539, x = 0.3584, y = 0.3696, text =
-                    "Accept 'On the Offensive'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 33083,
+                        mapID = 539,
+                        x = 0.3584,
+                        y = 0.3696,
+                        text =
+                        "Accept 'On the Offensive'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "complete", questid = 33793, mapID = 539, x = 0.3584, y = 0.3696, text =
-                    "Accepted 'Harbingers of the Void'" }),
+                    {
+                        action = "accept",
+                        status = "complete",
+                        questid = 33793,
+                        mapID = 539,
+                        x = 0.3584,
+                        y = 0.3696,
+                        text =
+                        "Accepted 'Harbingers of the Void'"
+                    }),
                 makeFact(4,
-                    { action = "accept", status = "incomplete", questid = 33794, mapID = 539, x = 0.3584, y = 0.3696, text =
-                    "Accept 'The Great Salvation'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 33794,
+                        mapID = 539,
+                        x = 0.3584,
+                        y = 0.3696,
+                        text =
+                        "Accept 'The Great Salvation'"
+                    }),
             },
             expected = {
                 title = "Accept 'On the Offensive'",
@@ -679,11 +933,27 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Prophet Velen" }),
                 makeFact(2,
-                    { action = "turnin", status = "incomplete", questid = 9701, mapID = 107, x = 0.1111, y = 0.2222, text =
-                    "Turn in 'Quest A'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 9701,
+                        mapID = 107,
+                        x = 0.1111,
+                        y = 0.2222,
+                        text =
+                        "Turn in 'Quest A'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "incomplete", questid = 9702, mapID = 107, x = 0.1111, y = 0.2222, text =
-                    "Accept 'Quest B'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 9702,
+                        mapID = 107,
+                        x = 0.1111,
+                        y = 0.2222,
+                        text =
+                        "Accept 'Quest B'"
+                    }),
             },
             expected = {
                 title = "Accept 'Quest B'",
@@ -715,11 +985,27 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Prophet Velen" }),
                 makeFact(2,
-                    { action = "turnin", status = "complete", questid = 9801, mapID = 108, x = 0.3333, y = 0.4444, text =
-                    "Turned in 'Quest A'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 9801,
+                        mapID = 108,
+                        x = 0.3333,
+                        y = 0.4444,
+                        text =
+                        "Turned in 'Quest A'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "incomplete", questid = 9802, mapID = 108, x = 0.3333, y = 0.4444, text =
-                    "Accept 'Quest B'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 9802,
+                        mapID = 108,
+                        x = 0.3333,
+                        y = 0.4444,
+                        text =
+                        "Accept 'Quest B'"
+                    }),
             },
             expected = {
                 title = "Accept 'Quest B'",
@@ -751,11 +1037,27 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Prophet Velen" }),
                 makeFact(2,
-                    { action = "turnin", status = "complete", questid = 9901, mapID = 109, x = 0.5555, y = 0.6666, text =
-                    "Turned in 'Quest A'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 9901,
+                        mapID = 109,
+                        x = 0.5555,
+                        y = 0.6666,
+                        text =
+                        "Turned in 'Quest A'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "incomplete", questid = 9902, mapID = 109, x = 0.5555, y = 0.6666, text =
-                    "Accept 'Quest B'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 9902,
+                        mapID = 109,
+                        x = 0.5555,
+                        y = 0.6666,
+                        text =
+                        "Accept 'Quest B'"
+                    }),
                 makeFact(4, { action = "talk", text = "Talk to Archmage Khadgar" }),
             },
             expected = {
@@ -788,11 +1090,27 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Rangari Arepheon" }),
                 makeFact(2,
-                    { action = "turnin", status = "complete", questid = 9911, mapID = 110, x = 0.7777, y = 0.2222, text =
-                    "Turned in 'Quest A'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 9911,
+                        mapID = 110,
+                        x = 0.7777,
+                        y = 0.2222,
+                        text =
+                        "Turned in 'Quest A'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "incomplete", questid = 9912, mapID = 110, x = 0.7777, y = 0.2222, text =
-                    "Accept 'Quest B'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 9912,
+                        mapID = 110,
+                        x = 0.7777,
+                        y = 0.2222,
+                        text =
+                        "Accept 'Quest B'"
+                    }),
             },
             expected = {
                 title = "Accept 'Quest B'",
@@ -826,11 +1144,27 @@ local function BuildCases()
                 makeFact(1, { action = "talk", text = "Talk to Rangari Arepheon" }),
                 makeFact(2, { action = "clicknpc", text = "Talk to Guardian Yrel" }),
                 makeFact(3,
-                    { action = "turnin", status = "complete", questid = 9921, mapID = 111, x = 0.8888, y = 0.3333, text =
-                    "Turned in 'Quest A'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 9921,
+                        mapID = 111,
+                        x = 0.8888,
+                        y = 0.3333,
+                        text =
+                        "Turned in 'Quest A'"
+                    }),
                 makeFact(4,
-                    { action = "accept", status = "incomplete", questid = 9922, mapID = 111, x = 0.8888, y = 0.3333, text =
-                    "Accept 'Quest B'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 9922,
+                        mapID = 111,
+                        x = 0.8888,
+                        y = 0.3333,
+                        text =
+                        "Accept 'Quest B'"
+                    }),
             },
             expected = {
                 title = "Accept 'Quest B'",
@@ -865,11 +1199,27 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Field Marshal Brock" }),
                 makeFact(2,
-                    { action = "turnin", status = "incomplete", questid = 5001, mapID = 100, x = 0.4000, y = 0.5000, text =
-                    "Turn in 'Quest A'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 5001,
+                        mapID = 100,
+                        x = 0.4000,
+                        y = 0.5000,
+                        text =
+                        "Turn in 'Quest A'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "incomplete", questid = 5002, mapID = 100, x = 0.4000, y = 0.5000, text =
-                    "Accept 'Quest B'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 5002,
+                        mapID = 100,
+                        x = 0.4000,
+                        y = 0.5000,
+                        text =
+                        "Accept 'Quest B'"
+                    }),
             },
             expected = {
                 title = "Turn in 'Quest A'",
@@ -911,11 +1261,27 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Quartermaster Brevin" }),
                 makeFact(2,
-                    { action = "turnin", status = "incomplete", questid = 6001, mapID = 100, x = 0.4200, y = 0.5200, text =
-                    "Turn in 'Quest A'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 6001,
+                        mapID = 100,
+                        x = 0.4200,
+                        y = 0.5200,
+                        text =
+                        "Turn in 'Quest A'"
+                    }),
                 makeFact(3,
-                    { action = "turnin", status = "incomplete", questid = 6002, mapID = 100, x = 0.4200, y = 0.5200, text =
-                    "Turn in 'Quest B'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 6002,
+                        mapID = 100,
+                        x = 0.4200,
+                        y = 0.5200,
+                        text =
+                        "Turn in 'Quest B'"
+                    }),
             },
             expected = {
                 title = "Turn in 'Quest A'",
@@ -943,11 +1309,27 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", npcid = 79043, text = "Talk to Prophet Velen" }),
                 makeFact(2,
-                    { action = "turnin", status = "incomplete", questid = 33072, mapID = 539, x = 0.4054, y = 0.5492, text =
-                    "Turn in 'Into Twilight'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 33072,
+                        mapID = 539,
+                        x = 0.4054,
+                        y = 0.5492,
+                        text =
+                        "Turn in 'Into Twilight'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "incomplete", questid = 33076, mapID = 539, x = 0.4053, y = 0.5489, text =
-                    "Accept 'The Clarity Elixir'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 33076,
+                        mapID = 539,
+                        x = 0.4053,
+                        y = 0.5489,
+                        text =
+                        "Accept 'The Clarity Elixir'"
+                    }),
             },
             expected = {
                 title = "Accept 'The Clarity Elixir'",
@@ -976,11 +1358,27 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "text", text = "Watch the dialogue", tooltip = "Watch the dialogue" }),
                 makeFact(2,
-                    { action = "turnin", status = "incomplete", questid = 7001, mapID = 100, x = 0.4000, y = 0.5000, text =
-                    "Turn in 'Quest A'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 7001,
+                        mapID = 100,
+                        x = 0.4000,
+                        y = 0.5000,
+                        text =
+                        "Turn in 'Quest A'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "incomplete", questid = 7002, mapID = 100, x = 0.4001, y = 0.5002, text =
-                    "Accept 'Quest B'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 7002,
+                        mapID = 100,
+                        x = 0.4001,
+                        y = 0.5002,
+                        text =
+                        "Accept 'Quest B'"
+                    }),
             },
             expected = {
                 title = "Accept 'Quest B'",
@@ -1011,11 +1409,27 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", npcid = 79043, text = "Talk to Prophet Velen" }),
                 makeFact(2,
-                    { action = "turnin", status = "complete", questid = 33072, mapID = 539, x = 0.4054, y = 0.5492, text =
-                    "Turned in 'Into Twilight'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 33072,
+                        mapID = 539,
+                        x = 0.4054,
+                        y = 0.5492,
+                        text =
+                        "Turned in 'Into Twilight'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "incomplete", questid = 33076, mapID = 539, x = 0.4053, y = 0.5489, text =
-                    "Accept 'The Clarity Elixir'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 33076,
+                        mapID = 539,
+                        x = 0.4053,
+                        y = 0.5489,
+                        text =
+                        "Accept 'The Clarity Elixir'"
+                    }),
             },
             expected = {
                 title = "Accept 'The Clarity Elixir'",
@@ -1043,11 +1457,27 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", npcid = 80781, text = "Talk to Rangari Arepheon" }),
                 makeFact(2,
-                    { action = "turnin", status = "complete", questid = 35014, mapID = 539, x = 0.5566, y = 0.7198, text =
-                    "Turned in 'Blademoon Bloom'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 35014,
+                        mapID = 539,
+                        x = 0.5566,
+                        y = 0.7198,
+                        text =
+                        "Turned in 'Blademoon Bloom'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "incomplete", questid = 35015, mapID = 539, x = 0.5567, y = 0.7198, text =
-                    "Accept 'Gestating Genesaur'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 35015,
+                        mapID = 539,
+                        x = 0.5567,
+                        y = 0.7198,
+                        text =
+                        "Accept 'Gestating Genesaur'"
+                    }),
             },
             expected = {
                 title = "Accept 'Gestating Genesaur'",
@@ -1078,11 +1508,27 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "text", text = "Watch the dialogue", tooltip = "Watch the dialogue" }),
                 makeFact(2,
-                    { action = "turnin", status = "complete", questid = 7101, mapID = 100, x = 0.4000, y = 0.5000, text =
-                    "Turned in 'Quest A'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 7101,
+                        mapID = 100,
+                        x = 0.4000,
+                        y = 0.5000,
+                        text =
+                        "Turned in 'Quest A'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "incomplete", questid = 7102, mapID = 100, x = 0.4001, y = 0.5002, text =
-                    "Accept 'Quest B'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 7102,
+                        mapID = 100,
+                        x = 0.4001,
+                        y = 0.5002,
+                        text =
+                        "Accept 'Quest B'"
+                    }),
             },
             expected = {
                 title = EXPECT_NIL,
@@ -1110,8 +1556,17 @@ local function BuildCases()
                 makeFact(1, { action = "text", text = "Watch the dialogue", tooltip = "Watch the dialogue" }),
                 makeFact(2, { tooltip = "Wait for Baron Alexston to appear and walk to this location." }),
                 makeFact(3,
-                    { action = "confirm", status = "incomplete", questid = 34583, mapID = 582, x = 0.3271, y = 0.3404, text =
-                    "Click Here Once Baron Alexston Arrives", tooltip = "Click Here Once Baron Alexston Arrives" }),
+                    {
+                        action = "confirm",
+                        status = "incomplete",
+                        questid = 34583,
+                        mapID = 582,
+                        x = 0.3271,
+                        y = 0.3404,
+                        text =
+                        "Click Here Once Baron Alexston Arrives",
+                        tooltip = "Click Here Once Baron Alexston Arrives"
+                    }),
             },
             expected = {
                 title = "Click Here Once Baron Alexston Arrives",
@@ -1138,12 +1593,25 @@ local function BuildCases()
             },
             facts = {
                 makeFact(1,
-                    { action = "talk", npcid = 81103, mapID = 582, x = 0.4800, y = 0.4980, text =
-                    "Talk to Dungar Longdrink" }),
+                    {
+                        action = "talk",
+                        npcid = 81103,
+                        mapID = 582,
+                        x = 0.4800,
+                        y = 0.4980,
+                        text =
+                        "Talk to Dungar Longdrink"
+                    }),
                 makeFact(4,
-                    { action = "invehicle", status = "incomplete", questid = 34778, text =
-                    "Take a Flight to Embaari Village, Shadowmoon Valley", tooltip =
-                    "Take a Flight to Embaari Village, Shadowmoon Valley" }),
+                    {
+                        action = "invehicle",
+                        status = "incomplete",
+                        questid = 34778,
+                        text =
+                        "Take a Flight to Embaari Village, Shadowmoon Valley",
+                        tooltip =
+                        "Take a Flight to Embaari Village, Shadowmoon Valley"
+                    }),
             },
             expected = {
                 title = "Talk to Dungar Longdrink",
@@ -1174,11 +1642,24 @@ local function BuildCases()
             },
             facts = {
                 makeFact(1,
-                    { action = "talk", npcid = 81103, mapID = 582, x = 0.4800, y = 0.4980, text =
-                    "Talk to Dungar Longdrink" }),
+                    {
+                        action = "talk",
+                        npcid = 81103,
+                        mapID = 582,
+                        x = 0.4800,
+                        y = 0.4980,
+                        text =
+                        "Talk to Dungar Longdrink"
+                    }),
                 makeFact(4,
-                    { action = "invehicle", status = "incomplete", questid = 34778, text = "Speak with the flight master", tooltip =
-                    "Speak with the flight master" }),
+                    {
+                        action = "invehicle",
+                        status = "incomplete",
+                        questid = 34778,
+                        text = "Speak with the flight master",
+                        tooltip =
+                        "Speak with the flight master"
+                    }),
             },
             expected = {
                 title = "Talk to Dungar Longdrink",
@@ -1211,8 +1692,14 @@ local function BuildCases()
                 makeFact(1,
                     { action = "talk", npcid = 99999, mapID = 1, x = 0.5000, y = 0.5000, text = "Talk to Innkeeper" }),
                 makeFact(4,
-                    { action = "invehicle", status = "incomplete", questid = 10001, text = "Begin Flying to Stormwind", tooltip =
-                    "Begin Flying to Stormwind" }),
+                    {
+                        action = "invehicle",
+                        status = "incomplete",
+                        questid = 10001,
+                        text = "Begin Flying to Stormwind",
+                        tooltip =
+                        "Begin Flying to Stormwind"
+                    }),
             },
             expected = {
                 title = "Talk to Innkeeper",
@@ -1245,8 +1732,14 @@ local function BuildCases()
                 makeFact(1,
                     { action = "talk", npcid = 12345, mapID = 1, x = 0.5000, y = 0.5000, text = "Talk to Quest Giver" }),
                 makeFact(4,
-                    { action = "invehicle", status = "incomplete", questid = 10002, text = "Continue your journey", tooltip =
-                    "Continue your journey" }),
+                    {
+                        action = "invehicle",
+                        status = "incomplete",
+                        questid = 10002,
+                        text = "Continue your journey",
+                        tooltip =
+                        "Continue your journey"
+                    }),
             },
             expected = {
                 title = "Talk to Quest Giver",
@@ -1276,8 +1769,17 @@ local function BuildCases()
             },
             facts = {
                 makeFact(1,
-                    { action = "confirm", status = "incomplete", questid = 33120, mapID = 539, x = 0.3000, y = 0.4000, text =
-                    "Hold this position", tooltip = "Wait for #10# enemies to arrive" }),
+                    {
+                        action = "confirm",
+                        status = "incomplete",
+                        questid = 33120,
+                        mapID = 539,
+                        x = 0.3000,
+                        y = 0.4000,
+                        text =
+                        "Hold this position",
+                        tooltip = "Wait for #10# enemies to arrive"
+                    }),
             },
             expected = {
                 title = "Hold this position",
@@ -1305,8 +1807,17 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "kill", status = "passive", npcid = 73101, text = "Kill enemies" }),
                 makeFact(2,
-                    { action = "q", status = "incomplete", questid = 33120, mapID = 539, x = 0.2419, y = 0.1871, text =
-                    "Slay 10 Fel-cursed Creatures", tooltip = "Slay #10# Fel-cursed Creatures" }),
+                    {
+                        action = "q",
+                        status = "incomplete",
+                        questid = 33120,
+                        mapID = 539,
+                        x = 0.2419,
+                        y = 0.1871,
+                        text =
+                        "Slay 10 Fel-cursed Creatures",
+                        tooltip = "Slay #10# Fel-cursed Creatures"
+                    }),
             },
             expected = {
                 title = "Slay 5 Fel-cursed Creatures",
@@ -1337,8 +1848,17 @@ local function BuildCases()
                     { action = "text", text = "Kill the enemies that attack", tooltip = "Kill the enemies that attack" }),
                 makeFact(3, { tooltip = "Be careful not to pull too many." }),
                 makeFact(4,
-                    { action = "q", status = "incomplete", questid = 34779, mapID = 539, x = 0.5132, y = 0.2850, text =
-                    "Defend the Camp", tooltip = "Defend the Camp" }),
+                    {
+                        action = "q",
+                        status = "incomplete",
+                        questid = 34779,
+                        mapID = 539,
+                        x = 0.5132,
+                        y = 0.2850,
+                        text =
+                        "Defend the Camp",
+                        tooltip = "Defend the Camp"
+                    }),
             },
             expected = {
                 title = "Defend the Camp",
@@ -1368,8 +1888,16 @@ local function BuildCases()
                 makeFact(1, { action = "kill", text = "Kill Rockhide enemies" }),
                 makeFact(2, { tooltip = "They look like elephants." }),
                 makeFact(3,
-                    { action = "get", status = "incomplete", questid = 33084, mapID = 539, x = 0.6250, y = 0.3560, text =
-                    "Collect 1000 Raw Elekk Steaks (0/1000)" }),
+                    {
+                        action = "get",
+                        status = "incomplete",
+                        questid = 33084,
+                        mapID = 539,
+                        x = 0.6250,
+                        y = 0.3560,
+                        text =
+                        "Collect 1000 Raw Elekk Steaks (0/1000)"
+                    }),
             },
             expected = {
                 title = "Collect 1000 Raw Elekk Steaks",
@@ -1409,8 +1937,17 @@ local function BuildCases()
                 makeFact(11, { action = "click", npcid = 225998, text = "Click Moonlit Herb" }),
                 makeFact(12, { tooltip = "Click these when she says \"give a nice glow\"." }),
                 makeFact(13,
-                    { action = "q", status = "warning", questid = 33788, mapID = 539, x = 0.5358, y = 0.5729, text =
-                    "Complete the Elixir", tooltip = "Complete the Elixir" }),
+                    {
+                        action = "q",
+                        status = "warning",
+                        questid = 33788,
+                        mapID = 539,
+                        x = 0.5358,
+                        y = 0.5729,
+                        text =
+                        "Complete the Elixir",
+                        tooltip = "Complete the Elixir"
+                    }),
             },
             expected = {
                 title = "Complete the Elixir",
@@ -1439,11 +1976,24 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", npcid = 73106, text = "Talk to Sylene" }),
                 makeFact(2,
-                    { action = "gossip", text = "Select \"I need a Shadowmoon orc illusion.\"", tooltip =
-                    "Select \"I need a Shadowmoon orc illusion.\"" }),
+                    {
+                        action = "gossip",
+                        text = "Select \"I need a Shadowmoon orc illusion.\"",
+                        tooltip =
+                        "Select \"I need a Shadowmoon orc illusion.\""
+                    }),
                 makeFact(3,
-                    { action = "q", status = "incomplete", questid = 33080, mapID = 539, x = 0.4065, y = 0.5461, text =
-                    "Obtain an Orc Disguise From Sylene", tooltip = "Obtain an Orc Disguise From Sylene" }),
+                    {
+                        action = "q",
+                        status = "incomplete",
+                        questid = 33080,
+                        mapID = 539,
+                        x = 0.4065,
+                        y = 0.5461,
+                        text =
+                        "Obtain an Orc Disguise From Sylene",
+                        tooltip = "Obtain an Orc Disguise From Sylene"
+                    }),
             },
             expected = {
                 title = "Talk to Sylene",
@@ -1473,15 +2023,28 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", npcid = 77312, text = "Talk to Vindicator Maraad" }),
                 makeFact(2,
-                    { action = "gossip", text = "Select \"I am ready to join the attack against the Iron Horde.\"", tooltip =
-                    "Select \"I am ready to join the attack against the Iron Horde.\"" }),
+                    {
+                        action = "gossip",
+                        text = "Select \"I am ready to join the attack against the Iron Horde.\"",
+                        tooltip =
+                        "Select \"I am ready to join the attack against the Iron Horde.\""
+                    }),
                 makeFact(3,
                     { action = "text", text = "Kill enemies around this area", tooltip = "Kill enemies around this area" }),
                 makeFact(4, { tooltip = "They are on the ground as you fly." }),
                 makeFact(5, { tooltip = "Use the ability on your action bar." }),
                 makeFact(6,
-                    { action = "q", status = "incomplete", questid = 33255, mapID = 539, x = 0.5223, y = 0.4604, text =
-                    "Escort Your Garrison Army to Karabor", tooltip = "Escort Your Garrison Army to Karabor" }),
+                    {
+                        action = "q",
+                        status = "incomplete",
+                        questid = 33255,
+                        mapID = 539,
+                        x = 0.5223,
+                        y = 0.4604,
+                        text =
+                        "Escort Your Garrison Army to Karabor",
+                        tooltip = "Escort Your Garrison Army to Karabor"
+                    }),
             },
             expected = {
                 title = "Talk to Vindicator Maraad",
@@ -1510,13 +2073,27 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", status = "passive", npcid = 79977, text = "Talk to Soulbinder Halaari" }),
                 makeFact(2,
-                    { action = "gossip", status = "passive", text = "Select \"So be it.\"", tooltip =
-                    "Select \"So be it.\"" }),
+                    {
+                        action = "gossip",
+                        status = "passive",
+                        text = "Select \"So be it.\"",
+                        tooltip =
+                        "Select \"So be it.\""
+                    }),
                 makeFact(3, { action = "kill", status = "passive", npcid = 79977, text = "Kill Soulbinder Halaari" }),
                 makeFact(4, { status = "passive", tooltip = "She will eventually surrender." }),
                 makeFact(5,
-                    { action = "q", status = "incomplete", questid = 34777, mapID = 535, x = 0.5734, y = 0.5269, text =
-                    "Defeat Soulbinder Halaari", tooltip = "Defeat Soulbinder Halaari" }),
+                    {
+                        action = "q",
+                        status = "incomplete",
+                        questid = 34777,
+                        mapID = 535,
+                        x = 0.5734,
+                        y = 0.5269,
+                        text =
+                        "Defeat Soulbinder Halaari",
+                        tooltip = "Defeat Soulbinder Halaari"
+                    }),
             },
             expected = {
                 title = "Talk to Soulbinder Halaari",
@@ -1544,13 +2121,27 @@ local function BuildCases()
             },
             facts = {
                 makeFact(1,
-                    { action = "text", status = "passive", text = "Kill the enemies that attack in waves", tooltip =
-                    "Kill the enemies that attack in waves" }),
+                    {
+                        action = "text",
+                        status = "passive",
+                        text = "Kill the enemies that attack in waves",
+                        tooltip =
+                        "Kill the enemies that attack in waves"
+                    }),
                 makeFact(2, { status = "passive", tooltip = "Fill up the bottom at the bottom of the screen." }),
                 makeFact(3,
-                    { action = "scenariogoal", status = "incomplete", questid = 33256, mapID = 539, x = 0.7966, y = 0.4662, text =
-                    "Defend K'ara Until it Becomes Fully Empowered", tooltip =
-                    "Defend K'ara Until it Becomes Fully Empowered" }),
+                    {
+                        action = "scenariogoal",
+                        status = "incomplete",
+                        questid = 33256,
+                        mapID = 539,
+                        x = 0.7966,
+                        y = 0.4662,
+                        text =
+                        "Defend K'ara Until it Becomes Fully Empowered",
+                        tooltip =
+                        "Defend K'ara Until it Becomes Fully Empowered"
+                    }),
             },
             expected = {
                 title = "Defend K'ara Until it Becomes Fully Empowered",
@@ -1580,8 +2171,17 @@ local function BuildCases()
                 makeFact(2, { status = "passive", tooltip = "Avoid the circles on the ground." }),
                 makeFact(3, { status = "passive", tooltip = "Kill the enemies he summons quickly." }),
                 makeFact(4,
-                    { action = "scenarioend", status = "incomplete", questid = 33256, mapID = 539, x = 0.8054, y = 0.4657, text =
-                    "Defeat Commander Vorka", tooltip = "Defeat Commander Vorka" }),
+                    {
+                        action = "scenarioend",
+                        status = "incomplete",
+                        questid = 33256,
+                        mapID = 539,
+                        x = 0.8054,
+                        y = 0.4657,
+                        text =
+                        "Defeat Commander Vorka",
+                        tooltip = "Defeat Commander Vorka"
+                    }),
             },
             expected = {
                 title = "Defeat Commander Vorka",
@@ -1609,8 +2209,16 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "click", text = "Click Curious Obelisk" }),
                 makeFact(2,
-                    { action = "scenariostart", status = "incomplete", mapID = 2395, x = 0.3756, y = 0.6526, text =
-                    "Begin the Daggerspine Point Scenario", tooltip = "Begin the Daggerspine Point Scenario" }),
+                    {
+                        action = "scenariostart",
+                        status = "incomplete",
+                        mapID = 2395,
+                        x = 0.3756,
+                        y = 0.6526,
+                        text =
+                        "Begin the Daggerspine Point Scenario",
+                        tooltip = "Begin the Daggerspine Point Scenario"
+                    }),
             },
             expected = {
                 title = "Begin the Daggerspine Point Scenario",
@@ -1639,11 +2247,24 @@ local function BuildCases()
             },
             facts = {
                 makeFact(1,
-                    { action = "gossip", text = "Select \"I need a Shadowmoon orc illusion.\"", tooltip =
-                    "Select \"I need a Shadowmoon orc illusion.\"" }),
+                    {
+                        action = "gossip",
+                        text = "Select \"I need a Shadowmoon orc illusion.\"",
+                        tooltip =
+                        "Select \"I need a Shadowmoon orc illusion.\""
+                    }),
                 makeFact(2,
-                    { action = "q", status = "incomplete", questid = 33080, mapID = 539, x = 0.4065, y = 0.5461, text =
-                    "Obtain an Orc Disguise From Sylene", tooltip = "Obtain an Orc Disguise From Sylene" }),
+                    {
+                        action = "q",
+                        status = "incomplete",
+                        questid = 33080,
+                        mapID = 539,
+                        x = 0.4065,
+                        y = 0.5461,
+                        text =
+                        "Obtain an Orc Disguise From Sylene",
+                        tooltip = "Obtain an Orc Disguise From Sylene"
+                    }),
             },
             expected = {
                 title = "Obtain an Orc Disguise From Sylene",
@@ -1672,13 +2293,27 @@ local function BuildCases()
             },
             facts = {
                 makeFact(1,
-                    { action = "gossip", status = "passive", text = "Select \"So be it.\"", tooltip =
-                    "Select \"So be it.\"" }),
+                    {
+                        action = "gossip",
+                        status = "passive",
+                        text = "Select \"So be it.\"",
+                        tooltip =
+                        "Select \"So be it.\""
+                    }),
                 makeFact(2, { action = "kill", status = "passive", npcid = 79977, text = "Kill Soulbinder Halaari" }),
                 makeFact(3, { status = "passive", tooltip = "She will eventually surrender." }),
                 makeFact(4,
-                    { action = "q", status = "incomplete", questid = 34777, mapID = 535, x = 0.5734, y = 0.5269, text =
-                    "Defeat Soulbinder Halaari", tooltip = "Defeat Soulbinder Halaari" }),
+                    {
+                        action = "q",
+                        status = "incomplete",
+                        questid = 34777,
+                        mapID = 535,
+                        x = 0.5734,
+                        y = 0.5269,
+                        text =
+                        "Defeat Soulbinder Halaari",
+                        tooltip = "Defeat Soulbinder Halaari"
+                    }),
             },
             expected = {
                 title = "Defeat Soulbinder Halaari",
@@ -1707,8 +2342,14 @@ local function BuildCases()
                 makeFact(1, { action = "talk", mapID = 582, x = 0.3250, y = 0.3440, text = "Talk to Shelly Hamby" }),
                 makeFact(2, { action = "gossip", text = "Select \"Gather Shelly's report.\"" }),
                 makeFact(3,
-                    { action = "q", status = "incomplete", questid = 35176, text = "Gather Shelly's Report", tooltip =
-                    "Gather Shelly's Report" }),
+                    {
+                        action = "q",
+                        status = "incomplete",
+                        questid = 35176,
+                        text = "Gather Shelly's Report",
+                        tooltip =
+                        "Gather Shelly's Report"
+                    }),
             },
             expected = {
                 title = "Talk to Shelly Hamby",
@@ -1738,8 +2379,15 @@ local function BuildCases()
                 makeFact(1,
                     { action = "talk", npcid = 85968, mapID = 543, x = 0.5323, y = 0.5979, text = "Talk to Trader Yula" }),
                 makeFact(2,
-                    { action = "home", status = "incomplete", mapID = 543, x = 0.5323, y = 0.5979, text =
-                    "Make Highpass Inn Your Home" }),
+                    {
+                        action = "home",
+                        status = "incomplete",
+                        mapID = 543,
+                        x = 0.5323,
+                        y = 0.5979,
+                        text =
+                        "Make Highpass Inn Your Home"
+                    }),
             },
             expected = {
                 title = "Make Highpass Inn Your Home",
@@ -1773,8 +2421,14 @@ local function BuildCases()
                 makeFact(2, { tooltip = "Select the \"Large\" tab at the top." }),
                 makeFact(3, { tooltip = "Drag the \"Barracks\" to a Large Empty Plot." }),
                 makeFact(4,
-                    { action = "q", status = "warning", questid = 34587, text = "Build Your Barracks", tooltip =
-                    "Build Your Barracks" }),
+                    {
+                        action = "q",
+                        status = "warning",
+                        questid = 34587,
+                        text = "Build Your Barracks",
+                        tooltip =
+                        "Build Your Barracks"
+                    }),
             },
             expected = {
                 title = "Build Your Barracks",
@@ -1807,8 +2461,13 @@ local function BuildCases()
                 makeFact(1,
                     { action = "talk", mapID = 100, x = 0.6829, y = 0.2855, text = "Talk to Field Marshal Brock" }),
                 makeFact(2,
-                    { action = "accept", status = "incomplete", questid = 10394, text =
-                    "Accept 'Disruption - Forge Camp: Mageddon'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 10394,
+                        text =
+                        "Accept 'Disruption - Forge Camp: Mageddon'"
+                    }),
             },
             expected = {
                 title = "Accept 'Disruption - Forge Camp: Mageddon'",
@@ -1848,14 +2507,27 @@ local function BuildCases()
             },
             facts = {
                 makeFact(1,
-                    { action = "talk", npcid = 77209, mapID = 582, x = 0.4120, y = 0.4930, text =
-                    "Talk to Baros Alexston" }),
+                    {
+                        action = "talk",
+                        npcid = 77209,
+                        mapID = 582,
+                        x = 0.4120,
+                        y = 0.4930,
+                        text =
+                        "Talk to Baros Alexston"
+                    }),
                 makeFact(2, { text = "?" }),
                 makeFact(3, { text = "?" }),
                 makeFact(4, { text = "?" }),
                 makeFact(5,
-                    { action = "turnin", status = "incomplete", questid = 34586, questTitle = "Establish Your Garrison", text =
-                    "Turn in 'Establish Your Garrison'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 34586,
+                        questTitle = "Establish Your Garrison",
+                        text =
+                        "Turn in 'Establish Your Garrison'"
+                    }),
             },
             expected = {
                 title = "Turn in 'Establish Your Garrison'",
@@ -1888,11 +2560,24 @@ local function BuildCases()
             },
             facts = {
                 makeFact(1,
-                    { action = "talk", npcid = 77209, mapID = 582, x = 0.4120, y = 0.4930, text =
-                    "Talk to Baros Alexston" }),
+                    {
+                        action = "talk",
+                        npcid = 77209,
+                        mapID = 582,
+                        x = 0.4120,
+                        y = 0.4930,
+                        text =
+                        "Talk to Baros Alexston"
+                    }),
                 makeFact(5,
-                    { action = "turnin", status = "incomplete", questid = 35905, questTitle = "Supply Drop", text =
-                    "Turn in 'Supply Drop'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 35905,
+                        questTitle = "Supply Drop",
+                        text =
+                        "Turn in 'Supply Drop'"
+                    }),
             },
             expected = {
                 title = "Turn in 'Supply Drop'",
@@ -1926,14 +2611,33 @@ local function BuildCases()
             },
             facts = {
                 makeFact(1,
-                    { action = "talk", npcid = 77209, mapID = 582, x = 0.4120, y = 0.4930, text =
-                    "Talk to Baros Alexston" }),
+                    {
+                        action = "talk",
+                        npcid = 77209,
+                        mapID = 582,
+                        x = 0.4120,
+                        y = 0.4930,
+                        text =
+                        "Talk to Baros Alexston"
+                    }),
                 makeFact(2,
-                    { action = "turnin", status = "incomplete", questid = 35905, questTitle = "Supply Drop", text =
-                    "Turn in 'Supply Drop'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 35905,
+                        questTitle = "Supply Drop",
+                        text =
+                        "Turn in 'Supply Drop'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "incomplete", questid = 35906, questTitle = "New Orders", text =
-                    "Accept 'New Orders'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 35906,
+                        questTitle = "New Orders",
+                        text =
+                        "Accept 'New Orders'"
+                    }),
             },
             expected = {
                 title = "Turn in 'Supply Drop'",
@@ -1963,8 +2667,17 @@ local function BuildCases()
                 makeFact(1, { action = "click", text = "Click Draenei Buckets" }),
                 makeFact(2, { tooltip = "They look like small buckets of water on the ground around this area." }),
                 makeFact(3,
-                    { action = "get", status = "incomplete", questid = 33813, npcid = 111908, mapID = 539, x = 0.5179, y = 0.3253, text =
-                    "Collect Draenei Bucket (0/1)" }),
+                    {
+                        action = "get",
+                        status = "incomplete",
+                        questid = 33813,
+                        npcid = 111908,
+                        mapID = 539,
+                        x = 0.5179,
+                        y = 0.3253,
+                        text =
+                        "Collect Draenei Bucket (0/1)"
+                    }),
             },
             expected = {
                 title = "Collect Draenei Bucket (0/1)",
@@ -1994,8 +2707,17 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "click", npcid = 231855, text = "Click Garrison Blueprint: Barracks" }),
                 makeFact(2,
-                    { action = "q", status = "incomplete", questid = 34587, mapID = 582, x = 0.4518, y = 0.4045, text =
-                    "Find the Blueprints", tooltip = "Find the Blueprints" }),
+                    {
+                        action = "q",
+                        status = "incomplete",
+                        questid = 34587,
+                        mapID = 582,
+                        x = 0.4518,
+                        y = 0.4045,
+                        text =
+                        "Find the Blueprints",
+                        tooltip = "Find the Blueprints"
+                    }),
             },
             expected = {
                 title = "Find the Blueprints",
@@ -2026,8 +2748,17 @@ local function BuildCases()
                 makeFact(2, { tooltip = "Use it on the blue fire." }),
                 makeFact(3, { tooltip = "Inside the building." }),
                 makeFact(4,
-                    { action = "q", status = "incomplete", questid = 33813, mapID = 539, x = 0.5209, y = 0.3286, text =
-                    "Douse the Bookshelf Fire", tooltip = "Douse the Bookshelf Fire" }),
+                    {
+                        action = "q",
+                        status = "incomplete",
+                        questid = 33813,
+                        mapID = 539,
+                        x = 0.5209,
+                        y = 0.3286,
+                        text =
+                        "Douse the Bookshelf Fire",
+                        tooltip = "Douse the Bookshelf Fire"
+                    }),
             },
             expected = {
                 title = "Douse the Bookshelf Fire",
@@ -2056,8 +2787,17 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "click", text = "Click Charged Resonance Crystal" }),
                 makeFact(2,
-                    { action = "havebuff", status = "incomplete", questid = 34780, mapID = 539, x = 0.5680, y = 0.3428, text =
-                    "Carry the Crystal", tooltip = "Carry the Crystal" }),
+                    {
+                        action = "havebuff",
+                        status = "incomplete",
+                        questid = 34780,
+                        mapID = 539,
+                        x = 0.5680,
+                        y = 0.3428,
+                        text =
+                        "Carry the Crystal",
+                        tooltip = "Carry the Crystal"
+                    }),
             },
             expected = {
                 title = "Carry the Crystal",
@@ -2088,8 +2828,17 @@ local function BuildCases()
                 makeFact(1, { action = "click", text = "Click Sturdy Chest" }),
                 makeFact(2, { tooltip = "Behind the rocks." }),
                 makeFact(3,
-                    { action = "q", status = "incomplete", questid = 83677, mapID = 2302, x = 0.4104, y = 0.4553, text =
-                    "Loot the Treasure", tooltip = "Loot the Treasure" }),
+                    {
+                        action = "q",
+                        status = "incomplete",
+                        questid = 83677,
+                        mapID = 2302,
+                        x = 0.4104,
+                        y = 0.4553,
+                        text =
+                        "Loot the Treasure",
+                        tooltip = "Loot the Treasure"
+                    }),
             },
             expected = {
                 title = "Click the Portal to Stormwind City",
@@ -2118,8 +2867,16 @@ local function BuildCases()
                 makeFact(1, { action = "kill", text = "Kill Daetan Swiftplume" }),
                 makeFact(2, { action = "get", text = "Collect Noblegarden Trinket (0)" }),
                 makeFact(3,
-                    { action = "accept", status = "incomplete", questid = 10394, mapID = 37, x = 0.3039, y = 0.9137, text =
-                    "Accept 'Disruption - Forge Camp: Mageddon'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 10394,
+                        mapID = 37,
+                        x = 0.3039,
+                        y = 0.9137,
+                        text =
+                        "Accept 'Disruption - Forge Camp: Mageddon'"
+                    }),
             },
             expected = {
                 title = "Accept 'Disruption - Forge Camp: Mageddon'",
@@ -2146,8 +2903,16 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "get", text = "Collect Noblegarden Trinket (0)" }),
                 makeFact(2,
-                    { action = "accept", status = "incomplete", questid = 10394, mapID = 37, x = 0.3039, y = 0.9137, text =
-                    "Accept 'Disruption - Forge Camp: Mageddon'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 10394,
+                        mapID = 37,
+                        x = 0.3039,
+                        y = 0.9137,
+                        text =
+                        "Accept 'Disruption - Forge Camp: Mageddon'"
+                    }),
             },
             expected = {
                 title = "Accept 'Disruption - Forge Camp: Mageddon'",
@@ -2175,8 +2940,16 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Commander Althea" }),
                 makeFact(2,
-                    { action = "accept", status = "incomplete", questid = 3001, mapID = 100, x = 0.1000, y = 0.2000, text =
-                    "Accept 'Quest A'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 3001,
+                        mapID = 100,
+                        x = 0.1000,
+                        y = 0.2000,
+                        text =
+                        "Accept 'Quest A'"
+                    }),
             },
             expected = {
                 title = "Accept 'Quest A'",
@@ -2211,11 +2984,29 @@ local function BuildCases()
                     { action = "text", text = "Kill enemies around this area", tooltip = "Kill enemies around this area" }),
                 makeFact(2, { tooltip = "Kill enemies as you walk, to clear a path for your allies." }),
                 makeFact(3,
-                    { action = "scenariogoal", status = "complete", questid = 33256, mapID = 539, x = 0.7972, y = 0.4686, text =
-                    "Clear a Path to Karabor Harbor", tooltip = "Clear a Path to Karabor Harbor" }),
+                    {
+                        action = "scenariogoal",
+                        status = "complete",
+                        questid = 33256,
+                        mapID = 539,
+                        x = 0.7972,
+                        y = 0.4686,
+                        text =
+                        "Clear a Path to Karabor Harbor",
+                        tooltip = "Clear a Path to Karabor Harbor"
+                    }),
                 makeFact(4,
-                    { action = "scenariogoal", status = "incomplete", questid = 33256, mapID = 539, x = 0.7972, y = 0.4686, text =
-                    "Meet Yrel at the Karabor Harbor", tooltip = "Meet Yrel at the Karabor Harbor" }),
+                    {
+                        action = "scenariogoal",
+                        status = "incomplete",
+                        questid = 33256,
+                        mapID = 539,
+                        x = 0.7972,
+                        y = 0.4686,
+                        text =
+                        "Meet Yrel at the Karabor Harbor",
+                        tooltip = "Meet Yrel at the Karabor Harbor"
+                    }),
             },
             expected = {
                 title = "Meet Yrel at the Karabor Harbor",
@@ -2244,14 +3035,38 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Warden Thelassa" }),
                 makeFact(2,
-                    { action = "accept", status = "incomplete", questid = 9001, mapID = 100, x = 0.5000, y = 0.5000, text =
-                    "Accept 'Quest A'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 9001,
+                        mapID = 100,
+                        x = 0.5000,
+                        y = 0.5000,
+                        text =
+                        "Accept 'Quest A'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "complete", questid = 9002, mapID = 100, x = 0.5000, y = 0.5000, text =
-                    "Accepted 'Quest B'" }),
+                    {
+                        action = "accept",
+                        status = "complete",
+                        questid = 9002,
+                        mapID = 100,
+                        x = 0.5000,
+                        y = 0.5000,
+                        text =
+                        "Accepted 'Quest B'"
+                    }),
                 makeFact(4,
-                    { action = "accept", status = "incomplete", questid = 9003, mapID = 100, x = 0.5000, y = 0.5000, text =
-                    "Accept 'Quest C'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 9003,
+                        mapID = 100,
+                        x = 0.5000,
+                        y = 0.5000,
+                        text =
+                        "Accept 'Quest C'"
+                    }),
             },
             expected = {
                 title = "Accept 'Quest A'",
@@ -2279,14 +3094,38 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Overseer Vinara" }),
                 makeFact(2,
-                    { action = "turnin", status = "incomplete", questid = 9101, mapID = 101, x = 0.3000, y = 0.4000, text =
-                    "Turn in 'Quest A'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 9101,
+                        mapID = 101,
+                        x = 0.3000,
+                        y = 0.4000,
+                        text =
+                        "Turn in 'Quest A'"
+                    }),
                 makeFact(3,
-                    { action = "turnin", status = "complete", questid = 9102, mapID = 101, x = 0.3000, y = 0.4000, text =
-                    "Turned in 'Quest B'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 9102,
+                        mapID = 101,
+                        x = 0.3000,
+                        y = 0.4000,
+                        text =
+                        "Turned in 'Quest B'"
+                    }),
                 makeFact(4,
-                    { action = "turnin", status = "incomplete", questid = 9103, mapID = 101, x = 0.3000, y = 0.4000, text =
-                    "Turn in 'Quest C'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 9103,
+                        mapID = 101,
+                        x = 0.3000,
+                        y = 0.4000,
+                        text =
+                        "Turn in 'Quest C'"
+                    }),
             },
             expected = {
                 title = "Turn in 'Quest A'",
@@ -2314,14 +3153,38 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Sergeant Aldric" }),
                 makeFact(2,
-                    { action = "accept", status = "complete", questid = 9201, mapID = 102, x = 0.6000, y = 0.2000, text =
-                    "Accept 'Quest A'" }),
+                    {
+                        action = "accept",
+                        status = "complete",
+                        questid = 9201,
+                        mapID = 102,
+                        x = 0.6000,
+                        y = 0.2000,
+                        text =
+                        "Accept 'Quest A'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "incomplete", questid = 9202, mapID = 102, x = 0.6000, y = 0.2000, text =
-                    "Accept 'Quest B'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 9202,
+                        mapID = 102,
+                        x = 0.6000,
+                        y = 0.2000,
+                        text =
+                        "Accept 'Quest B'"
+                    }),
                 makeFact(4,
-                    { action = "accept", status = "incomplete", questid = 9203, mapID = 102, x = 0.6000, y = 0.2000, text =
-                    "Accept 'Quest C'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 9203,
+                        mapID = 102,
+                        x = 0.6000,
+                        y = 0.2000,
+                        text =
+                        "Accept 'Quest C'"
+                    }),
             },
             expected = {
                 title = "Accept 'Quest B'",
@@ -2349,11 +3212,27 @@ local function BuildCases()
             },
             facts = {
                 makeFact(1,
-                    { action = "accept", status = "complete", questid = 9301, mapID = 103, x = 0.7500, y = 0.3500, text =
-                    "Accept 'Quest A'" }),
+                    {
+                        action = "accept",
+                        status = "complete",
+                        questid = 9301,
+                        mapID = 103,
+                        x = 0.7500,
+                        y = 0.3500,
+                        text =
+                        "Accept 'Quest A'"
+                    }),
                 makeFact(2,
-                    { action = "accept", status = "incomplete", questid = 9302, mapID = 103, x = 0.7000, y = 0.3000, text =
-                    "Accept 'Quest B'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 9302,
+                        mapID = 103,
+                        x = 0.7000,
+                        y = 0.3000,
+                        text =
+                        "Accept 'Quest B'"
+                    }),
             },
             expected = {
                 title = "Accept 'Quest B'",
@@ -2381,14 +3260,38 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Spiritwalker Yalna" }),
                 makeFact(2,
-                    { action = "accept", status = "incomplete", questid = 9401, mapID = 104, x = 0.4000, y = 0.6000, text =
-                    "Accept 'Quest A'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 9401,
+                        mapID = 104,
+                        x = 0.4000,
+                        y = 0.6000,
+                        text =
+                        "Accept 'Quest A'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "incomplete", questid = 9402, mapID = 104, x = 0.4000, y = 0.6000, text =
-                    "Accept 'Quest B'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 9402,
+                        mapID = 104,
+                        x = 0.4000,
+                        y = 0.6000,
+                        text =
+                        "Accept 'Quest B'"
+                    }),
                 makeFact(4,
-                    { action = "accept", status = "incomplete", questid = 9403, mapID = 104, x = 0.4000, y = 0.6000, text =
-                    "Accept 'Quest C'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 9403,
+                        mapID = 104,
+                        x = 0.4000,
+                        y = 0.6000,
+                        text =
+                        "Accept 'Quest C'"
+                    }),
             },
             expected = {
                 title = "Accept 'Quest A'",
@@ -2415,14 +3318,38 @@ local function BuildCases()
             },
             facts = {
                 makeFact(1,
-                    { action = "accept", status = "complete", questid = 9501, mapID = 105, x = 0.2000, y = 0.8000, text =
-                    "Accept 'Quest A'" }),
+                    {
+                        action = "accept",
+                        status = "complete",
+                        questid = 9501,
+                        mapID = 105,
+                        x = 0.2000,
+                        y = 0.8000,
+                        text =
+                        "Accept 'Quest A'"
+                    }),
                 makeFact(2,
-                    { action = "accept", status = "complete", questid = 9502, mapID = 105, x = 0.2000, y = 0.8000, text =
-                    "Accept 'Quest B'" }),
+                    {
+                        action = "accept",
+                        status = "complete",
+                        questid = 9502,
+                        mapID = 105,
+                        x = 0.2000,
+                        y = 0.8000,
+                        text =
+                        "Accept 'Quest B'"
+                    }),
                 makeFact(3,
-                    { action = "accept", status = "complete", questid = 9503, mapID = 105, x = 0.2000, y = 0.8000, text =
-                    "Accept 'Quest C'" }),
+                    {
+                        action = "accept",
+                        status = "complete",
+                        questid = 9503,
+                        mapID = 105,
+                        x = 0.2000,
+                        y = 0.8000,
+                        text =
+                        "Accept 'Quest C'"
+                    }),
             },
             expected = {
                 title = EXPECT_NIL,
@@ -2451,8 +3378,17 @@ local function BuildCases()
                     { status = "passive", tooltip = "Use it when he is almost finished casting Astral Annihilation." }),
                 makeFact(4, { status = "passive", tooltip = "It will launch you up, to avoid taking damage." }),
                 makeFact(5,
-                    { action = "kill", status = "incomplete", questid = 34980, npcid = 80335, mapID = 535, x = 0.6399, y = 0.8179, text =
-                    "Kill Witch Lord Morkurk" }),
+                    {
+                        action = "kill",
+                        status = "incomplete",
+                        questid = 34980,
+                        npcid = 80335,
+                        mapID = 535,
+                        x = 0.6399,
+                        y = 0.8179,
+                        text =
+                        "Kill Witch Lord Morkurk"
+                    }),
             },
             expected = {
                 title = "Kill Witch Lord Morkurk",
@@ -2483,8 +3419,16 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", text = "Talk to Healer Moswen" }),
                 makeFact(2,
-                    { action = "accept", status = "incomplete", questid = 9601, mapID = 106, x = 0.5500, y = 0.5500, text =
-                    "Accept 'Quest A'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 9601,
+                        mapID = 106,
+                        x = 0.5500,
+                        y = 0.5500,
+                        text =
+                        "Accept 'Quest A'"
+                    }),
             },
             expected = {
                 title = "Accept 'Quest A'",
@@ -2534,17 +3478,49 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", npcid = 84131, text = "Talk to Rexxar" }),
                 makeFact(2,
-                    { action = "turnin", status = "incomplete", questid = 36223, mapID = 543, x = 0.4394, y = 0.4887, text =
-                    "Turn in 'Leave Every Soldier Behind'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 36223,
+                        mapID = 543,
+                        x = 0.4394,
+                        y = 0.4887,
+                        text =
+                        "Turn in 'Leave Every Soldier Behind'"
+                    }),
                 makeFact(3,
-                    { action = "turnin", status = "complete", questid = 35128, mapID = 543, x = 0.4394, y = 0.4887, text =
-                    "Turned in 'Fair Warning'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 35128,
+                        mapID = 543,
+                        x = 0.4394,
+                        y = 0.4887,
+                        text =
+                        "Turned in 'Fair Warning'"
+                    }),
                 makeFact(4,
-                    { action = "turnin", status = "complete", questid = 35210, mapID = 543, x = 0.4394, y = 0.4887, text =
-                    "Turned in 'A Great Escape'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 35210,
+                        mapID = 543,
+                        x = 0.4394,
+                        y = 0.4887,
+                        text =
+                        "Turned in 'A Great Escape'"
+                    }),
                 makeFact(5,
-                    { action = "accept", status = "incomplete", questid = 35139, mapID = 543, x = 0.4394, y = 0.4887, text =
-                    "Accept 'Eye in the Sky'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 35139,
+                        mapID = 543,
+                        x = 0.4394,
+                        y = 0.4887,
+                        text =
+                        "Accept 'Eye in the Sky'"
+                    }),
             },
             expected = {
                 title = "Accept 'Eye in the Sky'",
@@ -2584,17 +3560,49 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", npcid = 84131, text = "Talk to Rexxar" }),
                 makeFact(2,
-                    { action = "turnin", status = "complete", questid = 36223, mapID = 543, x = 0.4394, y = 0.4887, text =
-                    "Turned in 'Leave Every Soldier Behind'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 36223,
+                        mapID = 543,
+                        x = 0.4394,
+                        y = 0.4887,
+                        text =
+                        "Turned in 'Leave Every Soldier Behind'"
+                    }),
                 makeFact(3,
-                    { action = "turnin", status = "complete", questid = 35128, mapID = 543, x = 0.4394, y = 0.4887, text =
-                    "Turned in 'Fair Warning'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 35128,
+                        mapID = 543,
+                        x = 0.4394,
+                        y = 0.4887,
+                        text =
+                        "Turned in 'Fair Warning'"
+                    }),
                 makeFact(4,
-                    { action = "turnin", status = "complete", questid = 35210, mapID = 543, x = 0.4394, y = 0.4887, text =
-                    "Turned in 'A Great Escape'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 35210,
+                        mapID = 543,
+                        x = 0.4394,
+                        y = 0.4887,
+                        text =
+                        "Turned in 'A Great Escape'"
+                    }),
                 makeFact(5,
-                    { action = "accept", status = "incomplete", questid = 35139, mapID = 543, x = 0.4394, y = 0.4887, text =
-                    "Accept 'Eye in the Sky'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 35139,
+                        mapID = 543,
+                        x = 0.4394,
+                        y = 0.4887,
+                        text =
+                        "Accept 'Eye in the Sky'"
+                    }),
             },
             expected = {
                 title = "Accept 'Eye in the Sky'",
@@ -2635,18 +3643,50 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", npcid = 84131, text = "Talk to Rexxar" }),
                 makeFact(2,
-                    { action = "turnin", status = "complete", questid = 36223, mapID = 543, x = 0.4394, y = 0.4887, text =
-                    "Turned in 'Leave Every Soldier Behind'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 36223,
+                        mapID = 543,
+                        x = 0.4394,
+                        y = 0.4887,
+                        text =
+                        "Turned in 'Leave Every Soldier Behind'"
+                    }),
                 makeFact(3, { action = "emote", text = "Perform an unrelated action" }),
                 makeFact(4,
-                    { action = "turnin", status = "complete", questid = 35128, mapID = 543, x = 0.4394, y = 0.4887, text =
-                    "Turned in 'Fair Warning'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 35128,
+                        mapID = 543,
+                        x = 0.4394,
+                        y = 0.4887,
+                        text =
+                        "Turned in 'Fair Warning'"
+                    }),
                 makeFact(5,
-                    { action = "turnin", status = "complete", questid = 35210, mapID = 543, x = 0.4394, y = 0.4887, text =
-                    "Turned in 'A Great Escape'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 35210,
+                        mapID = 543,
+                        x = 0.4394,
+                        y = 0.4887,
+                        text =
+                        "Turned in 'A Great Escape'"
+                    }),
                 makeFact(6,
-                    { action = "accept", status = "incomplete", questid = 35139, mapID = 543, x = 0.4394, y = 0.4887, text =
-                    "Accept 'Eye in the Sky'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 35139,
+                        mapID = 543,
+                        x = 0.4394,
+                        y = 0.4887,
+                        text =
+                        "Accept 'Eye in the Sky'"
+                    }),
             },
             expected = {
                 title = "Accept 'Eye in the Sky'",
@@ -2686,20 +3726,60 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", npcid = 82476, text = "Talk to Khaano" }),
                 makeFact(2,
-                    { action = "turnin", status = "incomplete", questid = 35640, mapID = 543, x = 0.5826, y = 0.5990, text =
-                    "Turn in 'Vengeance for the Fallen'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 35640,
+                        mapID = 543,
+                        x = 0.5826,
+                        y = 0.5990,
+                        text =
+                        "Turn in 'Vengeance for the Fallen'"
+                    }),
                 makeFact(3,
-                    { action = "turnin", status = "complete", questid = 35633, mapID = 543, x = 0.5826, y = 0.5990, text =
-                    "Turned in 'Scout Forensics'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 35633,
+                        mapID = 543,
+                        x = 0.5826,
+                        y = 0.5990,
+                        text =
+                        "Turned in 'Scout Forensics'"
+                    }),
                 makeFact(4,
-                    { action = "turnin", status = "complete", questid = 35642, mapID = 543, x = 0.5826, y = 0.5990, text =
-                    "Turned in 'Mysterious Pod'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 35642,
+                        mapID = 543,
+                        x = 0.5826,
+                        y = 0.5990,
+                        text =
+                        "Turned in 'Mysterious Pod'"
+                    }),
                 makeFact(5,
-                    { action = "accept", status = "incomplete", questid = 35644, mapID = 543, x = 0.5826, y = 0.5990, text =
-                    "Accept 'Mercy for the Living'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 35644,
+                        mapID = 543,
+                        x = 0.5826,
+                        y = 0.5990,
+                        text =
+                        "Accept 'Mercy for the Living'"
+                    }),
                 makeFact(6,
-                    { action = "accept", status = "incomplete", questid = 35645, mapID = 543, x = 0.5826, y = 0.5990, text =
-                    "Accept 'The Secret of the Fungus'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 35645,
+                        mapID = 543,
+                        x = 0.5826,
+                        y = 0.5990,
+                        text =
+                        "Accept 'The Secret of the Fungus'"
+                    }),
             },
             expected = {
                 title = "Turn in 'Vengeance for the Fallen'",
@@ -2739,20 +3819,60 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", npcid = 82476, text = "Talk to Khaano" }),
                 makeFact(2,
-                    { action = "turnin", status = "incomplete", questid = 35640, mapID = 543, x = 0.5826, y = 0.5990, text =
-                    "Turn in 'Vengeance for the Fallen'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 35640,
+                        mapID = 543,
+                        x = 0.5826,
+                        y = 0.5990,
+                        text =
+                        "Turn in 'Vengeance for the Fallen'"
+                    }),
                 makeFact(3,
-                    { action = "turnin", status = "complete", questid = 35633, mapID = 543, x = 0.5826, y = 0.5990, text =
-                    "Turned in 'Scout Forensics'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 35633,
+                        mapID = 543,
+                        x = 0.5826,
+                        y = 0.5990,
+                        text =
+                        "Turned in 'Scout Forensics'"
+                    }),
                 makeFact(4,
-                    { action = "turnin", status = "complete", questid = 35642, mapID = 543, x = 0.5826, y = 0.5990, text =
-                    "Turned in 'Mysterious Pod'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 35642,
+                        mapID = 543,
+                        x = 0.5826,
+                        y = 0.5990,
+                        text =
+                        "Turned in 'Mysterious Pod'"
+                    }),
                 makeFact(5,
-                    { action = "accept", status = "incomplete", questid = 35644, mapID = 543, x = 0.5826, y = 0.5990, text =
-                    "Accept 'Mercy for the Living'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 35644,
+                        mapID = 543,
+                        x = 0.5826,
+                        y = 0.5990,
+                        text =
+                        "Accept 'Mercy for the Living'"
+                    }),
                 makeFact(6,
-                    { action = "accept", status = "incomplete", questid = 35645, mapID = 543, x = 0.5826, y = 0.5990, text =
-                    "Accept 'The Secret of the Fungus'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 35645,
+                        mapID = 543,
+                        x = 0.5826,
+                        y = 0.5990,
+                        text =
+                        "Accept 'The Secret of the Fungus'"
+                    }),
             },
             expected = {
                 title = "Accept 'Mercy for the Living'",
@@ -2793,18 +3913,50 @@ local function BuildCases()
             facts = {
                 makeFact(1, { action = "talk", npcid = 82476, text = "Talk to Khaano" }),
                 makeFact(2,
-                    { action = "turnin", status = "incomplete", questid = 35640, mapID = 543, x = 0.5826, y = 0.5990, text =
-                    "Turn in 'Vengeance for the Fallen'" }),
+                    {
+                        action = "turnin",
+                        status = "incomplete",
+                        questid = 35640,
+                        mapID = 543,
+                        x = 0.5826,
+                        y = 0.5990,
+                        text =
+                        "Turn in 'Vengeance for the Fallen'"
+                    }),
                 makeFact(3,
-                    { action = "turnin", status = "complete", questid = 35633, mapID = 543, x = 0.5826, y = 0.5990, text =
-                    "Turned in 'Scout Forensics'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 35633,
+                        mapID = 543,
+                        x = 0.5826,
+                        y = 0.5990,
+                        text =
+                        "Turned in 'Scout Forensics'"
+                    }),
                 makeFact(4, { action = "emote", text = "Perform an unrelated action" }),
                 makeFact(5,
-                    { action = "turnin", status = "complete", questid = 35642, mapID = 543, x = 0.5826, y = 0.5990, text =
-                    "Turned in 'Mysterious Pod'" }),
+                    {
+                        action = "turnin",
+                        status = "complete",
+                        questid = 35642,
+                        mapID = 543,
+                        x = 0.5826,
+                        y = 0.5990,
+                        text =
+                        "Turned in 'Mysterious Pod'"
+                    }),
                 makeFact(6,
-                    { action = "accept", status = "incomplete", questid = 35644, mapID = 543, x = 0.5826, y = 0.5990, text =
-                    "Accept 'Mercy for the Living'" }),
+                    {
+                        action = "accept",
+                        status = "incomplete",
+                        questid = 35644,
+                        mapID = 543,
+                        x = 0.5826,
+                        y = 0.5990,
+                        text =
+                        "Accept 'Mercy for the Living'"
+                    }),
             },
             expected = {
                 title = "Accept 'Mercy for the Living'",

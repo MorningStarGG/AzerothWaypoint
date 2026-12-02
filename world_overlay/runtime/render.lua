@@ -121,7 +121,7 @@ end
 
 local function GetGlowingGemsGlowDefaults()
     local specs = PlaqueAnimations and PlaqueAnimations.GetSpec and
-    PlaqueAnimations.GetSpec(C.WORLD_OVERLAY_PLAQUE_GLOWING_GEMS) or nil
+        PlaqueAnimations.GetSpec(C.WORLD_OVERLAY_PLAQUE_GLOWING_GEMS) or nil
     if type(specs) ~= "table" then
         return DEFAULT_PINPOINT_PULSE
     end
@@ -770,7 +770,7 @@ local function ResolveWaypointBeaconVisualState(elapsed)
     local cache = _frameCache.waypoint
     local beaconStyle = _settings.worldOverlayBeaconStyle or C.WORLD_OVERLAY_BEACON_STYLE_BEACON
     local showBeacon = beaconStyle ~= C.WORLD_OVERLAY_BEACON_STYLE_OFF and overlay.waypoint and
-    overlay.waypoint.Beacon ~= nil
+        overlay.waypoint.Beacon ~= nil
     local beaconBaseOnly = beaconStyle == C.WORLD_OVERLAY_BEACON_STYLE_BASE
 
     if not beaconBaseOnly and beaconStyle == C.WORLD_OVERLAY_BEACON_STYLE_DISTANCE then

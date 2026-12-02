@@ -309,7 +309,6 @@ local function ApplySettings()
     if settings.enabled and API.GetRuntime() then controller:Attach() else controller:Detach() end
     cloak:Apply(NativeFrames(), settings.hideNative and API.GetRuntime() ~= nil)
     if module and Common.HeaderStyle then Common.HeaderStyle.Refresh(module) end
-    if type(NS.MaybeShowRXPArrowRecommendationPopup) == "function" then NS.MaybeShowRXPArrowRecommendationPopup() end
 end
 
 local function PrintChat(s, mode)
@@ -330,7 +329,6 @@ API.Subscribe(function(s, changed)
     if changed and Settings().enabled then controller:Attach() end
     if changed then
         OutputChat(s)
-        if type(NS.MaybeShowRXPArrowRecommendationPopup) == "function" then NS.MaybeShowRXPArrowRecommendationPopup() end
     end
     cloak:Apply(NativeFrames(), Settings().hideNative and API.GetRuntime() ~= nil)
 end)
@@ -437,43 +435,9 @@ NS.RegisterGuideTrackerViewerProvider("rxp", {
     isAttached = function() return controller:IsAttached() end
 })
 
--- Only the explicit button changes RXP's arrow preference. Dismissing the
--- prompt remembers the choice per character, just like the other guides.
-local PROMPT = "AWP_RXP_ARROW_RECOMMENDATION"
-NS.MaybeShowRXPArrowRecommendationPopup = NS.Internal.StartupNotices.RegisterArrow(PROMPT, {
-    deferCombat = true,
-    check = function()
-        local rxp = API.GetRuntime()
-        if not rxp or not rxp.settings or not rxp.settings.profile or rxp.settings.profile.disableArrow then return false end
-        local snapshot = API.GetSnapshot()
-        if snapshot.state ~= "ready" or not snapshot.id then return false end
-        local db = AzerothWaypointCharDB
-        if not db or db.rxpArrowPromptShown or not NS.IsRoutingEnabled() then return false end
-        if not (Settings().enabled or NS.GetActiveGuideProvider() == "rxp") then return false end
-        return true
-    end,
-    dialog = {
-        text = "AWP is navigating RestedXP guide targets. Turn off RestedXP's own arrow to avoid duplicate arrows?",
-        button1 = "Turn Off RestedXP Arrow",
-        button2 = "Keep Enabled",
-        timeout = 0,
-        whileDead = true,
-        hideOnEscape = true,
-        OnAccept = function()
-            local current = API.GetRuntime()
-            if current and current.settings then
-                current.settings.profile.disableArrow = true; if current.arrowFrame then current.arrowFrame:Hide() end
-            end
-            AzerothWaypointCharDB.rxpArrowPromptShown = true
-        end,
-        OnCancel = function() AzerothWaypointCharDB.rxpArrowPromptShown = true end,
-    },
-})
-
 local watcher = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "ADDON_LOADED" }) do watcher:RegisterEvent(event) end
 watcher:SetScript("OnEvent", function(_, event, name)
     if event == "ADDON_LOADED" and name ~= "RXPGuides" then return end
     ApplySettings()
-    if C_Timer and C_Timer.After then C_Timer.After(2, NS.MaybeShowRXPArrowRecommendationPopup) end
 end)

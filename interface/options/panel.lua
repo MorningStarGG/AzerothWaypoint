@@ -5,13 +5,13 @@
 -- Hosts the standalone settings canvas, remembers its position and opens it
 -- from Blizzard's options.
 
-local NS = _G.AzerothWaypointNS
-local C = NS.Constants
-local M = NS.Internal.Interface.options
+local NS               = _G.AzerothWaypointNS
+local C                = NS.Constants
+local M                = NS.Internal.Interface.options
 
-local CreateFrame = _G.CreateFrame
-local UIParent    = _G.UIParent
-local C_Timer     = _G.C_Timer
+local CreateFrame      = _G.CreateFrame
+local UIParent         = _G.UIParent
+local C_Timer          = _G.C_Timer
 
 local standaloneCanvas = nil
 

@@ -95,7 +95,7 @@ local INTEGRATIONS = {
         url = "https://www.curseforge.com/wow/addons/tomtom",
         summary = "The only required addon. TomTom provides the on-screen navigation arrow and waypoint support.",
         bullets = {
-            "AWP manages navigation, your chosen routing backend plans the route, and TomTom shows the way.",
+            "AWP manages navigation, your chosen travel planner finds the route, and TomTom shows the way.",
             "Use TomTom /way commands or imported waypoint lists with AWP routing and queues.",
             "Customize the arrow with AWP skins or use TomTom's original look.",
         },
@@ -247,7 +247,7 @@ local INTEGRATIONS = {
         bullets = {
             "Configure travel, class teleports and walking preferences in Polestar. Detailed terrain paths require appropriate navigation data.",
             "Supports probable flight paths and spells.",
-            "Accept the follower-arrow recommendation to use AWP navigation instead of Polestar's arrow. Polestar's own arrow preferences apply again when AWP routing is disabled.",
+            "Choose Hide Polestar's arrow while followed in Settings > Navigation Compatibility to avoid a second arrow while AWP shows Polestar's destination.",
         },
     },
     {
@@ -320,7 +320,7 @@ local INTEGRATIONS = {
         summary = "Dedicated Tracker Viewer support on Forever, with guides displayed above Questie's quests.",
         bullets = {
             "Enable Questie's tracker to use it for your Guide Viewers.",
-            "Enable Always Show Tracker in Questie to keep guides visible even when no quests are tracked.",
+            "Enable Show Header For Empty Tracker in Questie to keep guides visible even when no quests are tracked.",
         },
     },
     {

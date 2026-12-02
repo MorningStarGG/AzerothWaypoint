@@ -600,8 +600,20 @@ local function FeedPhaseState(hash, addon, ctx)
     return true
 end
 
+local function FeedTaxiNodeState(hash, ctx, seen, id)
+    if id ~= nil and seen[id] then return true end
+    if id ~= nil then seen[id] = true end
+    FeedValue(hash, id)
+    local ok, reason = FeedFunctionResult(hash, "flightFound", ctx.flightNodeFound, id)
+    if not ok then return false, reason end
+    return FeedFunctionResult(hash, "flightUsable", ctx.flightUsable, id)
+end
+
 local function FeedAuthoredEdgeState(hash, addon, ctx)
     local edges = type(addon.Edges) == "table" and addon.Edges or {}
+    -- Node eligibility and fares are live, but each fact is shared by all
+    -- flight edges using that node during this snapshot.
+    local taxiNodes, taxiOrigins = {}, {}
     FeedText(hash, "authoredEdges")
     FeedValue(hash, #edges)
     for index = 1, #edges do
@@ -616,19 +628,21 @@ local function FeedAuthoredEdgeState(hash, addon, ctx)
             FeedValue(hash, available == true)
         end
         if edge.method == "taxi" then
-            local reason
             FeedText(hash, "taxi")
             FeedValue(hash, index)
-            ok, reason = FeedFunctionResult(hash, "flightFromFound", ctx.flightNodeFound, edge.from)
+            FeedValue(hash, edge.from)
+            FeedValue(hash, edge.to)
+            local reason
+            ok, reason = FeedTaxiNodeState(hash, ctx, taxiNodes, edge.from)
             if not ok then return false, reason end
-            ok, reason = FeedFunctionResult(hash, "flightToFound", ctx.flightNodeFound, edge.to)
+            ok, reason = FeedTaxiNodeState(hash, ctx, taxiNodes, edge.to)
             if not ok then return false, reason end
-            ok, reason = FeedFunctionResult(hash, "flightFromUsable", ctx.flightUsable, edge.from)
-            if not ok then return false, reason end
-            ok, reason = FeedFunctionResult(hash, "flightToUsable", ctx.flightUsable, edge.to)
-            if not ok then return false, reason end
-            ok, reason = FeedFunctionResult(hash, "fareFactor", ctx.fareFactor, edge.from)
-            if not ok then return false, reason end
+            local origin = edge.from
+            if origin == nil or not taxiOrigins[origin] then
+                if origin ~= nil then taxiOrigins[origin] = true end
+                ok, reason = FeedFunctionResult(hash, "fareFactor", ctx.fareFactor, origin)
+                if not ok then return false, reason end
+            end
         end
     end
     return true
@@ -637,7 +651,7 @@ end
 local function BuildStateFingerprint(addon, ctx)
     if type(addon) ~= "table" or type(ctx) ~= "table" then return nil, "state unavailable" end
     local hash = NewStateHash()
-    FeedText(hash, "mapzeroth2")
+    FeedText(hash, "mapzeroth3")
     FeedValue(hash, addon.World and addon.World.generation)
     for index = 1, #CONTEXT_STATE_FIELDS do
         local key = CONTEXT_STATE_FIELDS[index]

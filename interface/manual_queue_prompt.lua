@@ -12,7 +12,9 @@ local FW = NS.Internal.Interface.Framework
 local manualQueuePrompt
 local pendingChoiceCallback
 local CHOICE_BUTTON_STYLE = {
-    height = 28, labelInsetLeft = 8, labelInsetRight = 8,
+    height = 28,
+    labelInsetLeft = 8,
+    labelInsetRight = 8,
     bgColor = { 0.045, 0.033, 0.025, 0.96 },
     borderColor = { 0.62, 0.42, 0.18, 0.50 },
     insetColor = { 0.018, 0.014, 0.012, 0.94 },

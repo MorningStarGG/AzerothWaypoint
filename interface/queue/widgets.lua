@@ -153,7 +153,6 @@ function M.LayoutDetailHeaderIdentity(content, iconShown)
     end
 end
 
-
 function M.GetScrollContentWidth(scrollFrame, minimumWidth)
     local width = type(scrollFrame) == "table" and scrollFrame:GetWidth() or 0
     return math.max(math.floor(width or 0), minimumWidth or 1)
@@ -201,7 +200,9 @@ local function UpdateSectionArt(row, isSection)
         end
     elseif isSection then
         appearance.RegisterVisual(row, {
-            kind = "sectionHeader", surface = "windows.queue", useNativeArt = false,
+            kind = "sectionHeader",
+            surface = "windows.queue",
+            useNativeArt = false,
             regions = { row.bg, row:GetHighlightTexture() },
         })
     end
@@ -225,7 +226,6 @@ function M.UpdateSectionAppearance(row, collapsed, onClick)
     button:Show()
     return button
 end
-
 
 function M.CreateContextMenuButton(rootDescription, text, callback, enabled)
     local elementDescription = rootDescription:CreateButton(text, callback)

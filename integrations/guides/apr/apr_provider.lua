@@ -164,17 +164,29 @@ local actionNames = {
 }
 local observation = R.CreateObservation()
 local hiddenProfessionStep, professionRevision = nil, 0
-local recoveryRevision = 0
-local function Changed()
+local observedNativeStep
+local AddQuestFactID = R.AddQuestFactID
+local ObserveQuestFacts = R.CreateQuestFactObserver(function(push, id)
+    local apr = GetAPR()
+    local entry = apr.ActiveQuests and apr.ActiveQuests[id]
+    push(entry ~= nil)
+    push(type(entry) == "table" and entry.status)
+    if apr.Contains then push(apr:Contains(apr.BonusObj, id)) end
+end)
+
+local function Changed(checkQuests)
     local a = GetAPR()
+    local profile = a and a.settings and a.settings.profile
     observation:Begin()
     observation:Push(a and a.ActiveRoute)
     observation:Push(a and GetCurrentStepIndex(a))
-    observation:Push(a and a.settings and a.settings.profile and a.settings.profile.enableAddon)
+    observation:Push(profile and profile.enableAddon)
     observation:Push(a and a.startupQuestStatePending)
-    observation:Push(a and a.settings and a.settings.profile and a.settings.profile.currentStepShow)
+    observation:Push(profile and profile.currentStepShow)
     observation:Push(professionRevision)
-    observation:Push(recoveryRevision)
+    observation:Push(a and a.routeValidationPending)
+    observation:Push(a and a.routeValidationFailed)
+    observation:Push(R.Call(a, "IsTemporaryRouteActive"))
     local runtime = a and a.runtimeRouteStep and a.runtimeRouteStep.step
     observation:Push(runtime and runtime.NoArrow)
     if Navigation then
@@ -194,7 +206,9 @@ local function Changed()
         end
     end
     if type(C_Map) == "table" and C_Map.GetBestMapForUnit then observation:Push(C_Map.GetBestMapForUnit("player")) end
-    return observation:Finish()
+    local changed = observation:Finish()
+    return changed or (checkQuests and a ~= nil and not a.startupQuestStatePending
+        and (not profile or profile.enableAddon ~= false) and GetCurrentStep(a) ~= observedNativeStep)
 end
 
 local function HasQuest(list, questID)
@@ -261,6 +275,7 @@ local function AddRecoveryRows(a, step, snapshot, main)
         id = tonumber(id)
         if not id or seen[id] then return end
         seen[id] = true
+        AddQuestFactID(snapshot.questFactIDs, id)
         if CanRecover(a, step, id) then ids[#ids + 1] = id end
     end
     for id in pairs(step.Qpart or step.QpartPart or {}) do add(id) end
@@ -346,6 +361,7 @@ end
 
 local function ReadSnapshot()
     hiddenProfessionStep = nil
+    observedNativeStep = nil
     local a = GetAPR()
     if not IsLoaded() or type(a) ~= "table" then return { state = "absent" } end
     local id, index = a.ActiveRoute, GetCurrentStepIndex(a)
@@ -364,10 +380,15 @@ local function ReadSnapshot()
     }
     if state ~= "ready" then return s end
     local step = GetCurrentStep(a)
+    observedNativeStep = step
     if not step then
         s.state = "loading"; return s
     end
     local presentation = APRPresentation.ResolveStep(a, step)
+    local questFacts = {}
+    s.questFactIDs = questFacts
+    AddQuestFactID(questFacts, presentation.primaryQuestID)
+    for _, id in ipairs(presentation.questIDs or {}) do AddQuestFactID(questFacts, id) end
     s.handoffAction = presentation.handoffAction
     s.handoffQuestIDs = s.handoffAction and presentation.questIDs or nil
     local details = (not profile or profile.currentStepShow ~= false) and
@@ -377,12 +398,14 @@ local function ReadSnapshot()
     local main = { title = s.title, ownerStepIndex = index, rows = {} }
     for _, entry in ipairs(details and details.questSteps or {}) do
         local action, status, questID, kind, id = RowFacts(a, step, entry, presentation)
+        AddQuestFactID(questFacts, questID)
         local rows = R.Rows(NativeText(entry.text), nil, action, status)
         for _, row in ipairs(rows) do
             row.tooltipKind, row.tooltipID = kind, id
             row.objectiveKey, row.questID = entry.key, questID; main.rows[#main.rows + 1] = row
         end
         for _, sub in ipairs(entry.subSteps or {}) do
+            AddQuestFactID(questFacts, sub.questID)
             for _, row in ipairs(R.Rows(NativeText(sub.text), nil, "complete")) do
                 row.questID, row.objectiveKey = sub.questID, entry.key
                 main.rows[#main.rows + 1] = row
@@ -424,8 +447,10 @@ local function ReadSnapshot()
         end
     end
     AddRecoveryRows(a, step, s, main)
+    for _, item in ipairs(step.BuyMerchant or {}) do AddQuestFactID(questFacts, item.questID) end
     s.steps[1] = main
     for _, entry in ipairs(details and details.fillerSteps or {}) do
+        AddQuestFactID(questFacts, entry.questID)
         s.steps[#s.steps + 1] = {
             title = "Along the way",
             ownerStepIndex = index,
@@ -437,7 +462,9 @@ local function ReadSnapshot()
     return s
 end
 
-local API = R.Create({ key = PROVIDER, read = ReadSnapshot, changed = Changed, questHandoffs = true })
+local API = R.Create({
+    key = PROVIDER, read = ReadSnapshot, changed = Changed, questHandoffs = true, observeQuestFacts = ObserveQuestFacts
+})
 NS.Internal.APRProvider = API
 API.GetRuntime = GetAPR
 
@@ -711,11 +738,6 @@ watcher:SetScript("OnEvent", function(_, event, addon)
         end
     end
     if IsLoaded() then
-        if event == "QUEST_LOG_UPDATE" then
-            local apr = GetAPR()
-            local step = apr and apr.GetMissingQuestRecoveryTarget and GetCurrentStep(apr)
-            if step and (step.Qpart or step.QpartPart or step.Done) then recoveryRevision = recoveryRevision + 1 end
-        end
         InstallHooks(); API.Schedule(event)
     end
 end)

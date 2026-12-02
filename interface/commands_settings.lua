@@ -51,14 +51,17 @@ end
 
 
 local function usage()
-    NS.Msg("Usage: /awp status | debug | diag | mem | routedump [legs] | routeenv | stepdebug | resolvercases | plaque | waytype")
-    NS.Msg("       /awp options | config | settings | help | changelog")
+    NS.Msg(
+        "Usage: /awp status | debug | diag | mem | routedump [legs] | routeenv | stepdebug | resolvercases | plaque | waytype")
+    NS.Msg("       /awp options | config | settings | compatibility | help | changelog")
     NS.Msg("       " .. getSkinUsage())
-    NS.Msg("       /awp scale <" .. string.format("%.2f", C.SCALE_MIN) .. "-" .. string.format("%.2f", C.SCALE_MAX) .. ">")
+    NS.Msg("       /awp scale <" ..
+        string.format("%.2f", C.SCALE_MIN) .. "-" .. string.format("%.2f", C.SCALE_MAX) .. ">")
     NS.Msg("       /awp routing on|off|toggle")
-    NS.Msg("       /awp backend " .. BACKEND_USAGE)
+    NS.Msg("       /awp planner " .. BACKEND_USAGE)
     NS.Msg("       /awp manualclear on|off|toggle")
-    NS.Msg("       /awp cleardistance <" .. tostring(C.MANUAL_CLEAR_DISTANCE_MIN) .. "-" .. tostring(C.MANUAL_CLEAR_DISTANCE_MAX) .. ">")
+    NS.Msg("       /awp cleardistance <" ..
+        tostring(C.MANUAL_CLEAR_DISTANCE_MIN) .. "-" .. tostring(C.MANUAL_CLEAR_DISTANCE_MAX) .. ">")
     NS.Msg("       /awp trackroute on|off|toggle")
     NS.Msg("       /awp untrackclear on|off|toggle")
     NS.Msg("       /awp questclear on|off|toggle")
@@ -77,7 +80,8 @@ local function usage()
     NS.Msg("       /awp plaque [width] | /awp plaque short [width] | /awp plaque wrap [width] | /awp plaque off")
     NS.Msg("       /awp waytype [help|off|quest <id>|<type>]")
     NS.Msg("       /awp search <type>")
-    NS.Msg("       /awp queue [list|use <id|index>|clear [id|index]|remove <id|index> <item>|move <id|index> <from> <to>|import]")
+    NS.Msg(
+        "       /awp queue [list|use <id|index>|clear [id|index]|remove <id|index> <item>|move <id|index> <from> <to>|import]")
     NS.Msg("       /awp repair")
 end
 
@@ -140,23 +144,27 @@ local function FormatFlightMapAutoTakeMode(mode)
     return "Disabled"
 end
 
+local function ShowTravelPlanners()
+    local effective = type(NS.GetEffectiveBackendID) == "function" and NS.GetEffectiveBackendID() or "direct"
+    NS.Msg("Preferred travel planner:", FormatBackendName(NS.GetDB().routingBackend or "direct"),
+        "Active travel planner:", FormatBackendName(effective))
+end
+
 local function handleBackend(arg)
-    local db = NS.GetDB()
     if BackendCatalog.byID[arg] then
         if not IsBackendAvailable(arg) then
             local backend = arg == "mapzeroth" and NS.RoutingBackend_Mapzeroth or nil
             local status = type(backend) == "table" and type(backend.GetCompatibilityStatus) == "function"
                 and backend.GetCompatibilityStatus() or nil
-            NS.Msg("Backend unavailable:", FormatBackendName(arg), status and status.reason or "")
+            NS.Msg("Travel planner unavailable:", FormatBackendName(arg), status and status.reason or "")
             return
         end
         if type(NS.SetBackend) == "function" and NS.SetBackend(arg) then
-            NS.Msg("Routing backend:", FormatBackendName(arg))
+            NS.Msg("Preferred travel planner:", FormatBackendName(arg))
         end
     else
-        local effective = type(NS.GetEffectiveBackendID) == "function" and NS.GetEffectiveBackendID() or "direct"
-        NS.Msg("Routing backend:", FormatBackendName(db.routingBackend or "direct"), "(effective:", FormatBackendName(effective) .. ")")
-        NS.Msg("Usage: /awp backend " .. BACKEND_USAGE)
+        ShowTravelPlanners()
+        NS.Msg("Usage: /awp planner " .. BACKEND_USAGE)
     end
 end
 
@@ -178,7 +186,8 @@ end
 local function handleScale(arg)
     local value = tonumber(arg)
     if not value then
-        NS.Msg("Usage: /awp scale <" .. string.format("%.2f", C.SCALE_MIN) .. "-" .. string.format("%.2f", C.SCALE_MAX) .. ">")
+        NS.Msg("Usage: /awp scale <" ..
+            string.format("%.2f", C.SCALE_MIN) .. "-" .. string.format("%.2f", C.SCALE_MAX) .. ">")
         return
     end
 
@@ -214,7 +223,8 @@ local function handleClearDistance(arg)
     local value = tonumber(arg)
     if not value then
         NS.Msg(string.format("Manual waypoint clear distance: %d yd", NS.GetManualWaypointClearDistance()))
-        NS.Msg("Usage: /awp cleardistance <" .. tostring(C.MANUAL_CLEAR_DISTANCE_MIN) .. "-" .. tostring(C.MANUAL_CLEAR_DISTANCE_MAX) .. ">")
+        NS.Msg("Usage: /awp cleardistance <" ..
+            tostring(C.MANUAL_CLEAR_DISTANCE_MIN) .. "-" .. tostring(C.MANUAL_CLEAR_DISTANCE_MAX) .. ">")
         return
     end
 
@@ -403,7 +413,8 @@ local function handleFlightAssist(arg)
     local settings = NS.GetFlightMapAssistSettings()
 
     if subcmd == "" or subcmd == "status" then
-        local catalogSettings = type(NS.GetFlightMapCatalogSettings) == "function" and NS.GetFlightMapCatalogSettings() or nil
+        local catalogSettings = type(NS.GetFlightMapCatalogSettings) == "function" and NS.GetFlightMapCatalogSettings() or
+            nil
         NS.Msg(
             "Flight Map Assist marker:",
             settings.marker and "on" or "off",
@@ -587,15 +598,15 @@ local function handleStatus()
         "Step:", stepTitle or "nil",
         "TomTom:", tomtom and "found" or "missing",
         "Routing:", NS.IsRoutingEnabled() and "on" or "off",
-        "Backend:", FormatBackendName(type(NS.GetEffectiveBackendID) == "function" and NS.GetEffectiveBackendID() or "direct"),
         "Skin:", NS.GetSkinChoice(),
         "Scale:", NS.GetArrowScale(),
         "v" .. NS.VERSION
     )
+    ShowTravelPlanners()
     local activeRoute = NS.GetActiveAuthorityRecord and NS.GetActiveAuthorityRecord()
     local planning = NS.GetRoutePlanningStatus and NS.GetRoutePlanningStatus(activeRoute)
     if planning and (planning.preferred ~= planning.active or planning.attempting or planning.deferred) then
-        NS.Msg("Route planner:", "preferred=" .. FormatBackendName(planning.preferred),
+        NS.Msg("Current route planner:", "preferred=" .. FormatBackendName(planning.preferred),
             "active=" .. FormatBackendName(planning.active),
             planning.attempting and ("attempting=" .. FormatBackendName(planning.attempting)) or "",
             planning.deferred and "waiting for safe planning" or "")
@@ -623,7 +634,8 @@ local function handleStatus()
     )
     if type(NS.GetFlightMapAssistSettings) == "function" then
         local flightSettings = NS.GetFlightMapAssistSettings()
-        local catalogSettings = type(NS.GetFlightMapCatalogSettings) == "function" and NS.GetFlightMapCatalogSettings() or nil
+        local catalogSettings = type(NS.GetFlightMapCatalogSettings) == "function" and NS.GetFlightMapCatalogSettings() or
+            nil
         NS.Msg(
             "Flight Map Assist marker:",
             flightSettings.marker and "on" or "off",
@@ -695,7 +707,10 @@ local function handleStatus()
             local actions = NS.Internal.GuideTrackerViewer.GuideActions
             if actions then
                 local count, shown, pending, failure = actions.GetStatus(definition.key)
-                if count > 0 or shown then NS.Msg(definition.label .. " actions:", count, "panel:", shown, "pending:", pending) end
+                if count > 0 or shown then
+                    NS.Msg(definition.label .. " actions:", count, "panel:", shown, "pending:",
+                        pending)
+                end
                 if failure then NS.Msg(definition.label .. " actions unavailable:", failure) end
             end
         end
@@ -752,7 +767,8 @@ local function describeQueue(queue, activeQueueID, index)
     local kind = type(queue) == "table" and queue.kind or "route"
     local label = type(queue) == "table" and queue.label or "Queue"
     local activeMarker = type(queue) == "table" and queue.id == activeQueueID and "*" or " "
-    return string.format("%s%d. %s [%s] items=%d id=%s", activeMarker, index, tostring(label), tostring(kind), itemCount, tostring(queue and queue.id or "-"))
+    return string.format("%s%d. %s [%s] items=%d id=%s", activeMarker, index, tostring(label), tostring(kind), itemCount,
+        tostring(queue and queue.id or "-"))
 end
 
 local function handleQueueList()

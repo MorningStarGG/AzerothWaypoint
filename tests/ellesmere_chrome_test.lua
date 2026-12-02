@@ -7,14 +7,15 @@ function Frame:IsForbidden() return false end
 
 -- Execute the installed close helper on an AWP-owned visual. Its native glyph
 -- and hover scripts must never replace the logical button's click handler.
-local sourceFile = assert(io.open(NativePath("retail", "EllesmereUIBlizzardSkin/EllesmereUIBlizzardSkin_WindowEngine.lua")))
+local sourceFile = assert(io.open(NativePath("retail", "EllesmereUIBlizzardSkin/Core/EUI_BlizzardSkin_WindowEngine.lua")))
 local source = sourceFile:read("*a"); sourceFile:close()
 local first = assert(source:find("function WSkin.CloseButton(btn)", 1, true))
 local last = assert(source:find("-- Active-filter reset", first, true))
 local chunk = assert(loadstring(source:sub(first, last - 1) .. "\nreturn WSkin.CloseButton"))
 local foreign = setmetatable({}, { __mode = "k" })
 local owners = {}
-setfenv(chunk, setmetatable({ WSkin = {},
+setfenv(chunk, setmetatable({
+    WSkin = {},
     GetFFD = function(frame)
         if not foreign[frame] then foreign[frame] = {} end
         return foreign[frame]
@@ -28,11 +29,15 @@ local framework = AzerothWaypointNS.Internal.Interface.Framework
 local function panel()
     local frame = f.Frame()
     frame:SetSize(600, 400)
-    return framework.CreatePanelShell(frame, { surface = "windows.options", title = "AzerothWaypoint",
-        titleHeight = 44, closeBorder = true })
+    return framework.CreatePanelShell(frame, {
+        surface = "windows.options",
+        title = "AzerothWaypoint",
+        titleHeight = 44,
+        closeBorder = true
+    })
 end
 
-for _, modern in ipairs({false, true}) do
+for _, modern in ipairs({ false, true }) do
     context.change("eui", modern)
     local shell = panel()
     local window = a.visuals[shell.frame]
@@ -72,19 +77,21 @@ for _, modern in ipairs({false, true}) do
     divider:SetHeight(0.8); divider:SetAlpha(1); divider:Show()
     local hiddenLine = f.Frame(header)
     hiddenLine:SetHeight(1); hiddenLine:Hide()
-    local headerRecord = a.RegisterVisual(header, {kind = "header", facet = "header"})
+    local headerRecord = a.RegisterVisual(header, { kind = "header", facet = "header" })
     local headerState = headerRecord.currentState
     assert(headerState.fill and not headerState.line and not headerState.border and not headerState.mask,
         "AWP added a separator or outline to the EUI section header")
     assert(not headerState.root.nativeShell)
 
     local normal = f.Frame(shell.frame)
-    local buttonRecord = a.RegisterVisual(normal, {kind = "button"})
+    local buttonRecord = a.RegisterVisual(normal, { kind = "button" })
     assert(buttonRecord.currentState.border and not buttonRecord.currentState.hideText,
         "An ordinary button lost its native border")
 
     local count = #f.frames
-    for _ = 1, 1000 do a.UpdateVisual(shell.frame); a.UpdateVisual(close); a.UpdateVisual(header) end
+    for _ = 1, 1000 do
+        a.UpdateVisual(shell.frame); a.UpdateVisual(close); a.UpdateVisual(header)
+    end
     assert(#f.frames == count, "Chrome refreshes allocate new visual frames")
     assert(divider:IsShown() and divider:GetHeight() == 0.8 and divider:GetAlpha() == 1)
     assert(divider:GetParent() == hostRoot and divider.point[3] == "BOTTOMLEFT" and not hiddenLine:IsShown(),
@@ -97,7 +104,7 @@ for _, modern in ipairs({false, true}) do
     a.Select("ellesmere"); f.Flush()
     assert(record.currentState == visual and close.label:GetAlpha() == 0)
 
-    for _, look in ipairs({"forever","blizzard","classic"}) do
+    for _, look in ipairs({ "forever", "blizzard", "classic" }) do
         context.change(look, false)
         local boxed = record.currentState
         local icon = assert(boxed.closeGlyph, "Boxed close still depends on font metrics")
@@ -108,15 +115,15 @@ for _, modern in ipairs({false, true}) do
             "Close icon is not centered in the boxed visual")
         assert(boxed.rim or boxed.root.backdrop or boxed.nativeButton, "Boxed close lost its style border")
         close:GetScript("OnEnter")(close)
-        assert(select(4,icon:GetVertexColor()) == 1)
+        assert(select(4, icon:GetVertexColor()) == 1)
         close:GetScript("OnLeave")(close)
-        assert(select(4,icon:GetVertexColor()) == 0.75)
+        assert(select(4, icon:GetVertexColor()) == 0.75)
         close:SetEnabled(false); a.UpdateVisual(close)
         assert(boxed.root:GetAlpha() == 0.4)
         close:SetEnabled(true); a.UpdateVisual(close)
         assert(boxed.root:GetAlpha() == 1)
-        close.label:SetFont("UnusuallyTall.ttf",24,"OUTLINE"); a.UpdateVisual(close)
-        assert(icon:GetWidth() == 14 and icon:GetHeight() == 14 and select(5,icon:GetPoint()) == 0,
+        close.label:SetFont("UnusuallyTall.ttf", 24, "OUTLINE"); a.UpdateVisual(close)
+        assert(icon:GetWidth() == 14 and icon:GetHeight() == 14 and select(5, icon:GetPoint()) == 0,
             "Font changes moved or resized the close icon")
         local frameCount = #f.frames
         for _ = 1, 1000 do a.UpdateVisual(close) end
@@ -133,4 +140,6 @@ for _, modern in ipairs({false, true}) do
     assert(record.currentState == visual and close.label:GetAlpha() == 0)
 end
 
-print("Ellesmere chrome: native Modern close, font-independent centered boxed close icons, hover/disabled states, caching and restoration passed")
+print(
+    "Ellesmere chrome: native Modern close, font-independent centered boxed close icons, hover/disabled states, caching and restoration passed")
+return context

@@ -1002,6 +1002,10 @@ local function ScheduleTomTomSkinRefresh()
 end
 
 local function OnTomTomArrowChanged(event, value)
+    if event == "ArrowSettingsApplied" and NS.Internal.OverlapReview then
+        NS.Internal.OverlapReview.Invalidate(
+        "ellesmereArrow")
+    end
     -- Preserve the historical SetCrazyArrow refresh only for a real target.
     -- Clearing the target does not expose an arrow that needs re-skinning.
     if event == "ArrowTargetChanged" and value == nil then

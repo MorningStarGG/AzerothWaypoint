@@ -3,34 +3,49 @@
 local f = assert(loadfile("tests/daylight_fixture.lua"))()
 local file = assert(io.open("interface/options/canvas.lua", "r"))
 local source = file:read("*a"); file:close()
-local scroll = {offset=0, range=0, height=300, thumb=0, updates=0}
+local scroll = { offset = 0, range = 0, height = 300, thumb = 0, updates = 0 }
 function scroll:GetHeight() return self.height end
+
 function scroll:GetVerticalScroll() return self.offset end
+
 function scroll:GetVerticalScrollRange() return self.range end
+
 function scroll:SetScrollChild(child)
     self.child, self.offset, self.range = child, 0, 0
 end
+
 function scroll:UpdateScrollChildRect()
     self.range = math.max(0, self.child:GetHeight() - self.height)
     self.updates = self.updates + 1
     self.thumbMax = self.range
 end
+
 function scroll:SetVerticalScroll(value)
     self.offset = math.max(0, math.min(value, self.range))
     self.thumb = self.offset
 end
+
 local pages = { long = { key = "long" }, short = { key = "short" } }
-local env = setmetatable({scrollFrame=scroll, activeKey="about", selectedSurfaces={}, PAD=16,
-    searchPage={visible=0}, ReleaseSearchRows=function() end,
-    M={Dropdown={Close=function() end}, GetSection=function(key) return pages[key] end}, NS={Internal={}},
-    UpdateTabButtons=function() end, UpdateContentLayoutForSection=function() end,
-    SelectSidebarButton=function() end, IsOptionsPage=function(key) return pages[key] or key=="search" end,
-    GetScrollContentWidth=function() return 400 end, SetPreview=function() end,
-    CreateFrame=function(_, _, parent) return f.Frame(parent) end,
-}, {__index=_G})
+local env = setmetatable({
+    scrollFrame = scroll,
+    activeKey = "about",
+    selectedSurfaces = {},
+    PAD = 16,
+    searchPage = { visible = 0 },
+    ReleaseSearchRows = function() end,
+    M = { Dropdown = { Close = function() end }, GetSection = function(key) return pages[key] end },
+    NS = { Internal = {} },
+    UpdateTabButtons = function() end,
+    UpdateContentLayoutForSection = function() end,
+    SelectSidebarButton = function() end,
+    IsOptionsPage = function(key) return pages[key] or key == "search" end,
+    GetScrollContentWidth = function() return 400 end,
+    SetPreview = function() end,
+    CreateFrame = function(_, _, parent) return f.Frame(parent) end,
+}, { __index = _G })
 local height = 1200
 local function render() env.cursorY = height - 16 end
-env.RENDER_FN = {long=render, short=render, search=render}
+env.RENDER_FN = { long = render, short = render, search = render }
 -- Include the section-preview early return as well as the search-preview path.
 env.MEDIA_HELP = "test/"
 local first = assert(source:find("function SelectSection(", 1, true))
@@ -84,7 +99,8 @@ env.SelectSection("search")
 assert(scroll.child == body and body:IsShown() and body:GetParent() == scroll)
 
 -- Queued appearance reflows read the currently active section and preserve it.
-local reflowBody = assert(source:match("RegisterReflow%(settingsCanvas, (function%(%) SelectSection.- end)%)"))
+local reflowBody = assert(source:match("RegisterReflow%(settingsCanvas, (function%(%).-end)%)"))
+env.SizeCompatibilityButton = function() end
 local reflowChunk = assert(loadstring("return " .. reflowBody))
 setfenv(reflowChunk, env)
 local reflow = reflowChunk()
@@ -99,19 +115,22 @@ assert(env.activeKey == "short" and scroll.offset == 80)
 -- section switch. Shrinking a query must release the hidden buttons' targets.
 assert(loadfile("interface/options/canvas_widgets.lua"))()
 getmetatable(UIParent).SetJustifyV = function() end
-env.SECTION_H, env.COLOR_TEXT_DIM, env.searchButtons = 24, {.8,.8,.8}, {}
+env.SECTION_H, env.COLOR_TEXT_DIM, env.searchButtons = 24, { .8, .8, .8 }, {}
 env.searchScope, env.searchQuery = "all", ""
 env.Data = { HasKalielHeaderSettings = function() return true end }
 env.AddSettingMarkerTag, env.GetSettingMarkerSummary = function() end, function() end
 env.SearchScopeAllows = function() return true end
-local entries = {{label="Alpha", page="long", sectionLabel="Long"}, {label="Beta", page="short", sectionLabel="Short"}}
+local entries = { { label = "Alpha", page = "long", sectionLabel = "Long" }, { label = "Beta", page = "short", sectionLabel = "Short" } }
 env.GetSearchEntries = function() return entries end
 env.EntryMatchesSearch = function(entry, terms) return not terms[1] or entry.label == terms[1] end
 env.GetSearchFilterText = function() return "Guide settings" end
 env.GetSearchFilterDescription = function() return "Settings for guides." end
 local widgets = AzerothWaypointNS.Internal.Interface.canvas.CreateWidgets({
-    GetScrollChild=function() return env.scrollChild end, GetCursorY=function() return env.cursorY end,
-    SetCursorY=function(value) env.cursorY=value end, PAD=env.PAD, SECTION_H=env.SECTION_H,
+    GetScrollChild = function() return env.scrollChild end,
+    GetCursorY = function() return env.cursorY end,
+    SetCursorY = function(value) env.cursorY = value end,
+    PAD = env.PAD,
+    SECTION_H = env.SECTION_H,
 })
 env.AddText, env.SectionHeader = widgets.AddText, widgets.SectionHeader
 local begin = assert(source:find("local function CreateSearchResultButton()", 1, true))

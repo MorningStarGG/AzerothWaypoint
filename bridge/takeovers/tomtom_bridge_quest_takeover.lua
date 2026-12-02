@@ -297,7 +297,7 @@ end
 local function GetQuestTakeoverSource(destination)
     if GetQuestIDForQuestBackedManual(destination) == nil then return nil end
     local identity = type(destination) == "table" and type(destination.identity) == "table" and destination.identity or
-    nil
+        nil
     local source = type(identity) == "table" and identity.questSource or nil
     return NormalizeQuestTakeoverSource(source)
 end

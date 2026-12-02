@@ -35,7 +35,7 @@ A.Register("dugi", {
         local owner = target and tonumber(target.lastSetQuestIndex) or index
         for _, button in ipairs(Frames()) do
             local kind = button:GetAttribute("type*") or button:GetAttribute("*type1") or button:GetAttribute("type") or
-            button:GetAttribute("type1")
+                button:GetAttribute("type1")
             local category = "items"
             if kind ~= "item" then
                 local p = owner and NS.Internal.DugiPresentation.ResolveStep(r, owner)

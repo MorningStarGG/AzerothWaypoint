@@ -1,6 +1,8 @@
 assert(loadfile("tests/addon_load_order_test.lua"))()
 local ns = AzerothWaypointNS
 hooksecurefunc = function() end
+local now = 0
+GetTime = function() return now end
 local regionLists, childLists, countReads, writes = 0, 0, 0, 0
 local function region(kind, alpha)
     return {
@@ -27,6 +29,7 @@ root.children = { owner(), owner(), owner() }
 SuperTrackedFrame = root
 ns.State.init.playerLoggedIn = true
 local refresh = ns.RefreshSuperTrackedFrameSuppression
+local cachedRefresh = ns.Internal.WorldOverlay.ApplySuperTrackedFrameVisibility
 refresh()
 assert(writes == 64)
 regionLists, childLists, countReads = 0, 0, 0
@@ -34,13 +37,23 @@ refresh()
 assert(writes == 64, "Unchanged visuals rewrote alpha")
 assert(regionLists == 4 and childLists == 4 and countReads == 0,
     ("Four-frame scan made %d region, %d child and %d count queries"):format(regionLists, childLists, countReads))
+for _ = 1, 100 do cachedRefresh(true) end
+assert(regionLists == 4 and childLists == 4 and writes == 64, "Unchanged ticks walked the tree or rewrote alpha")
+root.regions[1].alpha = 0.2
+cachedRefresh(true)
+assert(root.regions[1].alpha == 0 and regionLists == 4, "Known alpha was not restored on a cached tick")
+local late = region("Texture", 0.45)
+root.regions[#root.regions + 1] = late
+now = 0.25
+cachedRefresh(true)
+assert(late.alpha == 0 and regionLists == 8, "Periodic discovery missed a late region")
 
 local detached = table.remove(root.children)
 local text, ignored = region("FontString", 0.6), region("Line", 0.9)
 root.regions = {text, ignored}
 root.children[1].children = { root } -- Shared or cyclic owners are visited once.
 refresh()
-assert(detached.regions[1].alpha == 1 / 16 and text.alpha == 0 and ignored.alpha == 0.9)
+assert(detached.regions[1].alpha == 1 / 16 and text.alpha == 0 and ignored.alpha == 0.9 and late.alpha == 0.45)
 text.alpha = 0.2
 refresh()
 assert(text.alpha == 0, "External alpha change escaped suppression")

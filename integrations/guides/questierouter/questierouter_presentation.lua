@@ -27,7 +27,7 @@ function P.TaskKey(task)
     table.sort(ids)
     -- Match the native task identity, including alternative NPCs for a quest.
     return tostring(task.kind) ..
-    ":" .. table.concat(ids, ",") .. ":" .. tostring(R.Scalar(task.npcId or task.npc) or "")
+        ":" .. table.concat(ids, ",") .. ":" .. tostring(R.Scalar(task.npcId or task.npc) or "")
 end
 
 local function PlainParagraphs(text)
@@ -110,9 +110,11 @@ function P.Describe(task, showRows)
         end
     end
     local primary = groups[1]
-    for _, row in ipairs(groups) do if row.status ~= "complete" then
+    for _, row in ipairs(groups) do
+        if row.status ~= "complete" then
             primary = row; break
-        end end
+        end
+    end
     local title = primary and primary.text or R.PlainText(task.questName) or "Guide task"
     local point = task.point
     local objectiveText = task.kind == "objective" and point and R.PlainText(point.objText)

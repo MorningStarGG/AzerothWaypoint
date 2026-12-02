@@ -1,7 +1,7 @@
 local NativePath = dofile("tests/native_path.lua")
 local fixture = assert(loadfile("tests/ellesmere_appearance_test.lua"))()
 local ui, provider = fixture.ui, fixture.e
-local file = assert(io.open(NativePath("forever", "EllesmereUIBlizzardSkin/EllesmereUIBlizzardSkin.lua"), "r"))
+local file = assert(io.open(NativePath("forever", "EllesmereUIBlizzardSkin/Core/EUI_BlizzardSkin_Core.lua"), "r"))
 local source = file:read("*a"); file:close()
 local first = assert(source:find("function EllesmereUI.ProfileWindowSkinLook(prof, liveFonts)", 1, true))
 local last = assert(source:find("-- Swap the account-wide window skins", first, true))

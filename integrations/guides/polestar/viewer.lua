@@ -304,38 +304,6 @@ local function Apply()
     if module and Common.HeaderStyle then Common.HeaderStyle.Refresh(module) end
 end
 
-local PROMPT = "AWP_POLESTAR_ARROW"
-local Recommend = NS.Internal.StartupNotices.RegisterArrow(PROMPT, {
-    deferCombat = true,
-    check = function()
-        local r = API.GetRuntime()
-        local db = rawget(_G, "AzerothWaypointCharDB")
-        if not r or not db or db.polestarArrowPromptShown or P.Call(r, "Get", "nav.arrowToFollower") or not NS.IsRoutingEnabled()
-            or not API.GetSnapshot().id or not (Settings().enabled or NS.GetActiveGuideProvider() == "polestar")
-            or not (P.Call(r, "Get", "nav.arrow") or P.Call(r, "Get", "nav.useTomTomArrow")) then
-            return false
-        end
-        return true
-    end,
-    dialog = {
-        text =
-        "Let AWP show navigation while AWP routing is enabled? Polestar's arrow stays hidden even when another guide is active, and follows its own preferences again when AWP routing is turned off.",
-        button1 = "Let AWP Show Navigation",
-        button2 = "Keep Current Setting",
-        timeout = 0,
-        whileDead = true,
-        hideOnEscape = true,
-        OnAccept = function()
-            local current = API.GetRuntime()
-            if current then pcall(current.Set, "nav.arrowToFollower", true) end
-            AzerothWaypointCharDB.polestarArrowPromptShown = true
-        end,
-        OnCancel = function() AzerothWaypointCharDB.polestarArrowPromptShown = true end,
-    },
-})
-
-NS.MaybeShowPolestarArrowRecommendationPopup = Recommend
-
 API.Subscribe(function(s, changed)
     if changed then
         Apply()
@@ -345,7 +313,6 @@ API.Subscribe(function(s, changed)
             lastChatGuide, lastChatStep = s.id, s.rawCurrent
             PrintChat(s)
         end
-        Recommend()
     end
 end)
 NS.GetPolestarTrackerViewerStatus = function()
@@ -421,5 +388,5 @@ local watcher = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_LOGIN", "ADDON_LOADED", "PLAYER_REGEN_ENABLED" }) do watcher:RegisterEvent(event) end
 watcher:SetScript("OnEvent", function(_, event, name)
     if event == "ADDON_LOADED" and name ~= "Polestar" then return end
-    Apply(); Recommend()
+    Apply()
 end)

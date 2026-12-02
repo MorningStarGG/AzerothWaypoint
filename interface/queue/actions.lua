@@ -335,7 +335,6 @@ function M.ShowQueueDestinationContextMenu(owner, rowTitle, queueKey, itemIndex,
     return false
 end
 
-
 function M.ShowQueueRowContextMenu(owner, queue, queueType, queueKey)
     if type(queueKey) ~= "string" or type(queue) ~= "table" then
         return false

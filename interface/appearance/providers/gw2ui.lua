@@ -170,8 +170,10 @@ local function Prepare()
         Values({ style.file, style.flags, style.size or 0, style.sr, style.sg, style.sb, style.sa, style.sx, style.sy })
     end
     Values({ font.headingFile }); Values(nextTheme.accent)
-    for _, key in ipairs({ "CONTROL", "DROPDOWN", "TITLE", "LABEL", "OFF", "GOOD", "BAD", "WARN" }) do Values(nextTheme
-        .palette[key]) end
+    for _, key in ipairs({ "CONTROL", "DROPDOWN", "TITLE", "LABEL", "OFF", "GOOD", "BAD", "WARN" }) do
+        Values(nextTheme
+            .palette[key])
+    end
     for _, key in ipairs({ "DarkIconButton", "HighlightWhite", "ListSelected", "ListHover", "StatusBarTrack", "HeaderBorder", "SeparatorHighlight" }) do
         nextTheme[key] = { skin[key]:GetRGBA() }
         Values(nextTheme[key])
@@ -455,8 +457,13 @@ function Provider.StyleOptionHighlight(texture, surface)
     return true
 end
 
-local widgetMethods = { toggle = "AddOption", slider = "AddOptionSlider", dropdown = "AddOptionDropdown", color =
-"AddOptionColorPicker" }
+local widgetMethods = {
+    toggle = "AddOption",
+    slider = "AddOptionSlider",
+    dropdown = "AddOptionDropdown",
+    color =
+    "AddOptionColorPicker"
+}
 local function AddOption(panel, item, group)
     if item.type == "action" then
         panel:AddOptionButton(item.label, item.desc, { callback = item.run, groupHeaderName = group })

@@ -14,7 +14,9 @@ local identities = { "2393(80-83 Story)", "2405(88-90)", "2393(80-83 Story)", fa
 expect(guideStore.SetOpenGuides("dugi", identities), "Could not persist provider open guides")
 identities[1] = "Mutated source"
 local restored = guideStore.GetOpenGuides("dugi")
-expect(#restored == 5 and restored[3] == "2393(80-83 Story)" and restored[4] == "" and restored[1] == "2393(80-83 Story)", "Dugi slot storage lost duplicate or empty slots")
+expect(
+#restored == 5 and restored[3] == "2393(80-83 Story)" and restored[4] == "" and restored[1] == "2393(80-83 Story)",
+    "Dugi slot storage lost duplicate or empty slots")
 restored[1] = "Mutated output"
 expect(guideStore.GetOpenGuides("dugi")[1] == "2393(80-83 Story)", "Open-guide reads exposed saved mutable state")
 expect(guideStore.GetOpenGuides("zygor") == nil and not guideStore.SetOpenGuides("missing", {}),
@@ -30,7 +32,9 @@ db.guideTrackerViewerZygorEnabled, db.guideTrackerViewerDugiEnabled = true, true
 NS.SetGuideTrackerViewerProviderSetting("dugi", "textColorMode", "custom")
 NS.SetGuideTrackerViewerProviderSetting("dugi", "textCustomColor", { r = 0.2, g = 0.4, b = 0.6 })
 expect(NS.GetGuideTrackerViewerSettings("dugi").textCustomColor.g == 0.4, "Dugi did not read its text color")
-expect(NS.GetGuideTrackerViewerSettings("zygor").textColorMode == "auto" and NS.GetGuideTrackerViewerSettings("rxp").textColorMode == "auto", "Dugi color changed another provider")
+expect(
+NS.GetGuideTrackerViewerSettings("zygor").textColorMode == "auto" and
+NS.GetGuideTrackerViewerSettings("rxp").textColorMode == "auto", "Dugi color changed another provider")
 NS.SetZygorStepChatSetting("textColorMode", "custom")
 NS.SetZygorStepChatSetting("textCustomColor", { r = 1, g = 0, b = 0 })
 NS.SetGuideTrackerViewerProviderSetting("dugi", "chatTextColorMode", "custom")
@@ -38,7 +42,8 @@ NS.SetGuideTrackerViewerProviderSetting("dugi", "chatTextCustomColor", { r = 0, 
 expect(NS.GetZygorStepChatSettings().textCustomColor.r == 1, "Dugi chat setting overwrote Zygor's preference")
 expect(NS.GetGuideTrackerViewerProviderSettings("dugi").chatTextCustomColor.g == 1, "Dugi chat color did not persist")
 expect(not NS.GetGuideTrackerViewerProviderSettings("dugi").chatOutputOnChange, "New chat settings enabled Dugi output")
-expect(not NS.SetGuideTrackerViewerProviderSetting("missing", "chatTextColorMode", "custom"), "Unknown provider wrote settings")
+expect(not NS.SetGuideTrackerViewerProviderSetting("missing", "chatTextColorMode", "custom"),
+    "Unknown provider wrote settings")
 expect(not NS.SetGuideTrackerViewerProviderSetting("dugi", "showBanner", true))
 expect(NS.SetGuideTrackerViewerProviderSetting("QuestieRouter", "showBanner", true))
 expect(NS.GetGuideTrackerViewerProviderSettings("questierouter").showBanner)
@@ -51,7 +56,8 @@ for index = 1, 1000 do
         and NS.GetGuideTrackerViewerProviderSettings("dugi") == cachedProvider,
         "Unchanged settings reads rebuilt snapshots")
 end
-expect(db.guideTrackerViewerDugiTextCustomColor == colorIdentity, "Settings reads repeatedly normalized/replaced the stored color")
+expect(db.guideTrackerViewerDugiTextCustomColor == colorIdentity,
+    "Settings reads repeatedly normalized/replaced the stored color")
 db.guideTrackerViewerDugiTextCustomColor.r = 0.3
 expect(NS.GetGuideTrackerViewerSettings("dugi") ~= cachedSettings
     and NS.GetGuideTrackerViewerSettings("dugi").textCustomColor.r == 0.3,
@@ -72,26 +78,46 @@ local entries, refresh = {}, { zygor = 0, dugi = 0, rxp = 0 }
 assert(loadfile("integrations/guides/viewer_registry.lua"))()
 for _, key in ipairs({ "zygor", "dugi", "rxp" }) do
     local provider = key
-    NS.RegisterGuideTrackerViewerProvider(key, { applySettings = function() refresh[provider] = refresh[provider] + 1 end })
+    NS.RegisterGuideTrackerViewerProvider(key,
+        { applySettings = function() refresh[provider] = refresh[provider] + 1 end })
 end
 local function toggle(label, _, get, set, default) entries[label] = { get = get, set = set, default = default } end
 local function dropdown(label, _, _, get, set, default) toggle(label, nil, get, set, default) end
 local function slider(label, _, _, _, _, _, get, set, default) toggle(label, nil, get, set, default) end
 local function color(label, _, get, set, getColor, setColor, apply, _, default, defaultColor)
-    entries[label] = { get = get, set = set, getColor = getColor, setColor = setColor, apply = apply, default = default, defaultColor = defaultColor }
+    entries[label] = { get = get, set = set, getColor = getColor, setColor = setColor, apply = apply, default = default, defaultColor =
+    defaultColor }
 end
 NS.Internal.Interface = {
-    canvas = { Widgets = { SectionHeader = function() end, Spacer = function() end, AddText = function() end,
-        AddActionButton = function() end, AddToggle = toggle, AddSlider = slider, AddDropdown = dropdown, AddColorRow = color } }, Framework = {}, options = {},
+    canvas = {
+        Widgets = {
+            SectionHeader = function() end,
+            Spacer = function() end,
+            AddText = function() end,
+            AddActionButton = function() end,
+            AddToggle = toggle,
+            AddSlider = slider,
+            AddDropdown = dropdown,
+            AddColorRow = color
+        }
+    },
+    Framework = {},
+    options = {},
 }
 NS.Internal.GuideTrackerViewer.Host = { GetDockingSupportStatus = function() return "kaliel", "KT", false end }
 local ktLoaded = true
 NS.IsAddonLoaded = function(name) return ktLoaded and name == "!KalielsTracker" end
 _G.KT_ObjectiveTrackerFrame = {}
-NS.Internal.StartupNotices = { RegisterArrow = function() return function() end end, PreferredIndex = function() return 3 end }
+NS.Internal.StartupNotices = { PreferredIndex = function() return 3 end }
 assert(loadfile("interface/options/shared.lua"))()
-NS.Internal.Appearance = { GetProviders = function() return {} end, IsEnabled = function() return false end,
-    GetEffectiveID = function() return "awp" end, StyleButton = function() end, Text = function() end, RegisterVisual = function() end }
+NS.Internal.Appearance = {
+    GetProviders = function() return {} end,
+    IsEnabled = function() return false end,
+    GetEffectiveID = function() return "awp" end,
+    StyleButton = function() end,
+    Text = function() end,
+    RegisterVisual = function() end
+}
 assert(loadfile("interface/options/canvas_data.lua"))()
 assert(loadfile("interface/options/canvas_sections.lua"))()
 local renderers = NS.Internal.Interface.canvas.Renderers
@@ -102,32 +128,35 @@ for _, provider in ipairs({ "zygor", "dugi", "rxp" }) do
     assert(entries["Use custom Viewer text sizes"] and not entries["Use custom Viewer text sizes"].get())
     entries["Use custom Viewer text sizes"].set(true)
     for _, size in ipairs(NS.Constants.GUIDE_VIEWER_TEXT_SIZES) do
-        assert(entries[size.label] and entries[size.label].default()==size.default)
+        assert(entries[size.label] and entries[size.label].default() == size.default)
         entries[size.label].set(size.max)
-        assert(NS.GetGuideTrackerViewerSettings(provider)[size.key]==size.max)
+        assert(NS.GetGuideTrackerViewerSettings(provider)[size.key] == size.max)
         entries[size.label].set(size.default)
     end
     entries["Use custom Viewer text sizes"].set(false)
-    local options=NS.Internal.Interface.options.CreateGuideTrackerViewerColorModeOptions()
-    assert(options[2].value=="theme" and options[2].text=="UI colors")
+    local options = NS.Internal.Interface.options.CreateGuideTrackerViewerColorModeOptions()
+    assert(options[2].value == "theme" and options[2].text == "UI colors")
     for _, option in ipairs(NS.Internal.Interface.options.CreateWorldOverlayColorModeOptions()) do
-        assert(option.value~="theme","Viewer-only Theme choice leaked into overlay settings")
+        assert(option.value ~= "theme", "Viewer-only Theme choice leaked into overlay settings")
     end
     renderers[provider .. ".chat"]()
     for _, label in ipairs({ "Tracker Viewer Text", "Tracker Viewer Progress Bar", "Hide Guide Title", "Hide Guide Addon Name", "Compact Active Indicator", "Show Native Docking Warning Popup",
         "Match Kaliel Header Texture", "Match Kaliel Header Background Color", "Match Kaliel Header Font",
         "Match Kaliel Header Text/Icon Color", "Match Kaliel Header Button Color", "Chat Step Text", "Chat Sticky Summary" }) do
         expect(entries[label], provider .. " omitted " .. label)
-        expect(entries[label].default and entries[label].default() ~= nil, provider .. " omitted a real schema default for " .. label)
+        expect(entries[label].default and entries[label].default() ~= nil,
+            provider .. " omitted a real schema default for " .. label)
     end
-    local before = {zygor=refresh.zygor,dugi=refresh.dugi,rxp=refresh.rxp}
+    local before = { zygor = refresh.zygor, dugi = refresh.dugi, rxp = refresh.rxp }
     entries["Tracker Viewer Text"].set("auto")
     entries["Tracker Viewer Text"].apply()
-    for key,count in pairs(before) do expect(refresh[key] == count + (key==provider and 1 or 0), "Color refreshed the wrong provider: "..provider.." -> "..key) end
-    before = {zygor=refresh.zygor,dugi=refresh.dugi,rxp=refresh.rxp}
+    for key, count in pairs(before) do expect(refresh[key] == count + (key == provider and 1 or 0),
+            "Color refreshed the wrong provider: " .. provider .. " -> " .. key) end
+    before = { zygor = refresh.zygor, dugi = refresh.dugi, rxp = refresh.rxp }
     entries["Tracker Viewer Progress Bar"].set("none")
-    for key,count in pairs(before) do expect(refresh[key] == count + (key==provider and 1 or 0), "Progress refreshed the wrong provider") end
-    expect(NS.GetGuideTrackerViewerSettings(provider).progressStyle=="none", "Provider progress style did not persist")
+    for key, count in pairs(before) do expect(refresh[key] == count + (key == provider and 1 or 0),
+            "Progress refreshed the wrong provider") end
+    expect(NS.GetGuideTrackerViewerSettings(provider).progressStyle == "none", "Provider progress style did not persist")
     entries["Match Kaliel Header Font"].set(true)
     expect(NS.GetGuideTrackerViewerSettings(provider).ktHeaderStyle.font, "KT facet was not stored for provider")
     entries["Match Kaliel Header Font"].set(false)
@@ -146,17 +175,21 @@ expect(styles.Colorize("Collect item", r, g, b) == "|cff00ff00Collect item|r", "
 print("Independent Viewer appearance and chat settings across all three shared options pages passed")
 
 local function widget()
-    return setmetatable({}, { __index = function(_, key)
-        if not key:match("^%u") or key=="MinimizeButton" then return nil end
-        return function(self, ...)
-            if key == "CreateTexture" or key == "CreateFontString" or key == "GetStatusBarTexture" then return widget() end
-            if key == "GetFrameLevel" then return 2 end
-            if key == "SetScript" then local event, callback = ...; self.scripts = self.scripts or {}; self.scripts[event] = callback end
-            if key == "SetText" then self.text = (...) end
-            if key == "Show" then self.shown = true end
-            if key == "Hide" then self.shown = false end
+    return setmetatable({}, {
+        __index = function(_, key)
+            if not key:match("^%u") or key == "MinimizeButton" then return nil end
+            return function(self, ...)
+                if key == "CreateTexture" or key == "CreateFontString" or key == "GetStatusBarTexture" then return widget() end
+                if key == "GetFrameLevel" then return 2 end
+                if key == "SetScript" then
+                    local event, callback = ...; self.scripts = self.scripts or {}; self.scripts[event] = callback
+                end
+                if key == "SetText" then self.text = (...) end
+                if key == "Show" then self.shown = true end
+                if key == "Hide" then self.shown = false end
+            end
         end
-    end })
+    })
 end
 _G.CreateFrame = widget
 assert(loadfile("interface/framework/panels.lua"))()
@@ -164,7 +197,7 @@ assert(loadfile("integrations/guides/viewer_controls.lua"))()
 local frame = widget()
 frame.Header = widget(); frame.Header.Text = widget()
 local controls = NS.Internal.GuideTrackerViewer.Controls
-frame._awpGuideProvider="dugi"
+frame._awpGuideProvider = "dugi"
 controls.Create(frame, {})
 controls.Update(frame, 22, 450)
 expect(frame._awpControls.progressBar._awpStepText == "22 / 450", "Progress tooltip did not use the shared step count")
@@ -198,7 +231,8 @@ print("Dugi option search metadata and shared preview passed")
 for _, definition in ipairs(NS.Constants.GUIDE_PROVIDERS) do
     local key = definition.key
     local actions = NS.GetGuideActionSettings(key)
-    assert(not actions.enabled and not actions.inline and not actions.hideNative and actions.types.items and not actions.types.cleanup)
+    assert(not actions.enabled and not actions.inline and not actions.hideNative and actions.types.items and
+    not actions.types.cleanup)
     assert(actions.groupPosition == "below")
     assert(NS.SetGuideActionSetting(key, "items", false))
     assert(not NS.GetGuideActionSettings(key).types.items)
@@ -206,13 +240,15 @@ for _, definition in ipairs(NS.Constants.GUIDE_PROVIDERS) do
 end
 assert(NS.SetGuideActionSetting("zygor", "groupPosition", "above"))
 assert(NS.SetGuideActionSetting("zygor", "inline", true))
-assert(NS.GetGuideActionSettings("zygor").groupPosition == "above" and NS.GetGuideActionSettings("polestar").groupPosition == "below")
+assert(NS.GetGuideActionSettings("zygor").groupPosition == "above" and
+NS.GetGuideActionSettings("polestar").groupPosition == "below")
 assert(NS.SetGuideActionSetting("zygor", "groupPosition", NS.Internal.GuideActionDefaults.groupPosition))
 assert(NS.GetGuideActionSettings("zygor").groupPosition == "below" and NS.GetGuideActionSettings("zygor").inline)
 assert(NS.SetGuideActionSetting("apr", "enabled", true))
 assert(NS.GetGuideActionSettings("apr").enabled and not NS.GetGuideActionSettings("wowpro").enabled)
 assert(NS.SetGuideTrackerViewerProviderSetting("apr", "enabled", true))
-assert(NS.GetGuideTrackerViewerProviderSettings("apr").enabled and not NS.GetGuideTrackerViewerProviderSettings("wowpro").enabled)
+assert(NS.GetGuideTrackerViewerProviderSettings("apr").enabled and
+not NS.GetGuideTrackerViewerProviderSettings("wowpro").enabled)
 
 for index = 1, 8 do assert(guideStore.RememberOpenGuide("wowpro", "guide" .. index)) end
 local recent = guideStore.GetOpenGuides("wowpro")

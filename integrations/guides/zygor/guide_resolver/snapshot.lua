@@ -197,7 +197,7 @@ end
 local function ResolveSemanticQuestID(facts, actionFacts, semanticOwnerFact, currentGoalFact, matchedLiveGoalNum)
     local semanticQuestID = nil
     local matchedLiveFact = type(matchedLiveGoalNum) == "number" and type(facts) == "table" and facts
-    [matchedLiveGoalNum] or nil
+        [matchedLiveGoalNum] or nil
     if type(matchedLiveFact) == "table" then
         semanticQuestID = matchedLiveFact.questid
     end

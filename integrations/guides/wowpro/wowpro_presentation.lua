@@ -82,7 +82,7 @@ local function AddUnique(list, seen, value)
     return id
 end
 
-local function CollectQuestIDs(rawQID)
+function M.CollectQuestIDs(rawQID)
     local ids = {}
     local seen = {}
     if type(rawQID) == "number" then
@@ -353,7 +353,7 @@ function M.ResolveStep(WoWPro, stepIndex, useDialog, guideType)
 
     local stepText = GetTextField(WoWPro, "step", stepIndex)
     local noteText = GetTextField(WoWPro, "note", stepIndex)
-    local questIDs = CollectQuestIDs(rawQID)
+    local questIDs = M.CollectQuestIDs(rawQID)
     local baseAction = action and action:sub(1, 1) or nil
     local handoff = (baseAction == "A" or action == "a") and "accept"
         or (action == "T" or action == "t") and "turnin" or nil

@@ -78,8 +78,10 @@ local function Resolve()
     if not ns.Tracker.content or not ns.Tracker.view or not ns.Scroll or not ns.Tracker.frames then
         return nil, "DaylightUI's tracker layout is incomplete."
     end
-    if not mod.db or type(mod.db.maxHeight) ~= "number" then return nil,
-            "DaylightUI's tracker height setting is unavailable." end
+    if not mod.db or type(mod.db.maxHeight) ~= "number" then
+        return nil,
+        "DaylightUI's tracker height setting is unavailable."
+    end
     if ns.Tracker.view:IsProtected() then return nil, "DaylightUI's tracker viewport is protected." end
     return ns, nil, false, api.For("AzerothWaypoint"), mod
 end

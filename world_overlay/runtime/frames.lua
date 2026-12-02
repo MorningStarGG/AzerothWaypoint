@@ -603,10 +603,12 @@ local function CreateFooter(parent)
 end
 
 local SUPER_TRACKED_VISUAL_MAX_DEPTH = 5
+local SUPER_TRACKED_DISCOVERY_INTERVAL = 0.25
 local ClearTable = _G.wipe
 local superTrackedVisualScratchVisited = {}
 local superTrackedVisualScratchRegions = {}
 local superTrackedVisualScratchActive = {}
+local hookedSuperTrackedFrames = setmetatable({}, { __mode = "k" })
 
 if type(ClearTable) ~= "function" then
     ClearTable = function(values)
@@ -661,14 +663,8 @@ local function CollectSuperTrackedVisualRegions(depth, visited, regions, ...)
 end
 
 local function SuppressSuperTrackedVisuals(superTrackedFrame)
-    if not superTrackedFrame then
-        overlay.suppressedSuperTrackedVisuals = nil
-        return
-    end
-
-    -- ApplySuperTrackedFrameVisibility() runs from the normal overlay update path
-    -- while a target is active. Reuse these scratch tables so suppression stays
-    -- allocation-free on the steady-state hot path.
+    -- Scratch storage belongs to discovery. Keep only the suppressed regions
+    -- between scans, so detached frames can be released.
     local regions = superTrackedVisualScratchRegions
     local visited = superTrackedVisualScratchVisited
     local active = superTrackedVisualScratchActive
@@ -710,6 +706,9 @@ local function SuppressSuperTrackedVisuals(superTrackedFrame)
     if next(suppressed) == nil then
         overlay.suppressedSuperTrackedVisuals = nil
     end
+    ClearTable(regions)
+    ClearTable(visited)
+    ClearTable(active)
 end
 
 local function ShouldSuppressSuperTrackedVisuals()
@@ -717,41 +716,41 @@ local function ShouldSuppressSuperTrackedVisuals()
     return init and init.playerLoggedIn == true and not M.CorpseOwnsNavigationFrame() or false
 end
 
-local function ApplySuperTrackedFrameVisibility()
+local function ApplySuperTrackedFrameVisibility(useCachedRegions)
     local shouldSuppress = ShouldSuppressSuperTrackedVisuals()
-    local superTrackedFrame = rawget(_G, "SuperTrackedFrame")
-    if overlay.lastSuppressionWanted == shouldSuppress
-        and overlay.suppressedSuperTrackedVisualRootRef == superTrackedFrame
-    then
-        if not shouldSuppress then
-            return
+    local superTrackedFrame = shouldSuppress and rawget(_G, "SuperTrackedFrame") or nil
+    if overlay.suppressedSuperTrackedVisualRootRef ~= superTrackedFrame then
+        RestoreSuppressedRegionSet("suppressedSuperTrackedVisuals")
+        overlay.suppressedSuperTrackedVisualRootRef = superTrackedFrame
+        overlay.nextSuperTrackedDiscovery = nil
+    end
+    if not superTrackedFrame then return end
+
+    -- The overlay tick can restore zero alpha on known regions cheaply.
+    -- Native show and navigation events discover replacements immediately.
+    local now = GetTime()
+    if useCachedRegions == true and overlay.nextSuperTrackedDiscovery and now < overlay.nextSuperTrackedDiscovery then
+        local suppressed = overlay.suppressedSuperTrackedVisuals
+        if suppressed then
+            for region in pairs(suppressed) do
+                if region:GetAlpha() ~= 0 then region:SetAlpha(0) end
+            end
         end
-
-        SuppressSuperTrackedVisuals(superTrackedFrame)
         return
     end
-
-    -- Suppress only visual regions under SuperTrackedFrame.
-    -- This hides Blizzard's marker/text without mutating whole frames or
-    -- touching the nav-frame tree. Hopefully prevents further taint issues.
-    RestoreSuppressedRegionSet("suppressedSuperTrackedVisuals")
-
-    overlay.lastSuppressionWanted = shouldSuppress
-    overlay.suppressedSuperTrackedVisualRootRef = shouldSuppress and superTrackedFrame or nil
-
-    if not shouldSuppress then
-        return
-    end
-
+    overlay.nextSuperTrackedDiscovery = now + SUPER_TRACKED_DISCOVERY_INTERVAL
     SuppressSuperTrackedVisuals(superTrackedFrame)
 end
 
 local function EnsureOverlayHooks()
     local superTrackedFrame = rawget(_G, "SuperTrackedFrame")
-    if superTrackedFrame and not overlay.superTrackedFrameHooked then
-        hooksecurefunc(superTrackedFrame, "Show", ApplySuperTrackedFrameVisibility)
-        hooksecurefunc(superTrackedFrame, "SetShown", ApplySuperTrackedFrameVisibility)
-        overlay.superTrackedFrameHooked = true
+    if superTrackedFrame and not hookedSuperTrackedFrames[superTrackedFrame] then
+        local function Refresh(self)
+            if self == rawget(_G, "SuperTrackedFrame") then ApplySuperTrackedFrameVisibility() end
+        end
+        hooksecurefunc(superTrackedFrame, "Show", Refresh)
+        hooksecurefunc(superTrackedFrame, "SetShown", Refresh)
+        hookedSuperTrackedFrames[superTrackedFrame] = true
     end
 end
 
@@ -857,9 +856,9 @@ local function EnsurePinpointFrame()
     pinpoint.ThemedPanel:EnableMouse(false)
     pinpoint.Panel:SetVertexColor(1, 1, 1, 0.95)
     local anim         = PlaqueAnimations.CreateAnimations(pinpoint, pinpoint.Panel, plaqueType)
-    pinpoint.Gems      = anim.Gems    -- nil if plaque has no corner_gems (render.lua guards with "if frame.Gems then")
+    pinpoint.Gems      = anim.Gems -- nil if plaque has no corner_gems (render.lua guards with "if frame.Gems then")
     pinpoint.Overlay   = anim
-    .Overlay                          -- nil if plaque has no full_overlay (render.lua guards with "if frame.Overlay then")
+        .Overlay                   -- nil if plaque has no full_overlay (render.lua guards with "if frame.Overlay then")
     -- Artwork has nested frames (including animation layers). Keep semantic
     -- content above both renderers, independently of their creation order.
     local contentLevel = math.max(pinpoint.Panel:GetFrameLevel(), pinpoint.ThemedPanel:GetFrameLevel()) + 2

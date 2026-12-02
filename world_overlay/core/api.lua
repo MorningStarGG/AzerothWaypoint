@@ -190,7 +190,7 @@ function NS.SyncNativeWorldOverlay(uid, mapID, x, y, title, source, kind, conten
     EnsureDriverRoot()
     ApplyOverlayAdornmentStyleToAll()
     local nextSig = uid ~= nil and type(mapID) == "number" and type(x) == "number" and type(y) == "number" and
-    Signature(mapID, x, y) or nil
+        Signature(mapID, x, y) or nil
     local sigChanged = nextSig ~= target.sig
     local normalizedTitle = NormalizeText(title) or title
     local nextContentSig = type(contentSnapshot) == "table" and contentSnapshot.contentSig or nil
@@ -370,13 +370,13 @@ function NS.UpdateNativeWorldOverlay()
         derived.anchorY = nil
         HideAllFrames()
         overlay.root:Hide()
-        ApplySuperTrackedFrameVisibility()
+        ApplySuperTrackedFrameVisibility(true)
         EndChurnPhase("phaseNativeUpdateKB", phase)
         return
     end
 
     UpdateVisibleMode(mode, prevMode)
-    ApplySuperTrackedFrameVisibility()
+    ApplySuperTrackedFrameVisibility(true)
     EndChurnPhase("phaseNativeUpdateKB", phase)
 end
 

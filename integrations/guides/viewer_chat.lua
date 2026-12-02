@@ -28,8 +28,10 @@ function Chat.FromSnapshot(snapshot, currentOnly)
             if currentOnly then
                 local section = { title = step.title, rows = {} }
                 for _, row in ipairs(step.rows or {}) do
-                    if not row.ownerStepIndex or row.ownerStepIndex == currentIndex then section.rows[#section.rows + 1] =
-                        row end
+                    if not row.ownerStepIndex or row.ownerStepIndex == currentIndex then
+                        section.rows[#section.rows + 1] =
+                        row
+                    end
                 end
                 model.currentSections[#model.currentSections + 1] = section
             else

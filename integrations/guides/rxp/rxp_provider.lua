@@ -37,20 +37,21 @@ local gateFields = { "zone", "mapID", "x", "y", "wx", "wy", "instance", "wpHash"
 ---@field v2 table?
 ---@field addonLoaded boolean?
 ---@field isHidden boolean?
----@field RegisterMessage function
----@field GetGuideProgress function
----@field SetStep function
----@field ReloadGuide function
----@field LoadGuide function
----@field ActiveStepElementPostClick function
----@field IsQuestTurnedIn function
----@field IsStepShown function
----@field UpdateMap function
----@field UpdateGotoSteps function
----@field ShowMenu function?
+---@field RegisterMessage fun(self: AWP_RXPRuntime, message: string, callback: fun(message: string, ...: any))
+---@field GetGuideProgress fun(guide?: table): number, number?
+---@field GetGuideTable fun(groupOrKey: string, name?: string, loop?: boolean): table?
+---@field SetStep fun(indexOrRuntime: number|AWP_RXPRuntime, index?: number, loopback?: boolean)
+---@field ReloadGuide fun(self: AWP_RXPRuntime, keepStep?: boolean)
+---@field LoadGuide fun(self: AWP_RXPRuntime, guide?: table, onLoad?: boolean)
+---@field ActiveStepElementPostClick fun(button: table)
+---@field IsQuestTurnedIn? fun(questID: number, accountWide?: boolean): boolean?
+---@field IsStepShown fun(step: table, ...: table|string): boolean?
+---@field UpdateMap fun(resetPins?: boolean)
+---@field UpdateGotoSteps fun()
+---@field ShowMenu? fun(self: AWP_RXPRuntime, menu: table, menuFrame?: Frame, anchor?: Frame|string, x?: number, y?: number, displayMode?: string, autoHideDelay?: number)
 ---@field FPDB table?
 ---@field taxiPos table?
----@field SetElementComplete function?
+---@field SetElementComplete? fun(elementOrOwner: table, disable?: boolean, skipIfInactive?: boolean)
 
 ---@return AWP_RXPRuntime?
 function API.GetRuntime()

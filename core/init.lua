@@ -147,8 +147,8 @@ f:SetScript("OnEvent", function(_, ev, arg1, arg2)
             SafeCall(NS.RefreshMinimapButton)
             NS.Msg("AzerothWaypoint loaded. Use /awp for commands.")
             if started then state.init.addonLoadedMS = (GetTimePreciseSec() - started) * 1000 end
-        elseif arg1 == "EllesmereUIForeverEssentials" and state.init.playerLoggedIn then
-            SafeCall(NS.MaybeShowEllesmereMarkerRecommendationPopup, 1)
+        elseif state.init.playerLoggedIn and NS.Internal.OverlapReview then
+            NS.Internal.OverlapReview.AddonLoaded(arg1)
         end
     elseif ev == "PLAYER_LOGIN" then
         local started = GetTimePreciseSec and GetTimePreciseSec()
@@ -156,37 +156,14 @@ f:SetScript("OnEvent", function(_, ev, arg1, arg2)
         SafeCall(NS.InitializeFlightMapAssist)
         SafeCall(NS.InitializeFlightMapTimes)
         SafeCall(NS.InitializeFlightMapCatalog)
-        if type(rawget(_G, "ZygorWaypointNS")) == "table"
-            or (type(C_AddOns) == "table" and type(C_AddOns.IsAddOnLoaded) == "function"
-                and C_AddOns.IsAddOnLoaded("ZygorWaypoint"))
-        then
-            NS.Msg(
-                "|cffff4040WARNING:|r Old 'ZygorWaypoint' addon is still installed. Delete the ZygorWaypoint folder from Interface/AddOns to avoid conflicts.")
-        end
         SafeCall(NS.RefreshSuperTrackedFrameSuppression)
         SafeCall(NS.InstallBlizzardTakeoverHooks)
         if type(NS.IsZygorLoaded) == "function" and NS.IsZygorLoaded() then
             SafeCall(NS.InstallZygorPoiTakeoverHooks)
         end
         NS.After(0, function()
-            local startupHelpPage = SafeCall(NS.CheckStartupHelpNotification)
-            SafeCall(NS.MaybeAnnounceWaypointUIRecommendation)
-            NS.After(0.85, function()
-                SafeCall(NS.MaybeAnnounceZygorArrowRecommendation, 1)
-            end)
-            NS.After(startupHelpPage and 4.0 or 0.35, function()
-                SafeCall(NS.MaybeShowWaypointUIRecommendationPopup, 1)
-                SafeCall(NS.MaybeShowEllesmereMarkerRecommendationPopup, 1)
-            end)
-            NS.After(0.5, function()
-                SafeCall(NS.MaybeShowZygorWaypointConflictPopup)
-                SafeCall(NS.StartZygorWaypointConflictReminders)
-            end)
-            NS.After(startupHelpPage and 6.0 or 1.25, function()
-                SafeCall(NS.MaybeShowZygorArrowRecommendationPopup, 1)
-                SafeCall(NS.MaybeShowDugiArrowRecommendationPopup, 1)
-                SafeCall(NS.MaybeShowRXPArrowRecommendationPopup)
-            end)
+            SafeCall(NS.CheckStartupHelpNotification)
+            if NS.Internal.OverlapReview then NS.Internal.OverlapReview.Start() end
         end)
 
         ScheduleZygorPointerWork(NS.HookZygorWhoWhereFallbacks)
@@ -257,6 +234,7 @@ f:SetScript("OnEvent", function(_, ev, arg1, arg2)
         SafeCall(NS.ApplyCombatVisibilityGuard)
         NS.After(0, function() SafeCall(NS.ApplyCombatVisibilityGuard) end)
     elseif ev == "PLAYER_REGEN_ENABLED" then
+        if NS.Internal.OverlapReview then NS.Internal.OverlapReview.Wake() end
         SafeCall(NS.SetCombatVisibilityEventActive, false)
         NS.After(0, function() SafeCall(NS.ApplyCombatVisibilityGuard) end)
     elseif ev == "NEW_WMO_CHUNK"

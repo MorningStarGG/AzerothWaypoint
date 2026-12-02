@@ -1073,7 +1073,7 @@ local function ResolveGossipIconSpec(typeKey)
         if not resolved and (typeKey == fallbackKey or IsDerivedGossipTypeKey(typeKey) or type(typeDef) == "table") then
             resolved = GetGossipFallbackIconSpec()
             directBaseOverride = type(resolved) == "table" and resolved.key == fallbackKey and
-            ICON_SPECS[fallbackKey] == nil
+                ICON_SPECS[fallbackKey] == nil
         end
     end
 
@@ -1311,7 +1311,7 @@ local function BuildQueueIconCacheKey(record, opts)
     _queueIconCacheKeyParts[4] = tostring(record.routeTravelType or "")
     _queueIconCacheKeyParts[5] = tostring(record.plannerLegKind or "")
     _queueIconCacheKeyParts[6] = tostring(record.sourceAddon or meta and meta.sourceAddon or
-    identity and identity.sourceAddon or "")
+        identity and identity.sourceAddon or "")
     _queueIconCacheKeyParts[7] = tostring(record.searchKind or meta and meta.searchKind or "")
     _queueIconCacheKeyParts[8] = tostring(manualQuestID or "")
     _queueIconCacheKeyParts[9] = tostring(questTypeKey or "")

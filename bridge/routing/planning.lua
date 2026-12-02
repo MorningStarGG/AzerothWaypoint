@@ -759,10 +759,10 @@ end
 -- ============================================================
 
 function NS.SignalPreferredRouteRecovery(id, reason)
+    if reason == "SPELL_UPDATE_COOLDOWN" or reason == "BAG_UPDATE_COOLDOWN" then return false end
     local owner = NS.GetActiveAuthorityRecord()
     local session = owner and owner._routePlanning
     if not session or session.waitUntil or id and id ~= session.preferred or not session:RecoveryEligible() then return false end
-    if reason == "SPELL_UPDATE_COOLDOWN" or reason == "BAG_UPDATE_COOLDOWN" then return false end
     local confirmed = confirmedChanges[reason] or type(reason) == "string" and reason:match("^MAPZEROTH_OPTION_") ~= nil
     if confirmed then
         if session.cycle then

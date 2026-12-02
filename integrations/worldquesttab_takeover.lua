@@ -263,7 +263,7 @@ local function IsFreshContext(context)
     return type(context) == "table" and (tonumber(context.expiresAt) or 0) >= GetTimeSafe()
 end
 
----@return table|nil
+---@return table?
 local function GetFreshContext()
     local context = wqt.context
     if type(context) ~= "table" or not IsFreshContext(context) then

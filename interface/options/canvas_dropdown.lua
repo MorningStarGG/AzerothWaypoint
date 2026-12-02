@@ -61,8 +61,10 @@ local function SetRowOption(row, option, selected, args)
     local appearance = NS.Internal.Appearance
     local surface = appearance and appearance.FindSurface(row)
     if appearance and surface then
-        appearance.RegisterVisual(row, {kind="menuRow",surface=surface,regions={row.highlight},selected=selected==true})
-        appearance.Text(row.label, surface, option and option.disabled and "OFF" or selected and "TITLE" or "TEXT", "shell")
+        appearance.RegisterVisual(row, { kind = "menuRow", surface = surface, regions = { row.highlight }, selected =
+        selected == true })
+        appearance.Text(row.label, surface, option and option.disabled and "OFF" or selected and "TITLE" or "TEXT",
+            "shell")
         appearance.Text(row.check, surface, "TITLE", "shell")
     end
 end
@@ -89,8 +91,12 @@ local function RenderRows(popup)
             row:SetShown(option ~= nil)
             SetRowOption(row, option, option and option.value == currentValue, args)
             local pad = NS.Internal.Controller
-            if pad then pad.RegisterControl(row, { id = "option:" .. tostring(option and option.value),
-                disabled = function() return row.option and row.option.disabled end }) end
+            if pad then
+                pad.RegisterControl(row, {
+                    id = "option:" .. tostring(option and option.value),
+                    disabled = function() return row.option and row.option.disabled end
+                })
+            end
         else
             row:Hide()
         end
@@ -168,7 +174,8 @@ end
 local function EnsurePopup()
     if Dropdown.popup then return Dropdown.popup end
 
-    local popup = CreateFrame("Frame", "AWPOptionsDropdownPopup", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local popup = CreateFrame("Frame", "AWPOptionsDropdownPopup", UIParent,
+        BackdropTemplateMixin and "BackdropTemplate" or nil)
     popup:SetFrameStrata("DIALOG")
     popup:SetClampedToScreen(true)
     popup:EnableMouse(true)
@@ -178,12 +185,16 @@ local function EnsurePopup()
     popup:Hide()
     local pad = NS.Internal.Controller
     if pad then
-        pad.RegisterWindow(popup, { first = function()
-            for _, row in ipairs(popup.rows or {}) do
-                if row.option and not row.option.disabled and row.option.value == popup.args.currentValue then return row end
+        pad.RegisterWindow(popup, {
+            first = function()
+                for _, row in ipairs(popup.rows or {}) do
+                    if row.option and not row.option.disabled and row.option.value == popup.args.currentValue then return
+                        row end
+                end
+                for _, row in ipairs(popup.rows or {}) do if row.option and not row.option.disabled and row:IsVisible() then return
+                        row end end
             end
-            for _, row in ipairs(popup.rows or {}) do if row.option and not row.option.disabled and row:IsVisible() then return row end end
-        end })
+        })
     end
 
     local background = CreateFrame("Frame", nil, popup, BackdropTemplateMixin and "BackdropTemplate" or nil)
@@ -269,20 +280,22 @@ local function EnsurePopup()
 
         popup.rows[index] = row
         if pad then
-            pad.RegisterControl(row, { navigate = function(direction)
-                if direction ~= "UP" and direction ~= "DOWN" then return end
-                local options = popup.args and popup.args.options
-                if not options then return true end
-                local target = (popup.offset or 1) + index - 1
-                local delta = direction == "DOWN" and 1 or -1
-                repeat target = target + delta until not options[target] or not options[target].disabled
-                if not options[target] then return true end
-                local count = popup.visibleRows or MAX_ROWS
-                popup.offset = math.max(1, math.min(popup.offset or 1, target))
-                if target >= popup.offset + count then popup.offset = target - count + 1 end
-                RenderRows(popup)
-                return popup.rows[target - popup.offset + 1]
-            end })
+            pad.RegisterControl(row, {
+                navigate = function(direction)
+                    if direction ~= "UP" and direction ~= "DOWN" then return end
+                    local options = popup.args and popup.args.options
+                    if not options then return true end
+                    local target = (popup.offset or 1) + index - 1
+                    local delta = direction == "DOWN" and 1 or -1
+                    repeat target = target + delta until not options[target] or not options[target].disabled
+                    if not options[target] then return true end
+                    local count = popup.visibleRows or MAX_ROWS
+                    popup.offset = math.max(1, math.min(popup.offset or 1, target))
+                    if target >= popup.offset + count then popup.offset = target - count + 1 end
+                    RenderRows(popup)
+                    return popup.rows[target - popup.offset + 1]
+                end
+            })
         end
     end
 
@@ -353,7 +366,9 @@ function Dropdown.Open(anchor, args)
         for index, option in ipairs(options) do
             if not option.disabled then
                 firstEnabled = firstEnabled or index
-                if option.value == args.currentValue then selected = index; break end
+                if option.value == args.currentValue then
+                    selected = index; break
+                end
             end
         end
         popup.offset = math.max(1, (selected or firstEnabled or 1) - rowCount + 1)

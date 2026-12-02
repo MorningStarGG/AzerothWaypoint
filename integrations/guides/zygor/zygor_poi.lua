@@ -381,7 +381,7 @@ end
 
 function NS.HandleRemovedZygorPoiDestination(destination)
     local identity = type(destination) == "table" and type(destination.identity) == "table" and destination.identity or
-    nil
+        nil
     if type(identity) ~= "table" or identity.kind ~= "zygor_poi" then
         return
     end

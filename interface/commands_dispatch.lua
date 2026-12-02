@@ -45,7 +45,8 @@ local handleQueueMove = M.handleQueueMove
 local handleQueuePanel = M.handleQueuePanel
 
 local function showQueueUsage()
-    NS.Msg("Usage: /awp queue [list|use <id|index>|clear [id|index]|remove <id|index> <item>|move <id|index> <from> <to>|import]")
+    NS.Msg(
+        "Usage: /awp queue [list|use <id|index>|clear [id|index]|remove <id|index> <item>|move <id|index> <from> <to>|import]")
 end
 
 local function handleQueueCommand(arg)
@@ -128,9 +129,11 @@ local function handleCommand(msg)
         handleScale(rest)
     elseif cmd == "options" or cmd == "config" or cmd == "settings" then
         NS.OpenOptionsPanel()
+    elseif cmd == "compatibility" or cmd == "overlap" or cmd == "overlaps" then
+        NS.Internal.OverlapReview.Open("manual")
     elseif cmd == "routing" then
         handleRouting(rest:lower())
-    elseif cmd == "backend" then
+    elseif cmd == "planner" or cmd == "backend" then
         handleBackend(rest:lower())
     elseif cmd == "manualclear" or cmd == "autoclear" then
         handleManualClear(rest:lower())

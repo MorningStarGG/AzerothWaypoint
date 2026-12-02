@@ -174,10 +174,14 @@ local function showPlaqueTest(variant, width)
         frame.ContextIcon:Show()
     end
     local pulseAlpha = getGlowingGemsGlowSpec(native).base or 0.15
-    if frame.GlowTL then frame.GlowTL:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1, pulseAlpha) end
-    if frame.GlowTR then frame.GlowTR:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1, pulseAlpha) end
-    if frame.GlowBL then frame.GlowBL:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1, pulseAlpha) end
-    if frame.GlowBR then frame.GlowBR:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1, pulseAlpha) end
+    if frame.GlowTL then frame.GlowTL:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
+            pulseAlpha) end
+    if frame.GlowTR then frame.GlowTR:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
+            pulseAlpha) end
+    if frame.GlowBL then frame.GlowBL:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
+            pulseAlpha) end
+    if frame.GlowBR then frame.GlowBR:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
+            pulseAlpha) end
 
     frame.Title:SetShown(true)
     frame.Subtext:SetShown(true)
@@ -532,12 +536,17 @@ local function showWaytypePreview(info)
     end
 
     local pulseAlpha = getGlowingGemsGlowSpec(native).base or 0.15
-    if frame.GlowTL then frame.GlowTL:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1, pulseAlpha) end
-    if frame.GlowTR then frame.GlowTR:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1, pulseAlpha) end
-    if frame.GlowBL then frame.GlowBL:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1, pulseAlpha) end
-    if frame.GlowBR then frame.GlowBR:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1, pulseAlpha) end
+    if frame.GlowTL then frame.GlowTL:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
+            pulseAlpha) end
+    if frame.GlowTR then frame.GlowTR:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
+            pulseAlpha) end
+    if frame.GlowBL then frame.GlowBL:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
+            pulseAlpha) end
+    if frame.GlowBR then frame.GlowBR:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
+            pulseAlpha) end
 
-    local title = type(info.previewTitle) == "string" and info.previewTitle or (type(info.label) == "string" and info.label or "Waytype Preview")
+    local title = type(info.previewTitle) == "string" and info.previewTitle or
+    (type(info.label) == "string" and info.label or "Waytype Preview")
     local subtext = type(info.previewSubtext) == "string" and info.previewSubtext or ""
     frame.Title:SetShown(title ~= "")
     frame.Subtext:SetShown(subtext ~= "")
@@ -590,7 +599,8 @@ local function buildWaytypeInfoFromState(native, targetState)
         and contentSnapshot.iconHintQuestID
         or nil
 
-    local questDetails = hintedQuestID and native.ResolveQuestTypeDetails and native.ResolveQuestTypeDetails(hintedQuestID) or nil
+    local questDetails = hintedQuestID and native.ResolveQuestTypeDetails and
+    native.ResolveQuestTypeDetails(hintedQuestID) or nil
 
     return {
         backend = NS.GetWorldOverlayBackend(),
@@ -779,7 +789,8 @@ local function buildGenericWaytypePreview(native, key)
         title = label,
         iconSpec = iconSpec,
         previewTitle = label .. " Preview",
-        previewSubtext = string.format("icon=%s  tint=%s", tostring(iconSpec.key or "-"), tostring(iconSpec.tintKey or "-")),
+        previewSubtext = string.format("icon=%s  tint=%s", tostring(iconSpec.key or "-"),
+            tostring(iconSpec.tintKey or "-")),
         label = label,
     }
 end
@@ -911,7 +922,8 @@ local function diagSnapshot()
     local wom = wod.mode or "nil"
     local wor = won.root and won.root.IsShown and won.root:IsShown() or false
     local wof = wod.navFrame and wod.navFrame.IsShown and wod.navFrame:IsShown() or false
-    local wouw = type(C_Map) == "table" and type(C_Map.HasUserWaypoint) == "function" and C_Map.HasUserWaypoint() or false
+    local wouw = type(C_Map) == "table" and type(C_Map.HasUserWaypoint) == "function" and C_Map.HasUserWaypoint() or
+    false
     local wostu = type(C_SuperTrack) == "table"
         and type(C_SuperTrack.IsSuperTrackingUserWaypoint) == "function"
         and C_SuperTrack.IsSuperTrackingUserWaypoint()
@@ -1509,7 +1521,8 @@ local function travelDiagSnapshot()
         parts[#parts + 1] = describeWaypoint("CW", P.current_waypoint)
         parts[#parts + 1] = describeWaypoint("W1", type(P.waypoints) == "table" and P.waypoints[1] or nil)
     elseif P then
-        parts[#parts + 1] = "ZYGOR_POINTER=inactive activeBackend=" .. tostring((NS.GetActiveAuthorityRecord() or {}).backend or "-")
+        parts[#parts + 1] = "ZYGOR_POINTER=inactive activeBackend=" ..
+        tostring((NS.GetActiveAuthorityRecord() or {}).backend or "-")
     else
         parts[#parts + 1] = "ZYGOR_POINTER=nil"
     end
@@ -1521,8 +1534,8 @@ end
 -- spell, item, toy, initfunc, arrivaltoy, atlas, nodeType, template,
 -- context, nextType, descriptorType, descriptorConfidence, descriptorSource.
 local function writeFP(entry, waypointType, mapID, xi, yi, title, arrowTitle, surrogate,
-        travelMode, spell, item, toy, initfunc, arrivalToy, atlas,
-        nodeType, template, context, nextType, descriptorType, descriptorConfidence, descriptorSource)
+                       travelMode, spell, item, toy, initfunc, arrivalToy, atlas,
+                       nodeType, template, context, nextType, descriptorType, descriptorConfidence, descriptorSource)
     entry[1] = waypointType
     entry[2] = mapID
     entry[3] = xi
@@ -1547,8 +1560,8 @@ local function writeFP(entry, waypointType, mapID, xi, yi, title, arrowTitle, su
 end
 
 local function matchFP(entry, waypointType, mapID, xi, yi, title, arrowTitle, surrogate,
-        travelMode, spell, item, toy, initfunc, arrivalToy, atlas,
-        nodeType, template, context, nextType, descriptorType, descriptorConfidence, descriptorSource)
+                       travelMode, spell, item, toy, initfunc, arrivalToy, atlas,
+                       nodeType, template, context, nextType, descriptorType, descriptorConfidence, descriptorSource)
     return entry[1] == waypointType
         and entry[2] == mapID
         and entry[3] == xi
@@ -1655,12 +1668,30 @@ local function travelDiagTick()
         and provider == diagState.cfProvider
         and action == diagState.cfAction
         and coreRoute == diagState.cfCore
-        and matchFP(diagState.cfAF, afType, afMap, afXi, afYi, afTitle, afArrow, afSurrogate, afMode, afSpell, afItem, afToy, afInit, afArrivalToy, afAtlas, afNodeType, afTemplate, afContext, afNextType, afDescriptorType, afDescriptorConfidence, afDescriptorSource)
-        and matchFP(diagState.cfAR, arType, arMap, arXi, arYi, arTitle, arArrow, arSurrogate, arMode, arSpell, arItem, arToy, arInit, arArrivalToy, arAtlas, arNodeType, arTemplate, arContext, arNextType, arDescriptorType, arDescriptorConfidence, arDescriptorSource)
-        and matchFP(diagState.cfDW, dwType, dwMap, dwXi, dwYi, dwTitle, dwArrow, dwSurrogate, dwMode, dwSpell, dwItem, dwToy, dwInit, dwArrivalToy, dwAtlas, dwNodeType, dwTemplate, dwContext, dwNextType, dwDescriptorType, dwDescriptorConfidence, dwDescriptorSource)
-        and matchFP(diagState.cfWP, wpType, wpMap, wpXi, wpYi, wpTitle, wpArrow, wpSurrogate, wpMode, wpSpell, wpItem, wpToy, wpInit, wpArrivalToy, wpAtlas, wpNodeType, wpTemplate, wpContext, wpNextType, wpDescriptorType, wpDescriptorConfidence, wpDescriptorSource)
-        and matchFP(diagState.cfCW, cwType, cwMap, cwXi, cwYi, cwTitle, cwArrow, cwSurrogate, cwMode, cwSpell, cwItem, cwToy, cwInit, cwArrivalToy, cwAtlas, cwNodeType, cwTemplate, cwContext, cwNextType, cwDescriptorType, cwDescriptorConfidence, cwDescriptorSource)
-        and matchFP(diagState.cfW1, w1Type, w1Map, w1Xi, w1Yi, w1Title, w1Arrow, w1Surrogate, w1Mode, w1Spell, w1Item, w1Toy, w1Init, w1ArrivalToy, w1Atlas, w1NodeType, w1Template, w1Context, w1NextType, w1DescriptorType, w1DescriptorConfidence, w1DescriptorSource)
+        and
+        matchFP(diagState.cfAF, afType, afMap, afXi, afYi, afTitle, afArrow, afSurrogate, afMode, afSpell, afItem, afToy,
+            afInit, afArrivalToy, afAtlas, afNodeType, afTemplate, afContext, afNextType, afDescriptorType,
+            afDescriptorConfidence, afDescriptorSource)
+        and
+        matchFP(diagState.cfAR, arType, arMap, arXi, arYi, arTitle, arArrow, arSurrogate, arMode, arSpell, arItem, arToy,
+            arInit, arArrivalToy, arAtlas, arNodeType, arTemplate, arContext, arNextType, arDescriptorType,
+            arDescriptorConfidence, arDescriptorSource)
+        and
+        matchFP(diagState.cfDW, dwType, dwMap, dwXi, dwYi, dwTitle, dwArrow, dwSurrogate, dwMode, dwSpell, dwItem, dwToy,
+            dwInit, dwArrivalToy, dwAtlas, dwNodeType, dwTemplate, dwContext, dwNextType, dwDescriptorType,
+            dwDescriptorConfidence, dwDescriptorSource)
+        and
+        matchFP(diagState.cfWP, wpType, wpMap, wpXi, wpYi, wpTitle, wpArrow, wpSurrogate, wpMode, wpSpell, wpItem, wpToy,
+            wpInit, wpArrivalToy, wpAtlas, wpNodeType, wpTemplate, wpContext, wpNextType, wpDescriptorType,
+            wpDescriptorConfidence, wpDescriptorSource)
+        and
+        matchFP(diagState.cfCW, cwType, cwMap, cwXi, cwYi, cwTitle, cwArrow, cwSurrogate, cwMode, cwSpell, cwItem, cwToy,
+            cwInit, cwArrivalToy, cwAtlas, cwNodeType, cwTemplate, cwContext, cwNextType, cwDescriptorType,
+            cwDescriptorConfidence, cwDescriptorSource)
+        and
+        matchFP(diagState.cfW1, w1Type, w1Map, w1Xi, w1Yi, w1Title, w1Arrow, w1Surrogate, w1Mode, w1Spell, w1Item, w1Toy,
+            w1Init, w1ArrivalToy, w1Atlas, w1NodeType, w1Template, w1Context, w1NextType, w1DescriptorType,
+            w1DescriptorConfidence, w1DescriptorSource)
 
     if confirmedMatch then
         diagState.pendingCount = 0
@@ -1672,12 +1703,30 @@ local function travelDiagTick()
         and provider == diagState.pdProvider
         and action == diagState.pdAction
         and coreRoute == diagState.pdCore
-        and matchFP(diagState.pdAF, afType, afMap, afXi, afYi, afTitle, afArrow, afSurrogate, afMode, afSpell, afItem, afToy, afInit, afArrivalToy, afAtlas, afNodeType, afTemplate, afContext, afNextType, afDescriptorType, afDescriptorConfidence, afDescriptorSource)
-        and matchFP(diagState.pdAR, arType, arMap, arXi, arYi, arTitle, arArrow, arSurrogate, arMode, arSpell, arItem, arToy, arInit, arArrivalToy, arAtlas, arNodeType, arTemplate, arContext, arNextType, arDescriptorType, arDescriptorConfidence, arDescriptorSource)
-        and matchFP(diagState.pdDW, dwType, dwMap, dwXi, dwYi, dwTitle, dwArrow, dwSurrogate, dwMode, dwSpell, dwItem, dwToy, dwInit, dwArrivalToy, dwAtlas, dwNodeType, dwTemplate, dwContext, dwNextType, dwDescriptorType, dwDescriptorConfidence, dwDescriptorSource)
-        and matchFP(diagState.pdWP, wpType, wpMap, wpXi, wpYi, wpTitle, wpArrow, wpSurrogate, wpMode, wpSpell, wpItem, wpToy, wpInit, wpArrivalToy, wpAtlas, wpNodeType, wpTemplate, wpContext, wpNextType, wpDescriptorType, wpDescriptorConfidence, wpDescriptorSource)
-        and matchFP(diagState.pdCW, cwType, cwMap, cwXi, cwYi, cwTitle, cwArrow, cwSurrogate, cwMode, cwSpell, cwItem, cwToy, cwInit, cwArrivalToy, cwAtlas, cwNodeType, cwTemplate, cwContext, cwNextType, cwDescriptorType, cwDescriptorConfidence, cwDescriptorSource)
-        and matchFP(diagState.pdW1, w1Type, w1Map, w1Xi, w1Yi, w1Title, w1Arrow, w1Surrogate, w1Mode, w1Spell, w1Item, w1Toy, w1Init, w1ArrivalToy, w1Atlas, w1NodeType, w1Template, w1Context, w1NextType, w1DescriptorType, w1DescriptorConfidence, w1DescriptorSource)
+        and
+        matchFP(diagState.pdAF, afType, afMap, afXi, afYi, afTitle, afArrow, afSurrogate, afMode, afSpell, afItem, afToy,
+            afInit, afArrivalToy, afAtlas, afNodeType, afTemplate, afContext, afNextType, afDescriptorType,
+            afDescriptorConfidence, afDescriptorSource)
+        and
+        matchFP(diagState.pdAR, arType, arMap, arXi, arYi, arTitle, arArrow, arSurrogate, arMode, arSpell, arItem, arToy,
+            arInit, arArrivalToy, arAtlas, arNodeType, arTemplate, arContext, arNextType, arDescriptorType,
+            arDescriptorConfidence, arDescriptorSource)
+        and
+        matchFP(diagState.pdDW, dwType, dwMap, dwXi, dwYi, dwTitle, dwArrow, dwSurrogate, dwMode, dwSpell, dwItem, dwToy,
+            dwInit, dwArrivalToy, dwAtlas, dwNodeType, dwTemplate, dwContext, dwNextType, dwDescriptorType,
+            dwDescriptorConfidence, dwDescriptorSource)
+        and
+        matchFP(diagState.pdWP, wpType, wpMap, wpXi, wpYi, wpTitle, wpArrow, wpSurrogate, wpMode, wpSpell, wpItem, wpToy,
+            wpInit, wpArrivalToy, wpAtlas, wpNodeType, wpTemplate, wpContext, wpNextType, wpDescriptorType,
+            wpDescriptorConfidence, wpDescriptorSource)
+        and
+        matchFP(diagState.pdCW, cwType, cwMap, cwXi, cwYi, cwTitle, cwArrow, cwSurrogate, cwMode, cwSpell, cwItem, cwToy,
+            cwInit, cwArrivalToy, cwAtlas, cwNodeType, cwTemplate, cwContext, cwNextType, cwDescriptorType,
+            cwDescriptorConfidence, cwDescriptorSource)
+        and
+        matchFP(diagState.pdW1, w1Type, w1Map, w1Xi, w1Yi, w1Title, w1Arrow, w1Surrogate, w1Mode, w1Spell, w1Item, w1Toy,
+            w1Init, w1ArrivalToy, w1Atlas, w1NodeType, w1Template, w1Context, w1NextType, w1DescriptorType,
+            w1DescriptorConfidence, w1DescriptorSource)
 
     if pendingMatch then
         diagState.pendingCount = (diagState.pendingCount or 0) + 1
@@ -1690,12 +1739,24 @@ local function travelDiagTick()
         diagState.pdProvider = provider
         diagState.pdAction = action
         diagState.pdCore = coreRoute
-        writeFP(diagState.pdAF, afType, afMap, afXi, afYi, afTitle, afArrow, afSurrogate, afMode, afSpell, afItem, afToy, afInit, afArrivalToy, afAtlas, afNodeType, afTemplate, afContext, afNextType, afDescriptorType, afDescriptorConfidence, afDescriptorSource)
-        writeFP(diagState.pdAR, arType, arMap, arXi, arYi, arTitle, arArrow, arSurrogate, arMode, arSpell, arItem, arToy, arInit, arArrivalToy, arAtlas, arNodeType, arTemplate, arContext, arNextType, arDescriptorType, arDescriptorConfidence, arDescriptorSource)
-        writeFP(diagState.pdDW, dwType, dwMap, dwXi, dwYi, dwTitle, dwArrow, dwSurrogate, dwMode, dwSpell, dwItem, dwToy, dwInit, dwArrivalToy, dwAtlas, dwNodeType, dwTemplate, dwContext, dwNextType, dwDescriptorType, dwDescriptorConfidence, dwDescriptorSource)
-        writeFP(diagState.pdWP, wpType, wpMap, wpXi, wpYi, wpTitle, wpArrow, wpSurrogate, wpMode, wpSpell, wpItem, wpToy, wpInit, wpArrivalToy, wpAtlas, wpNodeType, wpTemplate, wpContext, wpNextType, wpDescriptorType, wpDescriptorConfidence, wpDescriptorSource)
-        writeFP(diagState.pdCW, cwType, cwMap, cwXi, cwYi, cwTitle, cwArrow, cwSurrogate, cwMode, cwSpell, cwItem, cwToy, cwInit, cwArrivalToy, cwAtlas, cwNodeType, cwTemplate, cwContext, cwNextType, cwDescriptorType, cwDescriptorConfidence, cwDescriptorSource)
-        writeFP(diagState.pdW1, w1Type, w1Map, w1Xi, w1Yi, w1Title, w1Arrow, w1Surrogate, w1Mode, w1Spell, w1Item, w1Toy, w1Init, w1ArrivalToy, w1Atlas, w1NodeType, w1Template, w1Context, w1NextType, w1DescriptorType, w1DescriptorConfidence, w1DescriptorSource)
+        writeFP(diagState.pdAF, afType, afMap, afXi, afYi, afTitle, afArrow, afSurrogate, afMode, afSpell, afItem, afToy,
+            afInit, afArrivalToy, afAtlas, afNodeType, afTemplate, afContext, afNextType, afDescriptorType,
+            afDescriptorConfidence, afDescriptorSource)
+        writeFP(diagState.pdAR, arType, arMap, arXi, arYi, arTitle, arArrow, arSurrogate, arMode, arSpell, arItem, arToy,
+            arInit, arArrivalToy, arAtlas, arNodeType, arTemplate, arContext, arNextType, arDescriptorType,
+            arDescriptorConfidence, arDescriptorSource)
+        writeFP(diagState.pdDW, dwType, dwMap, dwXi, dwYi, dwTitle, dwArrow, dwSurrogate, dwMode, dwSpell, dwItem, dwToy,
+            dwInit, dwArrivalToy, dwAtlas, dwNodeType, dwTemplate, dwContext, dwNextType, dwDescriptorType,
+            dwDescriptorConfidence, dwDescriptorSource)
+        writeFP(diagState.pdWP, wpType, wpMap, wpXi, wpYi, wpTitle, wpArrow, wpSurrogate, wpMode, wpSpell, wpItem, wpToy,
+            wpInit, wpArrivalToy, wpAtlas, wpNodeType, wpTemplate, wpContext, wpNextType, wpDescriptorType,
+            wpDescriptorConfidence, wpDescriptorSource)
+        writeFP(diagState.pdCW, cwType, cwMap, cwXi, cwYi, cwTitle, cwArrow, cwSurrogate, cwMode, cwSpell, cwItem, cwToy,
+            cwInit, cwArrivalToy, cwAtlas, cwNodeType, cwTemplate, cwContext, cwNextType, cwDescriptorType,
+            cwDescriptorConfidence, cwDescriptorSource)
+        writeFP(diagState.pdW1, w1Type, w1Map, w1Xi, w1Yi, w1Title, w1Arrow, w1Surrogate, w1Mode, w1Spell, w1Item, w1Toy,
+            w1Init, w1ArrivalToy, w1Atlas, w1NodeType, w1Template, w1Context, w1NextType, w1DescriptorType,
+            w1DescriptorConfidence, w1DescriptorSource)
         diagState.pendingCount = 1
         return
     end
@@ -1705,12 +1766,24 @@ local function travelDiagTick()
     diagState.cfProvider = provider
     diagState.cfAction = action
     diagState.cfCore = coreRoute
-    writeFP(diagState.cfAF, afType, afMap, afXi, afYi, afTitle, afArrow, afSurrogate, afMode, afSpell, afItem, afToy, afInit, afArrivalToy, afAtlas, afNodeType, afTemplate, afContext, afNextType, afDescriptorType, afDescriptorConfidence, afDescriptorSource)
-    writeFP(diagState.cfAR, arType, arMap, arXi, arYi, arTitle, arArrow, arSurrogate, arMode, arSpell, arItem, arToy, arInit, arArrivalToy, arAtlas, arNodeType, arTemplate, arContext, arNextType, arDescriptorType, arDescriptorConfidence, arDescriptorSource)
-    writeFP(diagState.cfDW, dwType, dwMap, dwXi, dwYi, dwTitle, dwArrow, dwSurrogate, dwMode, dwSpell, dwItem, dwToy, dwInit, dwArrivalToy, dwAtlas, dwNodeType, dwTemplate, dwContext, dwNextType, dwDescriptorType, dwDescriptorConfidence, dwDescriptorSource)
-    writeFP(diagState.cfWP, wpType, wpMap, wpXi, wpYi, wpTitle, wpArrow, wpSurrogate, wpMode, wpSpell, wpItem, wpToy, wpInit, wpArrivalToy, wpAtlas, wpNodeType, wpTemplate, wpContext, wpNextType, wpDescriptorType, wpDescriptorConfidence, wpDescriptorSource)
-    writeFP(diagState.cfCW, cwType, cwMap, cwXi, cwYi, cwTitle, cwArrow, cwSurrogate, cwMode, cwSpell, cwItem, cwToy, cwInit, cwArrivalToy, cwAtlas, cwNodeType, cwTemplate, cwContext, cwNextType, cwDescriptorType, cwDescriptorConfidence, cwDescriptorSource)
-    writeFP(diagState.cfW1, w1Type, w1Map, w1Xi, w1Yi, w1Title, w1Arrow, w1Surrogate, w1Mode, w1Spell, w1Item, w1Toy, w1Init, w1ArrivalToy, w1Atlas, w1NodeType, w1Template, w1Context, w1NextType, w1DescriptorType, w1DescriptorConfidence, w1DescriptorSource)
+    writeFP(diagState.cfAF, afType, afMap, afXi, afYi, afTitle, afArrow, afSurrogate, afMode, afSpell, afItem, afToy,
+        afInit, afArrivalToy, afAtlas, afNodeType, afTemplate, afContext, afNextType, afDescriptorType,
+        afDescriptorConfidence, afDescriptorSource)
+    writeFP(diagState.cfAR, arType, arMap, arXi, arYi, arTitle, arArrow, arSurrogate, arMode, arSpell, arItem, arToy,
+        arInit, arArrivalToy, arAtlas, arNodeType, arTemplate, arContext, arNextType, arDescriptorType,
+        arDescriptorConfidence, arDescriptorSource)
+    writeFP(diagState.cfDW, dwType, dwMap, dwXi, dwYi, dwTitle, dwArrow, dwSurrogate, dwMode, dwSpell, dwItem, dwToy,
+        dwInit, dwArrivalToy, dwAtlas, dwNodeType, dwTemplate, dwContext, dwNextType, dwDescriptorType,
+        dwDescriptorConfidence, dwDescriptorSource)
+    writeFP(diagState.cfWP, wpType, wpMap, wpXi, wpYi, wpTitle, wpArrow, wpSurrogate, wpMode, wpSpell, wpItem, wpToy,
+        wpInit, wpArrivalToy, wpAtlas, wpNodeType, wpTemplate, wpContext, wpNextType, wpDescriptorType,
+        wpDescriptorConfidence, wpDescriptorSource)
+    writeFP(diagState.cfCW, cwType, cwMap, cwXi, cwYi, cwTitle, cwArrow, cwSurrogate, cwMode, cwSpell, cwItem, cwToy,
+        cwInit, cwArrivalToy, cwAtlas, cwNodeType, cwTemplate, cwContext, cwNextType, cwDescriptorType,
+        cwDescriptorConfidence, cwDescriptorSource)
+    writeFP(diagState.cfW1, w1Type, w1Map, w1Xi, w1Yi, w1Title, w1Arrow, w1Surrogate, w1Mode, w1Spell, w1Item, w1Toy,
+        w1Init, w1ArrivalToy, w1Atlas, w1NodeType, w1Template, w1Context, w1NextType, w1DescriptorType,
+        w1DescriptorConfidence, w1DescriptorSource)
     diagState.pendingCount = 0
 
     NS.Msg("[TRAVELDIAG] " .. travelDiagSnapshot())
@@ -1765,7 +1838,8 @@ local function handleTravelDiag()
     end)
 
     NS.Msg("[TRAVELDIAG] Monitor started. Tracking active route/backend travel semantics (poll 0.2s).")
-    NS.Msg("[TRAVELDIAG] Fields: active provider/backend/action, core route, and active-backend pointer internals when applicable.")
+    NS.Msg(
+    "[TRAVELDIAG] Fields: active provider/backend/action, core route, and active-backend pointer internals when applicable.")
     NS.Msg("[TRAVELDIAG] " .. travelDiagSnapshot())
     commitFingerprint(travelDiagState)
 end
@@ -1797,7 +1871,8 @@ local function handleDiag()
     end)
 
     NS.Msg("[DIAG] Monitor started. Tracking state changes (poll 0.3s):")
-    NS.Msg("[DIAG] IC=InCinematic ICS=IsInCinematicScene UIP=UIParent ZF=ZygorFrame AF=Arrow TT=TomTom CA=cinematicActive GVS=guideVisibilityState WO=worldOverlay WM=nativeMode WR=nativeRoot WNF=nativeNavFrame UW=userWaypoint STU=superTrackedUser RB=routingBackend RA=authority/activeBackend")
+    NS.Msg(
+    "[DIAG] IC=InCinematic ICS=IsInCinematicScene UIP=UIParent ZF=ZygorFrame AF=Arrow TT=TomTom CA=cinematicActive GVS=guideVisibilityState WO=worldOverlay WM=nativeMode WR=nativeRoot WNF=nativeNavFrame UW=userWaypoint STU=superTrackedUser RB=routingBackend RA=authority/activeBackend")
     diagTick()
 end
 
@@ -1845,7 +1920,8 @@ local function handleStepDebug()
     if planning and (planning.preferred == "farstrider" or planning.active == "farstrider")
         and NS.IsWoWForever() and farstrider
         and farstrider.GetFlightDataStatus(NS.GetPlayerMapID()) == false then
-        NS.Msg("[STEPDEBUG] Farstrider has no flight data for this character on this continent. Open a flight master to scan it.")
+        NS.Msg(
+        "[STEPDEBUG] Farstrider has no flight data for this character on this continent. Open a flight master to scan it.")
     end
     local dugiBackend = NS.RoutingBackend_Dugi
     if NS.GetEffectiveBackendID and NS.GetEffectiveBackendID() == "dugi" and dugiBackend then
@@ -1878,7 +1954,10 @@ local function handleStepDebug()
         local count, shown, pending = actions.GetStatus(activeProvider)
         local model = actions.models[activeProvider]
         NS.Msg("[STEPDEBUG] actions provider=" .. activeProvider .. " count=" .. count .. " panel=" .. tostring(shown)
-            .. " pending=" .. tostring(pending) .. " guide=" .. tostring(model and model.guide) .. " step=" .. tostring(model and model.step))
+            ..
+            " pending=" ..
+            tostring(pending) ..
+            " guide=" .. tostring(model and model.guide) .. " step=" .. tostring(model and model.step))
     end
 
     local bridge = state.bridge

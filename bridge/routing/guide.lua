@@ -143,6 +143,10 @@ local function SetActiveGuideProvider(providerKey, persist)
     providerKey = NormalizeProviderKey(providerKey)
     local routing = EnsureGuideRoutingState()
     local changed = routing.activeGuideProvider ~= providerKey
+    if changed and NS.Internal.OverlapReview then
+        if routing.activeGuideProvider then NS.Internal.OverlapReview.Invalidate(routing.activeGuideProvider) end
+        if providerKey then NS.Internal.OverlapReview.Invalidate(providerKey) end
+    end
     if providerKey then
         EnsureGuideQueue(providerKey, providers[providerKey] and providers[providerKey].label)
     end

@@ -66,8 +66,10 @@ local function Restore(record)
         record.text:SetAlpha(record.hiddenTextAlpha)
         record.hiddenTextAlpha = nil
     end
-    if record.highlight and record.highlightOriginal then record.highlight:SetColorTexture(unpack(record
-        .highlightOriginal)) end
+    if record.highlight and record.highlightOriginal then
+        record.highlight:SetColorTexture(unpack(record
+            .highlightOriginal))
+    end
     if record.label then RestorePoints(record.label, record.labelPoints) end
     if record.kind == "progress" then
         record.frame._awpAppearanceBar, record.frame._awpAppearanceKeepProgressBorder = nil, nil
@@ -332,8 +334,10 @@ function Appearance.SetControllerFocus(frame, focused)
     local record = visuals[frame]
     if not record then return false end
     if not focused then
-        if record.controllerFocused or record.mouseHovered or record.hovered or record.pressed then Appearance
-                .ResetInteraction(frame) end
+        if record.controllerFocused or record.mouseHovered or record.hovered or record.pressed then
+            Appearance
+                .ResetInteraction(frame)
+        end
     elseif not record.controllerFocused then
         record.controllerFocused = true
         Appearance.UpdateVisual(frame)
@@ -404,9 +408,11 @@ function Appearance.RegisterVisual(frame, descriptor)
         if descriptor.regions and descriptor.regions ~= record.regions then
             for _, region in ipairs(descriptor.regions) do
                 local present = false
-                for _, current in ipairs(record.regions) do if current == region then
+                for _, current in ipairs(record.regions) do
+                    if current == region then
                         present = true; break
-                    end end
+                    end
+                end
                 if not present then record.regions[#record.regions + 1] = region end
             end
         end

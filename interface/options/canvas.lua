@@ -85,7 +85,7 @@ local cursorY                = 0
 local sections, sectionsByKey, searchEntries
 local selectedSurfaces       = {}
 local searchButtons          = {}
-local searchPage = { visible = 0 }
+local searchPage             = { visible = 0 }
 local soughtSetting, settingOffset
 local lastPreviewImage       = nil
 local lastPreviewDesc        = nil
@@ -386,11 +386,19 @@ end
 local function GetSearchEntries()
     if searchEntries then return searchEntries end
     searchEntries = {}
-    local function Add(key, page, surface, label, desc, tags, setting, requiresKaliel)
+    local function Add(key, page, surface, label, desc, tags, setting, requiresKaliel, scopes)
         local sectionLabel = GetSectionLabel(page, surface)
         searchEntries[#searchEntries + 1] = {
-            key = key, page = page, surface = surface, label = label, desc = desc, tags = tags,
-            setting = setting or label, sectionLabel = sectionLabel, requiresKaliel = requiresKaliel,
+            key = key,
+            page = page,
+            surface = surface,
+            label = label,
+            desc = desc,
+            tags = tags,
+            setting = setting or label,
+            sectionLabel = sectionLabel,
+            requiresKaliel = requiresKaliel,
+            scopes = scopes,
             searchText = NormalizeSearchText(table.concat({ label, desc or "", sectionLabel, tags or "" }, " ")),
         }
     end
@@ -398,7 +406,7 @@ local function GetSearchEntries()
     for _, entry in ipairs(options) do
         local page = entry.page and entry.key .. "." .. entry.page or entry.key
         if sectionsByKey[page] or page == "release" or page == "integrations" then
-            Add(entry.key, page, nil, entry.label, entry.desc, entry.tags, nil, entry.requiresKaliel)
+            Add(entry.key, page, nil, entry.label, entry.desc, entry.tags, nil, entry.requiresKaliel, entry.scopes)
         end
     end
     for _, section in ipairs(sections) do
@@ -410,7 +418,8 @@ local function GetSearchEntries()
                         local setting = item._awpSetting or item.label
                         if not seen[setting] then
                             seen[setting] = true
-                            Add(section.parent, section.key, choice.value, item.label, item.desc, "appearance skin theme " .. group.label, setting)
+                            Add(section.parent, section.key, choice.value, item.label, item.desc,
+                                "appearance skin theme " .. group.label, setting)
                         end
                     end
                 end
@@ -434,6 +443,7 @@ end
 local function SearchScopeAllows(entry)
     if searchScope == "all" then return true end
     if not entry then return false end
+    if entry.scopes and entry.scopes[searchScope] then return true end
 
     local key = entry.key
     local label = entry.label or ""
@@ -463,7 +473,8 @@ local function SearchScopeAllows(entry)
                 "footer text", "text", "plaque", "animated parts", "chevrons", "navigator arrow")
             or TextHas(entry.tags or "", "color")
     elseif searchScope == "integrations" then
-        return key == "integrations" or key == "tomtom" or Data.GUIDE_SECTIONS[key] ~= nil or M.GetSection(key) and M.GetSection(key).provider ~= nil
+        return key == "integrations" or key == "tomtom" or Data.GUIDE_SECTIONS[key] ~= nil or
+            M.GetSection(key) and M.GetSection(key).provider ~= nil
             or TextHas(haystack, "tomtom", "zygor", "backend", "farstrider", "mapzeroth", "special travel",
                 "handynotes", "silverdragon", "rarescanner", "worldquesttab", "inflight", "kaliel")
     end
@@ -579,7 +590,7 @@ local function CreateSearchBox(parent)
     box.clear:Hide()
 
     if NS.Internal.Appearance then
-        NS.Internal.Appearance.Text(box.clear.text,nil,"TEXT","shell")
+        NS.Internal.Appearance.Text(box.clear.text, nil, "TEXT", "shell")
     end
     local function updateVisual(self)
         local hasText = self:GetText() ~= ""
@@ -650,18 +661,21 @@ local function CreateSearchFilterButton(parent)
     btn.iconStem:SetPoint("TOP", btn.iconMid, "BOTTOM", 0, -1)
 
     -- Keep the artwork neutral so UI Styles can replace its tint.
-    for _, icon in ipairs({btn.iconTop, btn.iconMid, btn.iconStem}) do icon:SetColorTexture(1, 1, 1, 1) end
+    for _, icon in ipairs({ btn.iconTop, btn.iconMid, btn.iconStem }) do icon:SetColorTexture(1, 1, 1, 1) end
 
     local function SetFilterIconColor(self, alpha)
-        for _, icon in ipairs({self.iconTop, self.iconMid, self.iconStem}) do
+        for _, icon in ipairs({ self.iconTop, self.iconMid, self.iconStem }) do
             icon:SetVertexColor(1.0, 0.72, 0.28, alpha or 1)
         end
         if NS.Internal.Appearance then NS.Internal.Appearance.UpdateVisual(self) end
     end
     SetFilterIconColor(btn, 0.92)
     if NS.Internal.Appearance then
-        NS.Internal.Appearance.RegisterVisual(btn,{kind="button",tints={
-            {region=btn.iconTop,shade=1},{region=btn.iconMid,shade=1},{region=btn.iconStem,shade=1}}})
+        NS.Internal.Appearance.RegisterVisual(btn, {
+            kind = "button",
+            tints = {
+                { region = btn.iconTop, shade = 1 }, { region = btn.iconMid, shade = 1 }, { region = btn.iconStem, shade = 1 } }
+        })
     end
 
     btn:SetScript("OnEnter", function(self)
@@ -924,8 +938,8 @@ local function UpdateTabButtons()
             btn.label:SetTextColor(0.82, 0.75, 0.66, 1)
         end
         if NS.Internal.Appearance then
-            NS.Internal.Appearance.Text(btn.label,nil,btn.tabKey==activeTab and "TITLE" or "TEXT","shell")
-            NS.Internal.Appearance.RegisterVisual(btn,{kind="button",selected=btn.tabKey==activeTab})
+            NS.Internal.Appearance.Text(btn.label, nil, btn.tabKey == activeTab and "TITLE" or "TEXT", "shell")
+            NS.Internal.Appearance.RegisterVisual(btn, { kind = "button", selected = btn.tabKey == activeTab })
         end
     end
 end
@@ -971,8 +985,13 @@ local function SelectSidebarButton(key, reveal)
             button:SetNormalFontObject(selected and _G.GameFontNormal or _G.GameFontHighlightSmall)
             button.selectedTex:SetShown(selected)
             if NS.Internal.Appearance then
-                NS.Internal.Appearance.RegisterVisual(button, { kind = "menuRow", navigation = true,
-                    text = button:GetFontString(), regions = button.regions, selected = selected })
+                NS.Internal.Appearance.RegisterVisual(button, {
+                    kind = "menuRow",
+                    navigation = true,
+                    text = button:GetFontString(),
+                    regions = button.regions,
+                    selected = selected
+                })
             end
         end
     end
@@ -1165,9 +1184,6 @@ function M.Create()
         closeBorderColor = { 0.52, 0.35, 0.16, 0 },
         onClose = function() settingsCanvas:Hide() end,
     })
-    if NS.Internal.Appearance then
-        NS.Internal.Appearance.RegisterReflow(settingsCanvas, function() SelectSection(activeKey or "about", true) end)
-    end
     local footerFrame = shell.footerFrame
     local bodyFrame = shell.bodyFrame
     if type(M.SavePosition) == "function" then
@@ -1180,7 +1196,7 @@ function M.Create()
     bodyWash:SetPoint("TOPLEFT", bodyFrame, "TOPLEFT", NAV_W, 0)
     bodyWash:SetPoint("BOTTOMRIGHT", bodyFrame, "BOTTOMRIGHT", -PREVIEW_W, 0)
     if NS.Internal.Appearance then
-        NS.Internal.Appearance.RegisterVisual(bodyFrame,{kind="artwork",regions={bodyWash}})
+        NS.Internal.Appearance.RegisterVisual(bodyFrame, { kind = "artwork", regions = { bodyWash } })
     end
 
     -- Left navigation sidebar
@@ -1197,7 +1213,7 @@ function M.Create()
     navLine:SetPoint("BOTTOMRIGHT", navBg, "BOTTOMRIGHT", 0, 0)
     if NS.Internal.Appearance then
         NS.Internal.Appearance.Decoration(navLine)
-        NS.Internal.Appearance.RegisterVisual(bodyFrame,{kind="artwork",regions={navBg}})
+        NS.Internal.Appearance.RegisterVisual(bodyFrame, { kind = "artwork", regions = { navBg } })
     end
 
     local navFrame = CreateFrame("Frame", nil, bodyFrame)
@@ -1213,7 +1229,8 @@ function M.Create()
         NS.Internal.Appearance.Tag(searchBox, "windows.search")
         NS.Internal.Appearance.Text(searchBox, "windows.search", "TEXT", "shell")
         NS.Internal.Appearance.Text(searchBox.placeholder, "windows.search", "LABEL", "shell")
-        NS.Internal.Appearance.RegisterVisual(searchBox, {kind="input",surface="windows.search",regions={searchBox.bg,searchBox.border,searchBox.inset}})
+        NS.Internal.Appearance.RegisterVisual(searchBox,
+            { kind = "input", surface = "windows.search", regions = { searchBox.bg, searchBox.border, searchBox.inset } })
     end
     searchBox:SetSize(NAV_W - 62, 26)
     searchBox:SetPoint("TOPLEFT", navFrame, "TOPLEFT", 12, -10)
@@ -1225,7 +1242,8 @@ function M.Create()
     navSearchLine:SetPoint("TOPLEFT", navFrame, "TOPLEFT", 12, -46)
     navSearchLine:SetPoint("TOPRIGHT", navFrame, "TOPRIGHT", -12, -46)
     if NS.Internal.Appearance then
-        NS.Internal.Appearance.RegisterVisual(navFrame,{kind="decoration",target=navSearchLine,regions={navSearchLine}})
+        NS.Internal.Appearance.RegisterVisual(navFrame,
+            { kind = "decoration", target = navSearchLine, regions = { navSearchLine } })
     end
 
     local sidebarScroll = CreateFrame("ScrollFrame", nil, navFrame, "UIPanelScrollFrameTemplate")
@@ -1294,9 +1312,10 @@ function M.Create()
     previewRight:SetWidth(1)
     ColorTexture(previewRight, { 0.55, 0.36, 0.18, 0.52 })
     if NS.Internal.Appearance then
-        NS.Internal.Appearance.RegisterVisual(previewColumn,{kind="artwork",regions={previewBg}})
+        NS.Internal.Appearance.RegisterVisual(previewColumn, { kind = "artwork", regions = { previewBg } })
         NS.Internal.Appearance.Decoration(previewLine)
-        NS.Internal.Appearance.RegisterVisual(previewBorder,{kind="border",regions={previewTop,previewBottom,previewLeft,previewRight}})
+        NS.Internal.Appearance.RegisterVisual(previewBorder,
+            { kind = "border", regions = { previewTop, previewBottom, previewLeft, previewRight } })
     end
 
     previewImage = previewBorder:CreateTexture(nil, "ARTWORK")
@@ -1363,15 +1382,32 @@ function M.Create()
     integrationsTab:HookScript("OnLeave", UpdateTabButtons)
     tabButtons[#tabButtons + 1] = integrationsTab
 
+    local review = NS.Internal.OverlapReview
+    local compatibilityButton = FW.CreatePanelButton(footerFrame, { height = 30 })
+    compatibilityButton:SetPoint("LEFT", integrationsTab, "RIGHT", 8, 0)
+    compatibilityButton:SetDisplayText(review.label)
+    compatibilityButton:SetScript("OnClick", function() review.Open("settings") end)
+
+    local function SizeCompatibilityButton()
+        compatibilityButton:SetWidth(FW.GetPanelButtonPreferredWidth(compatibilityButton, 204))
+    end
+
     local helpButton = FW.CreatePanelButton(footerFrame)
     helpButton:SetSize(88, 30)
-    helpButton:SetPoint("LEFT", integrationsTab, "RIGHT", 8, 0)
+    helpButton:SetPoint("LEFT", compatibilityButton, "RIGHT", 8, 0)
     helpButton:SetDisplayText("Help")
     helpButton:SetScript("OnClick", function()
         NS.ShowHelp("overview")
     end)
 
+    if NS.Internal.Appearance then
+        NS.Internal.Appearance.RegisterReflow(settingsCanvas, function()
+            SizeCompatibilityButton()
+            SelectSection(activeKey or "about", true)
+        end)
+    end
     settingsCanvas:SetScript("OnShow", function()
+        SizeCompatibilityButton()
         RefreshSectionCatalog()
         SelectSection(IsOptionsPage(activeKey) and activeKey or lastModuleKey, true)
     end)

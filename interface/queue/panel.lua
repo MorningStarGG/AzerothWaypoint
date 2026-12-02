@@ -404,7 +404,7 @@ end)
 
 local function StopDetachedObservation()
     if detachedObserver then detachedObserver:Hide() end
-    detachedObservation.neighbors = nil
+    detachedObservation = {}
     layoutElapsed, discoveryElapsed = 0, 0
 end
 
@@ -443,7 +443,9 @@ local function LayoutDetachedQueue(rediscover, opening)
     if not detachedObserver then
         detachedObserver = CreateFrame("Frame", nil, UIParent)
         detachedObserver:SetScript("OnUpdate", function(_, elapsed)
-            if not WorldMapFrame or not WorldMapFrame:IsVisible() then LayoutDetachedQueue(false); return end
+            if not WorldMapFrame or not WorldMapFrame:IsVisible() then
+                LayoutDetachedQueue(false); return
+            end
             FollowDetachedAlpha(WorldMapFrame)
             layoutElapsed, discoveryElapsed = layoutElapsed + elapsed, discoveryElapsed + elapsed
             if layoutElapsed < 0.25 then return end
@@ -741,7 +743,10 @@ CreateQueueTabUI = function()
         end
     end)
     ui.content = content
-    if NS.Internal.Controller then NS.Internal.Controller.RegisterWindow(content, { close = function() HideQueueTab() end }) end
+    if NS.Internal.Controller then
+        NS.Internal.Controller.RegisterWindow(content,
+        { close = function() HideQueueTab() end })
+    end
 
     content.bg = content:CreateTexture(nil, "BACKGROUND")
     content.bg:SetAtlas("QuestLog-main-background", true)

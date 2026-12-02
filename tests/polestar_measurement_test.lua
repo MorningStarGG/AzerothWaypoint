@@ -1,3 +1,4 @@
+local replaceMethod = dofile("tests/replace_method.lua")
 local f = assert(loadfile("tests/polestar_integration_test.lua"))()
 local NS, r, backend = AzerothWaypointNS, f.runtime, f.backend
 ---@alias MeasurementTestCost fun(c: number, x: number, y: number, start?: boolean, z?: number): number|boolean|nil, number|nil, boolean|nil
@@ -122,15 +123,15 @@ assert(requests == count + 1, "Measurement cache exceeded its four-entry bound")
 -- this origin. The next plan chooses a flight over the measured detour.
 Polestar_NavEngine.FindMany = nil
 local detour, repriced = nil, 0
-NS.ScheduleActiveRouteRefresh = function(reason)
+replaceMethod(NS, "ScheduleActiveRouteRefresh", function(reason)
     assert(reason == "polestar_path_measured")
     repriced = repriced + 1
-end
+end)
 Polestar_NavEngine.Find = function(_, from, to, callback)
     detour = callback
     return {}
 end
-r.Nav.PlanRoute = function(value)
+replaceMethod(r.Nav, "PlanRoute", function(value)
     context = value
     local start = { c = 1, wx = 0, wy = 0, z = 20, map = 1 }
     local cost = value.walkCost and value.walkCost(1, 0, 0, true, 20)
@@ -138,7 +139,7 @@ r.Nav.PlanRoute = function(value)
         return { { kind = "fly", from = start, to = value.target, label = "Shorter flight" } }
     end
     return { { kind = "walk", from = start, to = value.target, seconds = 85 } }
-end
+end)
 local trip = { navigationHeight = 20, navigationContinent = 1 }
 plan(trip)
 backend.PollNavigationLeg(trip)
@@ -148,7 +149,8 @@ detour({ { x = 0, y = 0, z = 20 }, { x = 0, y = 900, z = 20 },
 f.drain()
 assert(repriced == 1 and trip.currentLeg.polestarKind == "walk")
 plan(trip)
-assert(context.walkCost(1, 0, 0, true, 20) >= 1800 and trip.currentLeg.polestarKind == "fly")
+local detourCost = prices()(1, 0, 0, true, 20)
+assert(type(detourCost) == "number" and detourCost >= 1800 and trip.currentLeg.polestarKind == "fly")
 f.drain()
 assert(repriced == 1, "The same path continually requested replanning")
 

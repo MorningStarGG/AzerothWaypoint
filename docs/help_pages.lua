@@ -51,6 +51,8 @@ local function BuildIntegrationHelpBlocks()
             "Install other addons only for the features you want. Guides provide destinations, travel planners find routes, tracker addons host Guide Viewers, and AWP can match the look of supported UI addons.",
             "",
             "Open /awp options > Integrations to see which integrations are loaded and copy addon links where available.",
+            "See " .. Link("Navigation Compatibility", "customization", "navigation_compatibility")
+            .. " to manage duplicate arrows and world markers.",
         }),
         Heading("Supported integrations"),
     }
@@ -122,7 +124,7 @@ NS.HELP_PAGES = {
             Heading("Get started"),
             Text({
                 "1. Install and enable TomTom and AzerothWaypoint.",
-                "2. Open /awp options and choose General > Routing Backend. AWP can use an available travel planner or TomTom Direct.",
+                "2. Open /awp options and choose General > Travel Planner. TomTom Direct works with no additional addons.",
                 "3. Set a map waypoint, select a quest or load a supported guide. Follow the arrow and world markers.",
                 "4. To show a guide in your objective tracker, open its settings page > Tracker Viewer and enable the Viewer.",
                 "5. Open /awp queue (or use the world map tab) to manage saved destinations.",
@@ -148,14 +150,14 @@ NS.HELP_PAGES = {
         blocks = {
             Heading("How navigation works"),
             Text({
-                "A destination can come from a map pin, quest, guide, imported waypoint list or another addon. The Routing Backend decides how to get there, and TomTom and the world overlay show the next part of the route.",
+                "A destination can come from a map pin, quest, guide, imported waypoint list or another addon. Your travel planner works out how to get there. TomTom and the world overlay show the next part of the route.",
                 "",
                 "For example, you can follow a RestedXP guide using Zygor travel routing, or follow a personal waypoint using Mapzeroth. Your guide and travel planner do not have to be the same addon.",
                 "Selecting another destination changes the active route without necessarily deleting your saved queues.",
             }),
-            Heading("Choose a route planner"),
+            Heading("Choose a travel planner"),
             Text({
-                "Open General > Routing Backend. Only available planners can be used.",
+                "Open General > Travel Planner to see which planners you can use.",
                 "",
                 "- TomTom Direct: points straight to the destination, without travel planning.",
                 "- Zygor: uses Zygor travel data (LibRover).",
@@ -233,7 +235,7 @@ NS.HELP_PAGES = {
             Text({
                 "1. Left-click the AWP minimap button.",
                 "2. Open Search Nearby and choose a service. Vendor and trainer categories have submenus when available.",
-                "3. Follow the TomTom arrow and world markers to the result using your selected Routing Backend.",
+                "3. Follow the TomTom arrow and world markers to the result. AWP uses your chosen travel planner.",
                 "",
                 "Available services depend on your installed addons and current client. Common examples include repair merchants, auctioneers, bankers, mailboxes, innkeepers, profession trainers and workshops. Specific vendor, class trainer and weapon master categories may also be available.",
             }),
@@ -486,7 +488,10 @@ NS.HELP_PAGES = {
                 "- Blizzard Objective Tracker (Retail and Forever)",
                 "- Ellesmere UI Quest Tracker (Retail, or Forever with custom tracker disabled)",
                 "",
-                "In shared scrolling trackers, Guide Viewers appear above quests. Scroll back up to return to your guides. With Questie, enable Always Show Tracker to keep Viewers visible when no quests are tracked.",
+                "In shared scrolling trackers, Guide Viewers appear above quests. Scroll back up to return to your guides. On Forever, Ellesmere hides its custom tracker when no quests are tracked. To review your tracker choice, see "
+                .. Link("Navigation Compatibility", "customization", "navigation_compatibility")
+                ..
+                ". With Questie, enable Show Header For Empty Tracker to keep Guides visible when no quests are tracked when using Tracker Viewer.",
             }),
             Note(
                 "Experimental Blizzard docking can cause blocked actions or other UI errors. This also applies when UI addons such as ElvUI style Blizzard's tracker rather than replace it. For the best experience, use a tracker with dedicated docking support. Show Native Docking Warning Popup controls the reminder."),
@@ -738,6 +743,13 @@ NS.HELP_PAGES = {
                 "- UI pages: customize matching for loaded supported UI addons.",
                 "- Integrations and Release Notes: see addon support and recent changes.",
             }),
+            Heading("Navigation Compatibility", "navigation_compatibility"),
+            Text({
+                "Type /awp compatibility or select Navigation Compatibility at the bottom of AWP Settings. Use it to choose which guide arrows and world markers to show. On Forever, you can also review Ellesmere's custom tracker, which hides docked Guide Viewers when the tracker is empty.",
+                "",
+                "Choose the changes you want, then select Apply. The review shows which settings need a reload. Expand Previously reviewed or No overlap sections to revisit an earlier choice.",
+            }),
+            Capture("Compatibility", 720, 608, "Guide arrow and world marker choices in AWP Navigation Compatibility."),
             Heading("Reset a single setting"),
             Text({
                 "A circular Reset icon appears beside changed values. Hover to see the default, click to restore that setting without resetting your profile. Dependent controls may refresh.",
@@ -880,13 +892,14 @@ NS.HELP_PAGES = {
             Heading("Everyday commands"),
             Text({
                 "/awp options - open settings (also config or settings).",
+                "/awp compatibility - open Navigation Compatibility.",
                 "/awp help - open Help.",
                 "/awp queue - open Waypoint Queues.",
                 "/awp status - show routing, integrations and current settings.",
                 "/awp changelog - open What's New.",
                 "/awp repair - check and repair required TomTom/Zygor settings.",
                 "/awp routing on|off|toggle - enable or disable AWP routing.",
-                "/awp backend direct|zygor|mapzeroth|farstrider|dugi|polestar - choose a planner. QuestieRouter is also selectable in General on Forever.",
+                "/awp planner <name> - choose a travel planner. Run /awp planner to see your current choice and the available provider names.",
             }),
             Heading("Guide commands"),
             Text({
@@ -973,11 +986,13 @@ NS.HELP_PAGES = {
             }),
             Heading("Two arrows are showing"),
             Text({
-                "AWP can offer a prompt to let TomTom show navigation instead of the guide's own arrow. Accept only if you want that change. For Zygor, open /zygor options > Waypoint Arrow and disable Enable Waypoint Arrow. For Polestar, use Let AWP Show Navigation. Turning off AWP routing restores normal Dugi planning and Polestar follower behavior.",
+                "Open " .. Link("Navigation Compatibility", "customization", "navigation_compatibility")
+                ..
+                " and turn off the guide's own arrow to keep following it through AWP. For Polestar, choose Hide Polestar's arrow while followed to hide its arrow only while AWP or another addon shows its destination. Select Apply to save your choices.",
             }),
             Heading("A Viewer is missing"),
             Text({
-                "Check the guide addon is enabled, its Tracker Viewer is enabled, a guide is loaded and the tracker is visible and expanded. If the tracker is faint or only appears on hover, check tracker opacity, Edit Mode and mouseover addons. On Forever with Questie, check Always Show Tracker.",
+                "Check the guide addon is enabled, its Tracker Viewer is enabled, a guide is loaded and the tracker is visible and expanded. If the tracker is faint or only appears on hover, check tracker opacity, Edit Mode and mouseover addons. On Forever with Questie, check Show Header For Empty Tracker.",
                 "",
                 "/awp status reports the detected tracker and visibility. After changing tracker addons, try /reload. See "
                 ..
@@ -998,7 +1013,7 @@ NS.HELP_PAGES = {
             }),
             Heading("The route looks wrong"),
             Text({
-                "Check your preferred and active backend with /awp status. AWP may be using a fallback or a walking-only route according to planner preferences. Some routes lack terrain or floor data. If an addon's waypoint is ignored, check General > Addon Waypoint Adoption and its allow/block lists. Quest data may be delayed after login or quest updates, open the quest log or wait for the next update.",
+                "Check your preferred and active travel planner with /awp status. AWP may be using a fallback or a walking-only route according to planner preferences. Some routes lack terrain or floor data. If an addon's waypoint is ignored, check General > Addon Waypoint Adoption and its allow/block lists. Quest data may be delayed after login or quest updates, open the quest log or wait for the next update.",
             }),
             Heading("Nearby search has no result"),
             Text({
@@ -1019,7 +1034,7 @@ NS.HELP_PAGES = {
             }),
             Heading("Report a problem"),
             Text({
-                "Include your client (Retail or Forever), what you clicked, active guide, selected routing backend, /awp status, /awp waytype and /awp stepdebug for guide routing. Include any Lua error and whether the problem occurs with a particular tracker or UI Style.",
+                "Include your client (Retail or Forever), what you clicked, the active guide, your preferred travel planner, and the output of /awp status, /awp waytype and /awp stepdebug for guide routing. Include any Lua error and whether the problem occurs with a particular tracker or UI Style.",
             }),
         },
     },

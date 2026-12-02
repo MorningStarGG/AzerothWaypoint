@@ -184,8 +184,10 @@ end
 function M.BuildDetailEntryTexts(entry, prefix)
     local meta = type(entry) == "table" and (entry.meta or entry)
     local questID = entry and entry.entryType ~= "travel" and meta and meta.manualQuestID
-    local presentation = questID and NS.ResolveQuestPresentation and NS.ResolveQuestPresentation(questID, entry.title, meta)
-    local lines = SplitTextLines(presentation and presentation.title or type(entry) == "table" and entry.title or nil) or {}
+    local presentation = questID and NS.ResolveQuestPresentation and
+    NS.ResolveQuestPresentation(questID, entry.title, meta)
+    local lines = SplitTextLines(presentation and presentation.title or type(entry) == "table" and entry.title or nil) or
+    {}
     local title = lines[1] or "Route step"
     if prefix then
         title = prefix .. title
@@ -195,7 +197,8 @@ function M.BuildDetailEntryTexts(entry, prefix)
     for index = 2, #lines do
         details[#details + 1] = lines[index]
     end
-    local subtext = presentation and presentation.subtext or type(entry) == "table" and type(entry.subtext) == "string" and entry.subtext or nil
+    local subtext = presentation and presentation.subtext or
+    type(entry) == "table" and type(entry.subtext) == "string" and entry.subtext or nil
     if subtext and subtext ~= "" then
         details[#details + 1] = subtext
     end
@@ -602,11 +605,13 @@ function M.BuildDetailMetaText(queue, queueType)
     end
 
     local routing = NS.State and NS.State.routing
-    local owner = routing and routing.activeQueueKey == queue.id and NS.GetActiveAuthorityRecord and NS.GetActiveAuthorityRecord()
+    local owner = routing and routing.activeQueueKey == queue.id and NS.GetActiveAuthorityRecord and
+    NS.GetActiveAuthorityRecord()
     local backend = owner and NS.GetRoutingBackend and NS.GetRoutingBackend(owner.backend)
     if backend and backend.GetNavigationStatus then
         local status, hubs = backend.GetNavigationStatus(owner)
-        if status == "partial" or status == "unmapped" then lines[#lines + 1] = "Walking: The last steps here aren't mapped" end
+        if status == "partial" or status == "unmapped" then lines[#lines + 1] =
+            "Walking: The last steps here aren't mapped" end
         if status == "budget" then lines[#lines + 1] = "Walking: Search paused. Follow the current directions." end
         if hubs then lines[#lines + 1] = "Hostile town: " .. hubs end
     end
@@ -616,7 +621,8 @@ end
 
 function M.GetQueueTransportStatus(queueID)
     local routing = NS.State and NS.State.routing
-    local owner = routing and routing.activeQueueKey == queueID and NS.GetActiveAuthorityRecord and NS.GetActiveAuthorityRecord()
+    local owner = routing and routing.activeQueueKey == queueID and NS.GetActiveAuthorityRecord and
+    NS.GetActiveAuthorityRecord()
     local backend = owner and NS.GetRoutingBackend and NS.GetRoutingBackend(owner.backend)
     if backend and backend.GetTransportStatus then return backend.GetTransportStatus(owner) end
 end

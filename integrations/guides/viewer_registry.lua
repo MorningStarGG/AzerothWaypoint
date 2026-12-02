@@ -87,10 +87,13 @@ function registry.RefreshIndicators()
 end
 
 function NS.ApplyGuideTrackerViewerSettings(providerKey)
+    if NS.Internal.OverlapReview then NS.Internal.OverlapReview.Invalidate(providerKey) end
     for index = 1, #registry.order do
         local provider = registry.providers[registry.order[index]]
-        if (not providerKey or provider.key == providerKey) and type(provider.applySettings) == "function" then pcall(
-        provider.applySettings) end
+        if (not providerKey or provider.key == providerKey) and type(provider.applySettings) == "function" then
+            pcall(
+                provider.applySettings)
+        end
     end
     registry.RefreshIndicators()
     local actions = NS.Internal.GuideTrackerViewer.GuideActions

@@ -18,6 +18,7 @@ def main():
     root = Path(__file__).resolve().parents[1]
     env = {**os.environ, "AWP_TEST_SUITE": args.suite}
     cases = [(p.relative_to(root).as_posix(),) for p in sorted((root / "tests").glob("*_test.lua"))]
+    cases.extend(("tests/overlap_appearance_test.lua", style) for style in ("daylight", "gw2ui", "elvui"))
     cases.append(("tests/gw2ui_appearance_test.lua", "retail"))
     cases.append(("tests/addon_load_order_test.lua", "forever"))
     passed = skipped = 0

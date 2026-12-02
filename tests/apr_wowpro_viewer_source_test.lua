@@ -109,6 +109,42 @@ _G.WoWPro = { ActiveStep = 3, GuideLoaded = true, stepcount = 4, Guides = { g = 
     end,
 }
 do
+    local step, oldRows = nativeStep, APR.currentStep.questsList
+    local oldDetails, oldObjectives = APR.currentStep.GetCurrentStepDetails, C_QuestLog.GetQuestObjectives
+    local w = WoWPro
+    w.rows, w.sticky = { { index = 4 } }, { [4] = true }
+    w.action[4], w.QID[4] = "C", "124"
+    local objectives = { { text = "First target", finished = true }, { text = "Second target", finished = false } }
+    nativeStep = { Qpart = { [1] = { 1, 2 } } }
+    APR.currentStep.questsList = { objective = { questID = 1, objectiveIndex = 2, isQuestObjective = true } }
+    APR.currentStep.GetCurrentStepDetails = function()
+        return { questSteps = { { key = "objective", text = "Second target" } } }
+    end
+    C_QuestLog.GetQuestObjectives = function(id) return id == 1 and objectives or nil end
+    w.QuestLog = {
+        [123] = { leaderBoard = { "First target", "Second target: 0/2" } },
+        [124] = { leaderBoard = { "Sticky target: 0/2" } },
+    }
+    f.Fire("QUEST_LOG_UPDATE"); f.Flush()
+    local aprReads, wowReads = apr.counters.read, wow.counters.read
+    assert(apr.GetSnapshot().steps[1].rows[1].status == "incomplete")
+    assert(wow.GetSnapshot().target.subtext:find("0/2", 1, true))
+    for _ = 1, 30 do f.Fire("QUEST_LOG_UPDATE"); f.Flush() end
+    assert(apr.counters.read == aprReads and wow.counters.read == wowReads, "Unchanged quest events rebuilt guide rows")
+    objectives[2].finished = true
+    WoWPro.QuestLog[123].leaderBoard[2] = "Second target: 1/2"
+    f.Fire("QUEST_LOG_UPDATE"); f.Flush()
+    assert(apr.counters.read == aprReads + 1 and apr.GetSnapshot().steps[1].rows[1].status == "complete")
+    assert(wow.counters.read == wowReads + 1 and wow.GetSnapshot().target.subtext:find("1/2", 1, true))
+    w.QuestLog[124].leaderBoard[1] = "Sticky target: 1/2"
+    f.Fire("QUEST_LOG_UPDATE"); f.Flush()
+    assert(wow.counters.read == wowReads + 2, "A sticky quest's progress did not wake the current snapshot")
+    nativeStep, APR.currentStep.questsList = step, oldRows
+    APR.currentStep.GetCurrentStepDetails, C_QuestLog.GetQuestObjectives = oldDetails, oldObjectives
+    w.action[4], w.QID[4], w.rows, w.sticky, w.QuestLog = "N", nil, nil, nil, nil
+    f.Fire("QUEST_LOG_UPDATE"); f.Flush()
+end
+do
     local client = C_QuestLog
     C_QuestLog = {}
     WoWPro.action[3], WoWPro.QID[3], WoWPro.step[3] = "T", "10&20", "A Shared Quest"
@@ -269,7 +305,12 @@ assert(not wow.RunAction("chooser") and toggleIndex == nil, "Selector opened in 
 do
     f.combat=false
     local active, recoveries, revision = false, 0, 1
-    nativeStep = {Done={93}}
+    local isOnQuest = C_QuestLog.IsOnQuest
+    C_QuestLog.IsOnQuest = function(id)
+        if id == 94 then return active end
+        return isOnQuest(id)
+    end
+    nativeStep = {Done={93}, DoneDB={93,94}}
     APR.settings.profile.currentStepShow = false
     APR.GetMissingQuestRecoveryTarget = function(_, step, id)
         if step==nativeStep and id==93 and not active then return {id} end
@@ -305,5 +346,6 @@ do
     assert(apr.RunRowAction(action) and recoveries==1)
     f.Flush()
     assert(APRData.player.route==2 and not selected, "Recovery modified APR progress or selected a guide in AWP")
+    C_QuestLog.IsOnQuest = isOnQuest
 end
 print("apr_wowpro_viewer_source_test: passed")

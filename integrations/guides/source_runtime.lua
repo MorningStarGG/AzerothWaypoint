@@ -47,6 +47,53 @@ function Runtime.Call(owner, name, ...)
     if ok then return a, b, c end
 end
 
+-- Observe only the quest IDs an adapter used to build its current snapshot.
+-- Keep unknown data distinguishable from a known negative answer.
+function Runtime.CreateQuestFactObserver(observeNative)
+    local observation = Runtime.CreateObservation()
+    local function Push(value)
+        if issecretvalue and issecretvalue(value) then error("unreadable quest fact", 0) end
+        observation:Push(value)
+    end
+    local function Read(ids)
+        local log = C_QuestLog
+        for id in pairs(ids) do
+            Push(id)
+            if log then
+                Push(log.IsOnQuest and log.IsOnQuest(id))
+                Push(log.IsQuestFlaggedCompleted and log.IsQuestFlaggedCompleted(id))
+                Push(log.ReadyForTurnIn and log.ReadyForTurnIn(id))
+                Push(log.GetTitleForQuestID and log.GetTitleForQuestID(id))
+                local objectives = log.GetQuestObjectives and log.GetQuestObjectives(id)
+                if issecretvalue and issecretvalue(objectives) then error("unreadable quest objectives", 0) end
+                Push(objectives and #objectives)
+                for _, objective in ipairs(objectives or {}) do
+                    Push(objective.text)
+                    Push(objective.type)
+                    Push(objective.finished)
+                    Push(objective.numFulfilled)
+                    Push(objective.numRequired)
+                    if objective.type == "progressbar" and GetQuestProgressBarPercent then
+                        Push(GetQuestProgressBarPercent(id))
+                    end
+                end
+            end
+            observeNative(Push, id)
+        end
+    end
+    return function(ids)
+        observation:Begin()
+        local ok = not ids or pcall(Read, ids)
+        local changed = observation:Finish()
+        return not ok or changed
+    end
+end
+
+function Runtime.AddQuestFactID(ids, value)
+    local id = tonumber((Runtime.Scalar(value)))
+    if id and id > 0 and id < math.huge and id % 1 == 0 then ids[id] = true end
+end
+
 -- ============================================================
 -- Snapshot signatures and rows
 -- ============================================================
@@ -148,10 +195,15 @@ function Runtime.Create(config)
     }
     local snapshot = { state = "absent", steps = {}, current = 0, total = 0, epoch = 0 }
     local explicit, forceRead, pendingReason = false, false, "initial"
+    local questChanged, questIDs = false, nil
     local function Refresh()
         local intent, forced, reason = explicit, forceRead, pendingReason
-        explicit, forceRead = false, false
-        local observed = not config.changed or config.changed()
+        local checkQuests = questChanged
+        explicit, forceRead, questChanged = false, false, false
+        local observed = not config.changed or config.changed(checkQuests)
+        if checkQuests and not observed then
+            observed = api.lastError ~= nil or config.observeQuestFacts(questIDs)
+        end
         if not intent and not forced and not observed then
             api.counters.reused = api.counters.reused + 1
             for _, callback in ipairs(api.listeners) do callback(snapshot, false, reason) end
@@ -164,6 +216,11 @@ function Runtime.Create(config)
             return
         end
         api.lastError = nil
+        if config.observeQuestFacts then
+            questIDs = nextSnapshot.questFactIDs
+            nextSnapshot.questFactIDs = nil
+            config.observeQuestFacts(questIDs)
+        end
         nextSnapshot.steps = nextSnapshot.steps or {}
         if nextSnapshot.id ~= snapshot.id then api.epoch = api.epoch + 1 end
         local signature = Runtime.Signature(nextSnapshot)
@@ -186,8 +243,10 @@ function Runtime.Create(config)
     function api.Schedule(reason, intent)
         api.counters.received = api.counters.received + 1
         explicit = explicit or intent == true
+        local observeQuest = config.observeQuestFacts ~= nil and reason == "QUEST_LOG_UPDATE"
+        questChanged = questChanged or observeQuest
         local force = config.forceRead and config.forceRead(reason)
-            or not config.forceRead and (reason == "SPELLS_CHANGED" or reason == "QUEST_LOG_UPDATE"
+            or not config.forceRead and (reason == "SPELLS_CHANGED" or reason == "QUEST_LOG_UPDATE" and not observeQuest
                 or reason == "SCENARIO_UPDATE" or reason == "SCENARIO_CRITERIA_UPDATE" or reason == "CRITERIA_UPDATE")
         forceRead = forceRead or force or reason == "guide_quest_dialog"
         pendingReason = reason or "native_update"

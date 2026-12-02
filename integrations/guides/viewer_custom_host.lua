@@ -48,8 +48,12 @@ function Custom.RegisterScrollOwner(view, owner)
         hookedScroll[view] = true
         hooksecurefunc(view, "SetVerticalScroll", function(self, position)
             local current = scrollOwners[self]
-            if not current or type(position) ~= "number" or position == current.GetOffset() then return end
-            current.SetOffset(math.max(0, math.min(current.GetRange(), position)))
+            if not current or type(position) ~= "number" then return end
+            local nativeLayout = current.ConsumeLayoutClamp and current.ConsumeLayoutClamp()
+            if position == current.GetOffset() then return end
+            if not nativeLayout then
+                current.SetOffset(math.max(0, math.min(current.GetRange(), position)))
+            end
             -- Combat can make the owner refuse a move while secure item
             -- buttons are held. Restore its accepted offset without moving them.
             if scrollOwners[self] == current and self:GetVerticalScroll() ~= current.GetOffset() then

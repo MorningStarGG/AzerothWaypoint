@@ -147,6 +147,63 @@ local snapshotOK, snapshotA = private.SnapshotState("test")
 local snapshotOK2, snapshotB = private.SnapshotState("test")
 expect(snapshotOK and snapshotOK2 and snapshotA == snapshotB, "state fingerprint is not deterministic")
 expect(journeyBuildCalls == buildsBeforeSnapshot, "state validation rebuilt Mapzeroth's graph")
+do
+    local savedEdges, savedContext = MapzerothAddon.Edges, MapzerothAddon.GetPlayerContext
+    local foundReads, usableReads, fareReads = {}, {}, {}
+    local foundA, fareA, money, phase = nil, 1, 100, 123
+    local savedPhases = MapzerothAddon.World.LivePhases
+    MapzerothAddon.World.LivePhases = function() return { tirisfal = phase } end
+    local edges = {
+        { from = "A", to = "B", method = "taxi" },
+        { from = "A", to = "C", method = "taxi" },
+        { from = "B", to = "C", method = "taxi" },
+    }
+    MapzerothAddon.Edges = edges
+    MapzerothAddon.GetPlayerContext = function()
+        local ctx = savedContext()
+        ctx.money = money
+        ctx.flightNodeFound = function(id)
+            foundReads[id] = (foundReads[id] or 0) + 1
+            if id == "A" then return foundA end
+            return true
+        end
+        ctx.flightUsable = function(id)
+            usableReads[id] = (usableReads[id] or 0) + 1
+            return true
+        end
+        ctx.fareFactor = function(id)
+            fareReads[id] = (fareReads[id] or 0) + 1
+            return id == "A" and fareA or 1
+        end
+        return ctx
+    end
+    local function snapshot()
+        local valid, state = private.SnapshotState()
+        assert(valid)
+        return state
+    end
+    local initial = snapshot()
+    for _, id in ipairs({"A", "B", "C"}) do
+        assert(foundReads[id] == 1 and usableReads[id] == 1, "Taxi node facts were read per edge")
+    end
+    assert(fareReads.A == 1 and fareReads.B == 1 and fareReads.C == nil)
+    foundA = false
+    local found = snapshot()
+    assert(found ~= initial and foundReads.A == 2, "Unknown flight discovery was reused for the next snapshot")
+    fareA = 0.8
+    local discounted = snapshot()
+    assert(discounted ~= found)
+    edges[1].to, edges[2].to = edges[2].to, edges[1].to
+    local rewired = snapshot()
+    assert(rewired ~= discounted, "Rewired edges with identical live facts produced the same fingerprint")
+    phase = 456
+    local phased = snapshot()
+    assert(phased ~= rewired, "World phase changes did not invalidate the fingerprint")
+    money = 1
+    assert(snapshot() ~= phased, "Fare budget changes did not invalidate the fingerprint")
+    MapzerothAddon.World.LivePhases = savedPhases
+    MapzerothAddon.Edges, MapzerothAddon.GetPlayerContext = savedEdges, savedContext
+end
 local livingContext = MapzerothAddon.GetPlayerContext
 MapzerothAddon.GetPlayerContext = function()
     local ctx = livingContext()

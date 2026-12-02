@@ -67,9 +67,11 @@ local function Interaction(step, goal)
     if not goals then return end
     if goals[index] ~= goal then
         index = nil
-        for i, candidate in ipairs(goals) do if candidate == goal then
+        for i, candidate in ipairs(goals) do
+            if candidate == goal then
                 index = i; break
-            end end
+            end
+        end
     end
     if not index then return end
     return {

@@ -138,6 +138,63 @@ NS.RequestRouteBackendStateValidation("polestar", "replace during scan", "struct
 drain()
 assert(record._routeBackendStateFingerprint == priorState and invalidations == 1)
 NS.State.routing.manualAuthority = record
+do
+    local dependency = { key = "spell:42", kind = "spell", id = 42 }
+    local probes, validations, state = 0, {}, "ready"
+    record._routeTravelDependencies = { dependency }
+    record._routeTravelDependencyStates = { [dependency.key] = "ready" }
+    NS.RegisterRouteBackendStateValidator("polestar", function(_, _, class)
+        validations[#validations + 1] = class
+        return true, record._routeBackendStateFingerprint
+    end, function()
+        probes = probes + 1
+        return state
+    end)
+    local function requestBurst()
+        for _ = 1, 100 do NS.RequestRouteBackendStateValidation("polestar", "SPELL_UPDATE_COOLDOWN", "cooldown") end
+    end
+    local function nextFrame()
+        assert(#timers == 2 and timers[1].delay == .5 and timers[2].delay == 0)
+        table.remove(timers, 2).fn()
+    end
+    requestBurst()
+    assert(probes == 0 and #validations == 0)
+    nextFrame()
+    assert(probes == 1 and #validations == 0)
+    drain()
+    assert(#validations == 1 and validations[1] == "cooldown")
+
+    state = "unavailable"
+    requestBurst(); nextFrame(); drain()
+    assert(probes == 2 and #validations == 2 and validations[2] == "selected_action")
+    assert(record._routeTravelDependencyStates[dependency.key] == "unavailable")
+
+    state = "unknown"
+    combat = true
+    requestBurst()
+    assert(probes == 2 and #timers == 0)
+    combat = false
+    assert(NS.FlushDeferredRouteBackendStateValidations())
+    drain()
+    assert(probes == 3 and validations[3] == "cooldown")
+    assert(record._routeTravelDependencyStates[dependency.key] == "unavailable")
+
+    state = "ready"
+    requestBurst()
+    NS.State.routing.specialActionCasting = true
+    nextFrame()
+    assert(probes == 3 and #validations == 3)
+    NS.State.routing.specialActionCasting = false
+    assert(NS.FlushDeferredRouteBackendStateValidations())
+    drain()
+    assert(probes == 4 and #validations == 4 and validations[4] == "selected_action")
+
+    requestBurst()
+    NS.State.routing.manualAuthority = replacement
+    nextFrame(); drain()
+    assert(probes == 4 and #validations == 4)
+    NS.State.routing.manualAuthority = record
+end
 -- A walking refinement replaces exactly its active range, retaining completed
 -- transport legs and all future actions. Matching its final endpoint must not
 -- jump over the newly inserted corner.

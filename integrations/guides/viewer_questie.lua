@@ -144,7 +144,7 @@ local function GetLayoutWidth(s, hasRows)
     -- A fresh tracker with no native rows can still be at its creation size.
     local profile = s.questie.db.profile
     local preferred = profile.TrackerWidth > 0 and profile.TrackerWidth or
-    math.min(240, GetScreenWidth() * profile.trackerWidthRatio)
+        math.min(240, GetScreenWidth() * profile.trackerWidthRatio)
     return math.max(width, preferred, s.header:GetWidth() + 10)
 end
 

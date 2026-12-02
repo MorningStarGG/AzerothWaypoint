@@ -24,9 +24,19 @@ Walking recovery checks include `walking_deviation_test.lua` (shared deviation, 
 
 The Daylight native contract fixture initializes the row-clipping frame introduced in 2.2.4 and executes its real pinned-header clipping method, including shared content coordinates while guide sections are present.
 
-Open the addon folder in VS Code for WoW development. To edit fixtures, open the tests folder in its own window with `code -n tests` from the addon root. Each window runs its own Lua language server. Opening a mock inside the addon window can give a live addon function the mock's signature even when the mock is excluded from background indexing.
+Open the addon folder in VS Code for WoW development. To edit fixtures, open the tests folder in its own window with `code -n tests` from the addon root. Each window runs its own Lua language server. The addon profile excludes fixtures from background indexing, but LuaLS can still compile an open fixture and assign its mock signatures to live addon functions.
 
-The tests folder uses standalone Lua 5.1. Opening a fixture checks that file. Each fixture executes in a fresh Lua process, and different fixtures can assign different functions to the same global.
+To keep LuaLS from receiving fixture buffers in the addon window, merge this file association into the addon's local `.vscode/settings.json`. The separate tests window uses Lua normally.
+
+```json
+{
+    "files.associations": {
+        "**/tests/**/*.lua": "plaintext"
+    }
+}
+```
+
+The tests folder uses standalone Lua 5.1. Each fixture runs in a fresh Lua process and can assign different functions to the same global. When checking several fixtures, use the isolated checker below so the language server sees the same boundaries.
 
 Run `python tests/check_fixtures.py` to check every fixture and helper with LuaLS. It checks each file in its own workspace and exits with a failure on any warning or error. To check one file with an installed editor server, use `python tests/check_fixtures.py --server <executable> tests/mapzeroth_backend_test.lua`.
 

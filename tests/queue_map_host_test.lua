@@ -481,11 +481,20 @@ unreadable.unreadable = true
 local tooltip = Neighbor(UIParent, WorldMapFrame, edgeX, mapTop, 250, 700)
 tooltip.strata = "TOOLTIP"
 local reads, writes = UIParent.childReads, tab.pointWrites
+local layerReads = 0
+function tab:GetFrameStrata()
+    layerReads = layerReads + 1
+    return Methods.GetFrameStrata(self)
+end
 for _ = 1, 3 do UpdateObserver(0.25) end
 assert(UIParent.childReads == reads and tab.pointWrites == writes)
 UpdateObserver(0.25)
 assert(UIParent.childReads == reads + 1 and tab:GetTop() == defaultTop and tab.pointWrites == writes,
     "Unrelated, dependent and unreadable windows must not change the tab layout")
+assert(layerReads <= 1, "Stable controller map geometry reran placement after closing the panel")
+local settledLayerReads = layerReads
+for _ = 1, 4 do UpdateObserver(0.25) end
+assert(layerReads == settledLayerReads, "Periodic rediscovery reran placement on unchanged geometry")
 
 local attached = Neighbor(QuestMapFrame, QuestMapFrame, edgeX, defaultTop, 45, 50)
 local spokenTab = Neighbor(UIParent, WorldMapFrame.BorderFrame, edgeX + 5, defaultTop - 55, 63, 55)

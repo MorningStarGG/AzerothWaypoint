@@ -4,14 +4,14 @@ local state = NS.State
 
 ---@class AWPWorldOverlayState
 ---@field backend string
----@field uid table|nil
----@field mapID number|nil
----@field x number|nil
----@field y number|nil
----@field title string|nil
----@field source string|nil
----@field kind string|nil
----@field contentSnapshot table|nil
+---@field uid table?
+---@field mapID number?
+---@field x number?
+---@field y number?
+---@field title string?
+---@field source string?
+---@field kind string?
+---@field contentSnapshot table?
 
 -- ============================================================
 -- State initialization

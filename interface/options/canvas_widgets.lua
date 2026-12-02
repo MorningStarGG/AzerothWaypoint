@@ -100,14 +100,16 @@ function M.CreateWidgets(ctx)
             ShowTip(self, "Reset " .. label, "Default: " .. (format and format(value) or tostring(value))
                 .. "\nRestore this setting's default value. Other settings are unchanged.")
         end)
-        button:SetScript("OnLeave", function() Tint("LABEL"); HideTip() end)
+        button:SetScript("OnLeave", function()
+            Tint("LABEL"); HideTip()
+        end)
         button:SetScript("OnClick", function()
             if GetScrollChild() ~= page or not SetValue(default()) then return end
             HideTip()
             if afterReset then afterReset() else RefreshSection() end
         end)
         if NS.Internal.Appearance then
-            NS.Internal.Appearance.RegisterVisual(button, {kind="reset",target=icon,regions={icon}})
+            NS.Internal.Appearance.RegisterVisual(button, { kind = "reset", target = icon, regions = { icon } })
         end
         Update()
         return button, SetValue
@@ -262,7 +264,8 @@ function M.CreateWidgets(ctx)
         end)
 
         if NS.Internal.Appearance then
-            NS.Internal.Appearance.RegisterToggle(check, { check.boxBorder, check.boxInset, checkedTex, pushedTex }, lbl, {1,0.82,0,0.07})
+            NS.Internal.Appearance.RegisterToggle(check, { check.boxBorder, check.boxInset, checkedTex, pushedTex }, lbl,
+                { 1, 0.82, 0, 0.07 })
         end
         local rowHeight = math.max(TOGGLE_H, lbl:GetStringHeight() + 8)
         if rowHeight > TOGGLE_H then check:SetHeight(rowHeight) end
@@ -321,13 +324,13 @@ function M.CreateWidgets(ctx)
         end
         local reset, setValue = AddReset(label, y, getter, setter, default, formatter, afterReset)
         local trackOuter = slider:CreateTexture(nil, "BACKGROUND")
-        trackOuter:SetPoint("TOPLEFT",  slider, "TOPLEFT",  0, -6)
+        trackOuter:SetPoint("TOPLEFT", slider, "TOPLEFT", 0, -6)
         trackOuter:SetPoint("TOPRIGHT", slider, "TOPRIGHT", 0, -6)
         trackOuter:SetHeight(4)
         trackOuter:SetColorTexture(0.52, 0.35, 0.16, 0.55)
 
         local trackInner = slider:CreateTexture(nil, "ARTWORK")
-        trackInner:SetPoint("TOPLEFT",  slider, "TOPLEFT",  1, -7)
+        trackInner:SetPoint("TOPLEFT", slider, "TOPLEFT", 1, -7)
         trackInner:SetPoint("TOPRIGHT", slider, "TOPRIGHT", -1, -7)
         trackInner:SetHeight(2)
         trackInner:SetColorTexture(0.045, 0.033, 0.025, 0.98)
@@ -353,7 +356,7 @@ function M.CreateWidgets(ctx)
                 else
                     local text = valText:GetText()
                     valueWidth = valText:GetUnboundedStringWidth()
-                    for _, bound in ipairs({minV, maxV}) do
+                    for _, bound in ipairs({ minV, maxV }) do
                         valText:SetText(formatter and formatter(bound) or tostring(bound))
                         valueWidth = math.max(valueWidth, valText:GetUnboundedStringWidth())
                     end
@@ -368,7 +371,8 @@ function M.CreateWidgets(ctx)
             lbl:SetWidth(math.max(1, available - (tag and not stacked and tagWidth + 8 or 0)))
             local labelHeight = lbl:GetStringHeight()
             local tagHeight = tag and tag:GetStringHeight() or 0
-            local primaryHeight = math.max(16, labelHeight, (below or beside) and 0 or valueHeight, not stacked and tagHeight or 0)
+            local primaryHeight = math.max(16, labelHeight, (below or beside) and 0 or valueHeight,
+                not stacked and tagHeight or 0)
             local headerCenterY = -y - 6 - primaryHeight / 2
             lbl:ClearAllPoints()
             lbl:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", PAD, headerCenterY + labelHeight / 2)
@@ -376,8 +380,11 @@ function M.CreateWidgets(ctx)
                 tag:ClearAllPoints()
                 -- Below/beside value fields have no header value rectangle.
                 -- Keep the visible badge anchored to the page in every style.
-                if stacked then tag:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", PAD, -y - 6 - primaryHeight - 2)
-                else tag:SetPoint("RIGHT", scrollChild, "TOPRIGHT", -rightInset - valueWidth - valueGap, headerCenterY) end
+                if stacked then
+                    tag:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", PAD, -y - 6 - primaryHeight - 2)
+                else
+                    tag:SetPoint("RIGHT", scrollChild, "TOPRIGHT", -rightInset - valueWidth - valueGap, headerCenterY)
+                end
             end
             valText:ClearAllPoints()
             valText:SetPoint("RIGHT", scrollChild, "TOPRIGHT", -rightInset, headerCenterY)
@@ -481,7 +488,10 @@ function M.CreateWidgets(ctx)
                 onLeave = RestoreSectionPreview,
                 onSelect = function(value)
                     if not setValue(value) then return end
-                    if resetScope == "section" then RefreshSection() return end
+                    if resetScope == "section" then
+                        RefreshSection()
+                        return
+                    end
                     refresh()
                     RestoreSectionPreview()
                 end,
@@ -755,7 +765,9 @@ function M.CreateWidgets(ctx)
             local viewBottom, viewTop = viewport:GetBottom(), viewport:GetTop()
             if not viewBottom or not viewTop then return end
             if x < left or x > left + width or y < bottom or y > bottom + height
-                or y < viewBottom or y > viewTop then return end
+                or y < viewBottom or y > viewTop then
+                return
+            end
             return math.min(#order, math.floor((bottom + height - y) / rowHeight) + 1)
         end
 
@@ -770,7 +782,9 @@ function M.CreateWidgets(ctx)
             local index = DropIndex()
             if index == markerIndex then return end
             markerIndex = index
-            if not index or index == dragIndex then marker:Hide(); return end
+            if not index or index == dragIndex then
+                marker:Hide(); return
+            end
             local before = index < dragIndex
             local edge, y = before and "TOP" or "BOTTOM", before and 1 or -1
             marker:ClearAllPoints()
@@ -794,8 +808,13 @@ function M.CreateWidgets(ctx)
                     end
                 end
                 for index, key in ipairs(order) do
-                    pad.Reorder(rows[index], { key = key, label = getLabel(key), get = getter, preview = Preview,
-                        set = function(values) if setValue(values) then RefreshSection() end end })
+                    pad.Reorder(rows[index], {
+                        key = key,
+                        label = getLabel(key),
+                        get = getter,
+                        preview = Preview,
+                        set = function(values) if setValue(values) then RefreshSection() end end
+                    })
                 end
             end
         end
@@ -852,7 +871,8 @@ function M.CreateWidgets(ctx)
     -- Color controls
     -- ============================================================
 
-    local function AddColorRow(label, tooltip, modeGetter, modeSetter, customGetter, customSetter, refreshFn, plain, defaultMode, defaultColor, modeOptions)
+    local function AddColorRow(label, tooltip, modeGetter, modeSetter, customGetter, customSetter, refreshFn, plain,
+                               defaultMode, defaultColor, modeOptions)
         RecordSettingAnchor(label)
         local scrollChild = GetScrollChild()
         local y = GetCursorY()
@@ -1032,9 +1052,9 @@ function M.CreateWidgets(ctx)
                 if modeGetter() ~= C.WORLD_OVERLAY_COLOR_CUSTOM then return true end
                 EndPickerEdit()
                 local color = copyColor(customGetter())
-                pad.ShowColor(swatch, label, {color.r, color.g, color.b, color.a}, function(value)
+                pad.ShowColor(swatch, label, { color.r, color.g, color.b, color.a }, function(value)
                     if GetScrollChild() ~= scrollChild then return end
-                    customSetter({r=value[1], g=value[2], b=value[3], a=color.a ~= nil and value[4] or nil})
+                    customSetter({ r = value[1], g = value[2], b = value[3], a = color.a ~= nil and value[4] or nil })
                     if refreshFn then refreshFn() end
                     refreshSwatch()
                 end)

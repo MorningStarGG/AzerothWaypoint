@@ -630,7 +630,7 @@ function API.Update(frame, current, total, progressPercent, snapshot)
             or "No active guide"
         if controls.progressUnit then
             controls.progressBar._awpStepText = total > 0 and string.format("%d / %d quests completed", current, total) or
-            "Quest count unavailable"
+                "Quest count unavailable"
             if total == 0 then controls.counter:SetText("—") end
         end
     end

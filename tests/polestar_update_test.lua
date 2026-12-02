@@ -1,6 +1,7 @@
 local replaceMethod = dofile("tests/replace_method.lua")
 local NativePath = dofile("tests/native_path.lua")
 local f = assert(loadfile("tests/polestar_integration_test.lua"))()
+local GetTime = assert(rawget(_G, "GetTime"))
 local NS, r, backend = AzerothWaypointNS, f.runtime, f.backend
 local api, P = NS.Internal.PolestarProvider, NS.Internal.PolestarPresentation
 f.settings["nav.navRouting"] = false
@@ -107,7 +108,7 @@ assert(api.GetSnapshot().steps[1].rows[#rows].tips[1].text:find("Changed native 
 -- even when the arrow's handoff coordinates change.
 local getWaypoint = r.Engine.GetWaypoint
 r.Engine.GetWaypoint = function()
-    local wp = getWaypoint()
+    local wp = assert(getWaypoint(), "Fixture must have a waypoint to attach a hint")
     return { stepIndex = wp.stepIndex, goalIndex = wp.goalIndex, via = 3, map = 1, x = 22, y = 30,
         work = { map = 1, x = 75, y = 60, z = 18 }, z = 4, keepHearth = true }
 end
@@ -121,11 +122,11 @@ r.Nav.travel.GroundSpeed = function(onFoot) return onFoot and 7 or riding end
 r.Nav.BoundInn = function() return { c = 1, map = 1, wx = 400, wy = 400 } end
 C_Item.GetItemCooldown = function() return GetTime() - 5, 90 end
 local start = { c = 1, wx = 500, wy = 500, map = 1 }
-r.Nav.PlanRoute = function(p)
+replaceMethod(r.Nav, "PlanRoute", function(p)
     context = p
     if p.noHearth then return { { kind = "walk", from = start, to = p.target } } end
     return { { kind = "hearth", item = 6948, from = start, to = p.hearth, label = "Hearth to the inn" } }
-end
+end)
 NS.record = { target = { keepBindReturn = true } }
 backend.PlanRoute(NS.record, 1, .85, .85, "Work")
 assert(context.speed == 11.2 and context.noHearth and context.hearthWait == 85)
@@ -146,12 +147,12 @@ assert(hearthAction.readCooldownEnd() == 0, "Polestar's planned wait cannot be r
 -- Native profession models supply the rows and native commands own choices.
 local getView, selectGoal = r.Engine.GetStepView, nil
 local selectedWay
-r.Engine.GetStepView = function(i, shared)
+replaceMethod(r.Engine, "GetStepView", function(i, shared)
     local view = getView(i, shared)
     view.goals = { { index = 1, t = "spec", text = "Gnomish Engineering", spell = 20219, status = "active" } }
     return view
-end
-r.Engine.GetWaypoint = function() end
+end)
+replaceMethod(r.Engine, "GetWaypoint", function() end)
 r.Engine.GuideKind = function() return "profession" end
 r.Engine.KindModel = function(region, view, kind)
     assert(kind == "profession" and view.index == 1)

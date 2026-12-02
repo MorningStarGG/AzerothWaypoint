@@ -80,7 +80,7 @@ local function GetDockingSupportStatus()
     end
     if id == "ellesmere" then
         return "ellesmere",
-            "Ellesmere UI's custom tracker hosts the guide modules in its shared scrolling area. AWP manages the combined layout without registering guide modules with Blizzard's tracker.",
+            "Ellesmere UI's custom tracker hosts the guide modules in its shared scrolling area. Ellesmere hides this tracker when its quest and recipe lists are empty. Open Navigation Compatibility at the bottom of AWP Settings to review your tracker choice.",
             false
     end
     if id == "daylight" then
@@ -94,7 +94,7 @@ local function GetDockingSupportStatus()
         local _, reason = Questie.GetAvailability()
         return "questie",
             reason or
-            "Guide Viewers share Questie's scrolling tracker on WoW Forever. With no tracked quests, enable Questie's Always Show Tracker option to keep the guides visible.",
+            "Guide Viewers share Questie's scrolling tracker on WoW Forever. With no tracked quests, enable Questie's Show Header For Empty Tracker option to keep the guides visible.",
             false
     end
     if id == "gw2ui" then

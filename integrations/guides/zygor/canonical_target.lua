@@ -184,7 +184,7 @@ local function ResolveCanonicalLiveWaypointTargetFields(step, waypoint, source, 
     local legKindGoalMapID                    = getGoalMapID(legKindGoal)
     local waypointMapID, waypointX, waypointY = ReadWaypointCoords(waypoint)
     local legKind                             = IsSameLocation(waypointMapID, waypointX, waypointY, legKindGoalMapID,
-    legKindGoal.x, legKindGoal.y)
+            legKindGoal.x, legKindGoal.y)
         and "destination"
         or "carrier"
 

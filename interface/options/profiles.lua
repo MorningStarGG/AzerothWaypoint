@@ -60,16 +60,20 @@ local function NameProfile(prompt, name, action)
             if ok then Refresh(type(ok) == "string" and ok or nil) else NS.Msg(result) end
         end,
     }
-    NS.Internal.Dialogs.Show(NAME, prompt, nil, {name=name, action=action})
+    NS.Internal.Dialogs.Show(NAME, prompt, nil, { name = name, action = action })
 end
 
 local function Choose(scope, id)
     if id == FOLLOW then id = nil end
     local function Apply()
         local ok, reload = Profiles.SetSelection(scope, id)
-        if not ok then NS.Msg(reload)
-        elseif reload then ReloadUI()
-        else Refresh() end
+        if not ok then
+            NS.Msg(reload)
+        elseif reload then
+            ReloadUI()
+        else
+            Refresh()
+        end
     end
     if Profiles.SelectionRequiresReload(scope, id) then
         local _, defaultID = Profiles.GetSelection()
@@ -81,8 +85,11 @@ end
 
 local function TransferMessage(text, isError)
     transfer.message:SetText(text)
-    if isError then transfer.message:SetTextColor(1, 0.35, 0.35)
-    else transfer.message:SetTextColor(1, 0.82, 0) end
+    if isError then
+        transfer.message:SetTextColor(1, 0.35, 0.35)
+    else
+        transfer.message:SetTextColor(1, 0.82, 0)
+    end
 end
 
 local function SaveImport(replace)
@@ -94,16 +101,22 @@ local function SaveImport(replace)
     frame.importConfirmation = confirmation
     local function Save()
         if frame.importConfirmation ~= confirmation or frame.preview ~= preview or frame.sections ~= sections
-            or not frame:IsShown() or (replace and frame.target ~= replace) then return end
+            or not frame:IsShown() or (replace and frame.target ~= replace) then
+            return
+        end
         frame.importConfirmation = nil
         local id, reload = Profiles.SaveImport(preview, name, replace, sections)
-        if not id then TransferMessage(reload, true); return end
+        if not id then
+            TransferMessage(reload, true); return
+        end
         frame:Hide()
         if reload then ReloadUI() else Refresh(id) end
     end
     if replace then
         local name = Profiles.GetName(replace)
-        if not name then TransferMessage("That profile no longer exists.", true); return end
+        if not name then
+            TransferMessage("That profile no longer exists.", true); return
+        end
         local active = Profiles.GetSelection() == replace
         Confirm("Apply the selected settings to " .. name .. "?" .. (active and " The UI will reload." or ""),
             Save, active, active and "Apply and Reload" or "Apply")
@@ -140,7 +153,7 @@ end
 
 local function ResetPaste(frame)
     frame.pasteStatus:Cancel()
-    frame.capture = {chunks = {}, bytes = 0}
+    frame.capture = { chunks = {}, bytes = 0 }
     frame.pasteInput:SetText("")
 end
 
@@ -160,7 +173,8 @@ local function UpdateReview(frame)
             local targetCount, _, targetSections = Profiles.DescribeImport(preview, frame.target, sections)
             differences, targetChanges = targetCount, targetSections
         end
-        lines[#lines + 1] = string.format("Replace selected settings in %s. %d selected changes.", targetName, differences)
+        lines[#lines + 1] = string.format("Replace selected settings in %s. %d selected changes.", targetName,
+            differences)
     end
     for _, section in ipairs(Profiles.importSections) do
         local label = section.label
@@ -200,10 +214,14 @@ local function ReviewImport()
     local frame = transfer
     frame.pasteStatus:Cancel()
     local text, reason = ReadPaste(frame)
-    if not text then TransferMessage(reason, true); return end
+    if not text then
+        TransferMessage(reason, true); return
+    end
     local preview
     preview, reason = Profiles.Decode(text)
-    if not preview then TransferMessage(reason, true); return end
+    if not preview then
+        TransferMessage(reason, true); return
+    end
     frame.preview, frame.sections = preview, {}
     for _, section in ipairs(Profiles.importSections) do
         frame.sections[section.id] = section.checked
@@ -285,8 +303,8 @@ local function BuildSectionChecks(frame)
         end)
         if Appearance then
             Appearance.Text(label, nil, "TEXT")
-            Appearance.RegisterToggle(check, {check:GetNormalTexture(), check:GetPushedTexture(),
-                check:GetCheckedTexture(), check:GetHighlightTexture()}, label)
+            Appearance.RegisterToggle(check, { check:GetNormalTexture(), check:GetPushedTexture(),
+                check:GetCheckedTexture(), check:GetHighlightTexture() }, label)
         end
     end
     frame.summaryTop = 30 + math.ceil(#Profiles.importSections / 2) * 24
@@ -340,7 +358,7 @@ local function BuildTransferFrame()
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:Hide()
-    local shell = FW.CreatePanelShell(frame, {title="Profile Settings", surface="windows.options", movable=true})
+    local shell = FW.CreatePanelShell(frame, { title = "Profile Settings", surface = "windows.options", movable = true })
     local body, footer = shell.bodyFrame, shell.footerFrame
     frame.title = shell.titleText
 
@@ -357,7 +375,7 @@ local function BuildTransferFrame()
     local border = CreateFrame("Frame", nil, area, "QuestLogBorderFrameTemplate")
     border:SetAllPoints()
     border:EnableMouse(false)
-    if Appearance then Appearance.Shell(area, "windows.options", {border}, nil, "inset") end
+    if Appearance then Appearance.Shell(area, "windows.options", { border }, nil, "inset") end
     frame.textArea = area
 
     frame.scroll = CreateFrame("ScrollFrame", nil, area, "UIPanelScrollFrameTemplate")
@@ -385,7 +403,8 @@ local function BuildTransferFrame()
         local offset = frame.scroll:GetVerticalScroll()
         local visible = frame.scroll:GetHeight()
         local top = -y
-        if top < offset then frame.scroll:SetVerticalScroll(math.max(0, top))
+        if top < offset then
+            frame.scroll:SetVerticalScroll(math.max(0, top))
         elseif top + height > offset + visible then
             frame.scroll:SetVerticalScroll(math.min(frame.scroll:GetVerticalScrollRange(), top + height - visible))
         end
@@ -431,9 +450,13 @@ local function BuildTransferFrame()
     frame.name:SetScript("OnEscapePressed", function() frame:Hide() end)
 
     frame.primary = TransferButton(footer, "Review Import", 130, function()
-        if frame.exportText then frame.input:SetFocus(); frame.input:HighlightText()
-        elseif frame.preview then SaveImport()
-        else ReviewImport() end
+        if frame.exportText then
+            frame.input:SetFocus(); frame.input:HighlightText()
+        elseif frame.preview then
+            SaveImport()
+        else
+            ReviewImport()
+        end
     end)
     frame.primary:SetPoint("LEFT", footer, "LEFT", 16, 0)
     frame.replace = TransferButton(footer, "Replace Profile", 130, function() SaveImport(frame.target) end)
@@ -471,7 +494,9 @@ local function ShowTransfer(id, exporting)
     local text, reason
     if exporting then
         text, reason = Profiles.Export(id)
-        if not text then NS.Msg(reason); return end
+        if not text then
+            NS.Msg(reason); return
+        end
     end
     transfer = transfer or BuildTransferFrame()
     transfer.exportText = text
@@ -486,10 +511,13 @@ end
 
 local function AddButtons(first, second, third)
     local previous
-    for index, spec in ipairs({first, second, third}) do
+    for index, spec in ipairs({ first, second, third }) do
         local button = W.AddActionButton(spec[1], 100, spec[2])
-        if index == 1 then button:SetPoint("TOPLEFT", W.GetScrollChild(), "TOPLEFT", W.PAD, -W.GetCursorY())
-        else button:SetPoint("LEFT", previous, "RIGHT", 8, 0) end
+        if index == 1 then
+            button:SetPoint("TOPLEFT", W.GetScrollChild(), "TOPLEFT", W.PAD, -W.GetCursorY())
+        else
+            button:SetPoint("LEFT", previous, "RIGHT", 8, 0)
+        end
         if spec[3] == false then button:Disable() end
         previous = button
     end
@@ -505,7 +533,7 @@ function Canvas.Renderers.profiles()
         function() return defaultID end, function(id) Choose("account", id) end)
     W.AddDropdown("This Character", "Follow the account default or use a profile for this character.", function()
         local list = Profiles.List()
-        table.insert(list, 1, { value=FOLLOW, text="Follow Account Default" })
+        table.insert(list, 1, { value = FOLLOW, text = "Follow Account Default" })
         return list
     end, function() return overrideID or FOLLOW end, function(id) Choose("character", id) end)
 
@@ -513,24 +541,26 @@ function Canvas.Renderers.profiles()
     W.AddDropdown("Profile", "Choose a profile to rename, duplicate, export, delete, or replace.", Profiles.List,
         function() return selected end, Refresh)
     AddButtons(
-        {"Create", function() NameProfile("Create a profile with AWP defaults.", Profiles.SuggestName("New Profile"), Profiles.Create) end},
-        {"Duplicate", function()
-            NameProfile("Duplicate " .. Profiles.GetName(selected) .. ".", Profiles.SuggestName(Profiles.GetName(selected)),
+        { "Create", function() NameProfile("Create a profile with AWP defaults.", Profiles.SuggestName("New Profile"),
+                Profiles.Create) end },
+        { "Duplicate", function()
+            NameProfile("Duplicate " .. Profiles.GetName(selected) .. ".",
+                Profiles.SuggestName(Profiles.GetName(selected)),
                 function(name) return Profiles.Create(name, selected) end)
-        end},
-        {"Rename", function()
+        end },
+        { "Rename", function()
             NameProfile("Rename " .. Profiles.GetName(selected) .. ".", Profiles.GetName(selected),
                 function(name) return Profiles.Rename(selected, name) end)
-        end})
+        end })
     local codec = Profiles.HasCodec()
     AddButtons(
-        {"Delete", function()
+        { "Delete", function()
             Confirm("Delete " .. Profiles.GetName(selected) .. "?", function()
                 local ok, reason = Profiles.Delete(selected)
                 if ok then Refresh(active) else NS.Msg(reason) end
             end, false, DELETE)
-        end, Profiles.CanDelete(selected)},
-        {"Export", function() ShowTransfer(selected, true) end, codec},
-        {"Import", function() ShowTransfer(selected, false) end, codec})
+        end, Profiles.CanDelete(selected) },
+        { "Export", function() ShowTransfer(selected, true) end, codec },
+        { "Import", function() ShowTransfer(selected, false) end, codec })
     if not codec then W.AddText("Settings strings are unavailable on this client.") end
 end

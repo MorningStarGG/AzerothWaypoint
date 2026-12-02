@@ -633,8 +633,12 @@ local function FindNearby(query)
                             local name = query.profession
                             if not name then
                                 for profession, ids in pairs(professionSpells) do
-                                    for _, id in ipairs(ids) do if tostring(id) == tostring(point[6]) then name =
-                                            profession end end
+                                    for _, id in ipairs(ids) do
+                                        if tostring(id) == tostring(point[6]) then
+                                            name =
+                                                profession
+                                        end
+                                    end
                                 end
                             end
                             selected.meta.searchKind = name and "npc_trainer_" .. name:gsub(" ", "_") or "gossip_poi"

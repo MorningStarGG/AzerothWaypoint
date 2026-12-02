@@ -50,7 +50,11 @@ end
 local function PaintScroll(s)
     local range = ScrollRange(s)
     s.position = math.max(0, math.min(s.position, range))
-    s.originalScroll(s.scroll, s.position)
+    if s.scroll:GetVerticalScroll() ~= s.position then
+        s.painting = true
+        s.scroll:SetVerticalScroll(s.position)
+        s.painting = false
+    end
     local mode = Config(s, "customScrollbar", "always")
     local shown = range > 0 and mode ~= "hidden"
         and (mode ~= "hover" or s.root:IsMouseOver() or s.dragging)
@@ -73,30 +77,25 @@ end
 -- in the path (with zero wheel delta), while supplying our combined offset.
 local function SetScroll(s, position)
     if state ~= s then return end
+    -- Native item proxies occupy consecutive slots and stay at their last
+    -- screen position in combat. Scrolling is safe when none are visible.
+    local first = s.eqt.CustomItemButtons and s.eqt.CustomItemButtons[1]
+    if InCombatLockdown() and first and first:IsVisible() then return end
     s.position = math.max(0, math.min(position, ScrollRange(s)))
+    s.syncingItems = true
     s.originalWheel(s.scroll, 0)
+    s.syncingItems = false
     PaintScroll(s)
-end
-
-local function CombinedHeight(s)
-    local eui = rawget(_G, "EllesmereUI")
-    local maximum = Config(s, "customMaxHeight", 450)
-    if eui and eui._unlockActive then return maximum end
-    local body = s.questHeight + s.guideHeight
-    return math.min(24 + (body > 0 and body + 8 or 0), maximum)
 end
 
 local function PositionContent(s)
     s.content:SetHeight(math.max(1, s.questHeight + s.guideHeight))
     -- Guides precede quests, existing quest row anchors remain relative to
     -- Ellesmere's own content frame, including recipe rows and item buttons.
-    s.quest:ClearAllPoints()
-    s.quest:SetPoint("TOPLEFT", s.content, "TOPLEFT", 0, -s.guideHeight)
-    local height = CombinedHeight(s)
-    if s.root:GetHeight() ~= height then
-        s.originalRootHeight(s.root, height)
-        local eui = rawget(_G, "EllesmereUI")
-        if eui and type(eui.ReapplyOwnAnchor) == "function" then eui.ReapplyOwnAnchor("EQT_Tracker") end
+    if s.questInset ~= s.guideHeight then
+        s.questInset = s.guideHeight
+        s.quest:ClearAllPoints()
+        s.quest:SetPoint("TOPLEFT", s.content, "TOPLEFT", 0, -s.guideHeight)
     end
     PaintScroll(s)
 end
@@ -107,9 +106,12 @@ local function Layout(s)
     local width = s.quest:GetWidth()
     s.width = width
     s.content:SetWidth(width)
-    s.guideHeight = Custom.Layout(container, width)
-    PositionContent(s)
-    SetScroll(s, s.position)
+    local height = Custom.Layout(container, width)
+    if s.questInset == nil or height ~= s.guideHeight then
+        s.guideHeight = height
+        PositionContent(s)
+        s.refreshRows()
+    end
 end
 
 local function ScheduleLayout()
@@ -186,7 +188,9 @@ local function Start()
     if state then return true end
     local root = Host.GetRoot()
     local eqt = rawget(_G, "EllesmereUIQuestTracker")
-    if not root or not eqt or type(eqt.Cfg) ~= "function" then
+    local ui = rawget(_G, "EllesmereUI")
+    if not root or not eqt or not ui or type(eqt.CustomListHeight) ~= "function"
+        or type(ui.RefreshQuestTrackerRows) ~= "function" then
         return false, "Waiting for Ellesmere's custom tracker initialization."
     end
     local scroll, quest, bar, thumb = FindFrames(root)
@@ -215,8 +219,8 @@ local function Start()
         position = scroll:GetVerticalScroll(),
         questParent = quest:GetParent(),
         questPoints = SavePoints(quest),
-        originalRootHeight = root.SetHeight,
-        originalScroll = scroll.SetVerticalScroll,
+        refreshRows = ui.RefreshQuestTrackerRows,
+        listHeight = eqt.CustomListHeight,
         originalBarShown = bar.SetShown,
         originalBarShow = bar.Show,
         originalBarHide = bar.Hide,
@@ -242,14 +246,27 @@ local function Start()
     -- These substitutions are confined to this unprotected addon-owned
     -- viewport. Ellesmere's private quest-only scroll calculations still run,
     -- but cannot overwrite the combined geometry or clamp to the quest range.
-    s.scrollWrapper = GuardMethod(s, s.originalScroll, function() s.originalScroll(scroll, s.position) end)
-    scroll.SetVerticalScroll = s.scrollWrapper
-    s.heightWrapper = function(_, height)
-        if state == s then height = CombinedHeight(s) end
-        s.originalRootHeight(root, height)
-    end
-    root.SetHeight = s.heightWrapper
-    local function Paint() PaintScroll(s) end
+    -- The native fold, unlock preview and anchor all ask this one function for
+    -- their target. Intermediate animation heights remain entirely native.
+    s.heightWrapper = GuardMethod(s, s.listHeight, function(height)
+        return s.listHeight(height + s.guideHeight)
+    end)
+    eqt.CustomListHeight = s.heightWrapper
+    s.releaseScroll = Custom.RegisterScrollOwner(scroll, {
+        GetRange = function() return ScrollRange(s) end,
+        GetOffset = function() return s.position end,
+        SetOffset = function(position) SetScroll(s, position) end,
+        ConsumeLayoutClamp = function()
+            -- A render writes the quest child's height, then UpdateThumb
+            -- writes its quest-only clamp once. Wheel synchronization runs the
+            -- same clamp inline. All other writes are real input.
+            if s.syncingItems or s.painting then return true end
+            local pending = s.nativeClamp
+            s.nativeClamp = false
+            return pending
+        end,
+    })
+    local function Paint() if not s.syncingItems then PaintScroll(s) end end
     s.barShownWrapper = GuardMethod(s, s.originalBarShown, Paint)
     s.barShowWrapper = GuardMethod(s, s.originalBarShow, Paint)
     s.barHideWrapper = GuardMethod(s, s.originalBarHide, Paint)
@@ -289,11 +306,11 @@ local function Start()
             local active = state
             if not active or active.quest ~= self then return end
             local questHeight = height > 1 and height or 0
-            if active.questHeight == questHeight then return end
-            active.questHeight = questHeight
-            -- Ellesmere lays out its item buttons after this call. Update their
-            -- viewport now. Quest height alone leaves the guide layout valid.
-            PositionContent(active)
+            if active.questHeight ~= questHeight then
+                active.questHeight = questHeight
+                PositionContent(active)
+            end
+            active.nativeClamp = true
         end)
         hooksecurefunc(quest, "SetWidth", function(self, width)
             if state and state.quest == self and state.width ~= width then ScheduleLayout() end
@@ -320,8 +337,8 @@ local function Stop()
     local s = state
     if not s then return end
     state = nil
-    RestoreMethod(s.root, "SetHeight", s.heightWrapper, s.originalRootHeight)
-    RestoreMethod(s.scroll, "SetVerticalScroll", s.scrollWrapper, s.originalScroll)
+    s.releaseScroll()
+    RestoreMethod(s.eqt, "CustomListHeight", s.heightWrapper, s.listHeight)
     RestoreMethod(s.bar, "SetShown", s.barShownWrapper, s.originalBarShown)
     RestoreMethod(s.bar, "Show", s.barShowWrapper, s.originalBarShow)
     RestoreMethod(s.bar, "Hide", s.barHideWrapper, s.originalBarHide)
@@ -340,8 +357,8 @@ local function Stop()
     s.scroll:SetScrollChild(s.quest)
     RestorePoints(s.quest, s.questPoints)
     s.content:Hide()
-    s.originalScroll(s.scroll, math.min(s.position, math.max(0, s.questHeight - s.scroll:GetHeight())))
-    if type(s.eqt.RefreshCustom) == "function" then s.eqt.RefreshCustom() end
+    s.scroll:SetVerticalScroll(math.min(s.position, math.max(0, s.questHeight - s.scroll:GetHeight())))
+    s.refreshRows()
 end
 
 Host.PrepareModule = Custom.PrepareModule
@@ -356,6 +373,7 @@ function Host:SetModuleContainer(module, target)
     end
     if self.moduleToContainerMap[module] == target then return true end
     Custom.Add(self, target, module)
+    if #target.modules == 1 and NS.Internal.OverlapReview then NS.Internal.OverlapReview.Invalidate("ellesmereTracker") end
     attachmentFailure = nil
     module.isDirty = true
     ScheduleLayout()
@@ -364,7 +382,12 @@ end
 
 local function RemoveModule(_, module)
     Custom.Remove(Host, container, module)
-    if #container.modules == 0 then Stop() else ScheduleLayout() end
+    if #container.modules == 0 then
+        Stop()
+        if NS.Internal.OverlapReview then NS.Internal.OverlapReview.Invalidate("ellesmereTracker") end
+    else
+        ScheduleLayout()
+    end
 end
 
 function Host.RemoveModule(module) RemoveModule(container, module) end

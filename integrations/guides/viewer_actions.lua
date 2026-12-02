@@ -220,9 +220,11 @@ local function IndexedGuide(key, arg)
     local entry
     if number and number == math.floor(number) then
         if state and state.mode ~= "recent" then
-            for _, candidate in ipairs(list) do if candidate.index == number then
+            for _, candidate in ipairs(list) do
+                if candidate.index == number then
                     entry = candidate; break
-                end end
+                end
+            end
         else
             entry = list[number]
         end
@@ -255,7 +257,7 @@ local function ShowCommandHelp(key)
     for _, command in ipairs(commandOrder) do
         if type(controls[command]) == "function" then
             commands[#commands + 1] = controls.commandLabels and controls.commandLabels[command] or
-            commandLabels[command] or command
+                commandLabels[command] or command
         end
     end
     if controls.guides or controls.tabState then
@@ -339,9 +341,11 @@ function Actions.Handle(key, input)
         else
             local entry
             if arg == "" or arg:lower() == "current" then
-                for _, candidate in ipairs(list) do if candidate.active then
+                for _, candidate in ipairs(list) do
+                    if candidate.active then
                         entry = candidate; break
-                    end end
+                    end
+                end
             else
                 entry, reason = IndexedGuide(key, arg)
             end

@@ -95,15 +95,21 @@ function NS.CaptureExternalWaypointMetadata(sourceAddon, uid, mapID, x, y)
     local copy = {}
     for _, key in ipairs({ "questID", "objectiveIndex", "entityID" }) do
         local id = value[key]
-        if type(id) == "number" and not (issecretvalue and issecretvalue(id)) and id > 0 and id < math.huge and id % 1 == 0 then copy[key] =
-            id end
+        if type(id) == "number" and not (issecretvalue and issecretvalue(id)) and id > 0 and id < math.huge and id % 1 == 0 then
+            copy[key] =
+                id
+        end
     end
     if not copy.questID then return end
-    if value.entityKind == "Npc" or value.entityKind == "Object" or value.entityKind == "Item" then copy.entityKind =
-        value.entityKind end
+    if value.entityKind == "Npc" or value.entityKind == "Object" or value.entityKind == "Item" then
+        copy.entityKind =
+            value.entityKind
+    end
     if value.action == "accept" or value.action == "turnin" then copy.action = value.action end
-    if value.objectiveType == "monster" or value.objectiveType == "item" or value.objectiveType == "object" then copy.objectiveType =
-        value.objectiveType end
+    if value.objectiveType == "monster" or value.objectiveType == "item" or value.objectiveType == "object" then
+        copy.objectiveType =
+            value.objectiveType
+    end
     waypointMetadata[uid] = { source = source, context = copy }
 end
 

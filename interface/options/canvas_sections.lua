@@ -10,6 +10,8 @@ local C = NS.Constants
 local M = NS.Internal.Interface.canvas
 local Data = M.Data or {}
 local GuideOption = Data.GUIDE_OPTIONS
+local OptionPreview = Data.OPTION_PREVIEWS
+local SettingDescription = Data.SETTING_DESCRIPTIONS
 local W = M.Widgets or {}
 local FW = NS.Internal.Interface.Framework
 local CreateFrame = _G.CreateFrame
@@ -26,6 +28,7 @@ local ABOUT_DESCRIPTION = Data.ABOUT_DESCRIPTION or ""
 local TWITCH_URL = Data.TWITCH_URL or ""
 local COLOR_TEXT_DIM = W.COLOR_TEXT_DIM or { 0.72, 0.66, 0.58, 1 }
 local PAD = W.PAD or 16
+local linkButtonLayout = { minWidth = 104, minHeight = 22, align = "RIGHT" }
 local ChangelogFormat = NS.ChangelogFormat or {}
 
 local SectionHeader = W.SectionHeader
@@ -64,21 +67,26 @@ local function AddActionRow(label, width, onClick, centered)
     local point = centered and "TOP" or "TOPLEFT"
     button:SetPoint(point, W.GetScrollChild(), point, centered and 0 or PAD, -W.GetCursorY())
     W.SetCursorY(W.GetCursorY() + 32)
+    return button
 end
 
 local function AppearanceDropdownChoices(item)
     local values, order
-    if item.choices then values, order = item.choices()
-    elseif type(item.values) == "function" then values = item.values()
-    else values = item.values end
+    if item.choices then
+        values, order = item.choices()
+    elseif type(item.values) == "function" then
+        values = item.values()
+    else
+        values = item.values
+    end
     values = values or {}
     if not order then
         order = {}
         for key in pairs(values) do order[#order + 1] = key end
-        table.sort(order, function(a,b) return tostring(values[a]) < tostring(values[b]) end)
+        table.sort(order, function(a, b) return tostring(values[a]) < tostring(values[b]) end)
     end
     local result = {}
-    for _, key in ipairs(order) do result[#result + 1] = {value=key,text=values[key]} end
+    for _, key in ipairs(order) do result[#result + 1] = { value = key, text = values[key] } end
     return result
 end
 
@@ -87,20 +95,29 @@ local function RenderAppearanceGroup(group)
     if group.desc then AddText(group.desc, "GameFontHighlightSmall", COLOR_TEXT_DIM, 0, 8) end
     for _, item in ipairs(group.items) do
         if M.RecordSettingAnchor then M.RecordSettingAnchor(item._awpSetting) end
-        local description = item.desc or "Independent appearance for this AWP area. Overrides are retained while matching is off."
+        local description = item.desc or
+            "Independent appearance for this AWP area. Overrides are retained while styling is off."
         local control
         if item.type == "toggle" then
             control = AddToggle(item.label, description, item.get, item.set, item.default, "section")
         elseif item.type == "slider" then
             control = AddSlider(item.label, description, item.min, item.max, item.step,
-                item.format or function(value) return string.format(item.step < 1 and "%.2f" or "%.0f", value) end, item.get, item.set, item.default, "section")
+                item.format or function(value) return string.format(item.step < 1 and "%.2f" or "%.0f", value) end,
+                item.get, item.set, item.default, "section")
         elseif item.type == "dropdown" then
-            control = AddDropdown(item.label, description, function() return AppearanceDropdownChoices(item) end, item.get, item.set, item.default, "section")
+            control = AddDropdown(item.label, description, function() return AppearanceDropdownChoices(item) end,
+                item.get, item.set, item.default, "section")
         elseif item.type == "color" then
             control = AddColorRow(item.label, description,
                 function() return C.WORLD_OVERLAY_COLOR_CUSTOM end, function() end,
-                function() local value=item.get();return {r=value[1],g=value[2],b=value[3]} end,
-                function(value) item.set({value.r,value.g,value.b}) end, nil, true, function() return C.WORLD_OVERLAY_COLOR_CUSTOM end, function() local v = item.default(); return {r=v[1],g=v[2],b=v[3]} end)
+                function()
+                    local value = item.get(); return { r = value[1], g = value[2], b = value[3] }
+                end,
+                function(value) item.set({ value.r, value.g, value.b }) end, nil, true,
+                function() return C.WORLD_OVERLAY_COLOR_CUSTOM end,
+                function()
+                    local v = item.default(); return { r = v[1], g = v[2], b = v[3] }
+                end)
         elseif item.type == "action" then
             AddActionRow(item.label, 260, item.run)
         end
@@ -162,7 +179,7 @@ local function RenderAbout()
     W.SetCursorY(W.GetCursorY() + 40)
 
     SectionHeader("Key Systems")
-    AddText("- Routing backend selection for Farstrider, Mapzeroth, Zygor or use TomTom Directly.",
+    AddText("- Choose a travel planner under General, or use TomTom Direct.",
         "GameFontHighlightSmall", COLOR_TEXT_DIM, 0, 5)
     AddText("- Guide provider support for Zygor, Azeroth Pilot Reloaded, and WoWPro.", "GameFontHighlightSmall",
         COLOR_TEXT_DIM, 0, 5)
@@ -257,21 +274,9 @@ local function AddIntegrationCard(entry)
     local cardW = math.max(240, (scrollChild:GetWidth() or 0) - (PAD * 2))
     local innerW = math.max(160, cardW - 24)
 
-    local card = CreateFrame("Frame", nil, scrollChild)
+    local card, content = FW.CreateInsetCard(scrollChild)
     card:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", PAD, -y)
     card:SetPoint("TOPRIGHT", scrollChild, "TOPRIGHT", -PAD, -y)
-
-    card.bg = card:CreateTexture(nil, "BACKGROUND")
-    card.bg:SetAllPoints()
-    card.bg:SetColorTexture(0.030, 0.024, 0.018, 0.76)
-
-    card.border = card:CreateTexture(nil, "BORDER")
-    card.border:SetAllPoints()
-    card.border:SetColorTexture(0.55, 0.36, 0.18, 0.36)
-
-    -- The shared button skin sits below the button. Put both above the card art.
-    local content = CreateFrame("Frame", nil, card)
-    content:SetAllPoints(card)
 
     local title = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOPLEFT", content, "TOPLEFT", 12, -10)
@@ -298,29 +303,24 @@ local function AddIntegrationCard(entry)
         appearance.Text(status)
     end
     local statusW = math.min(math.ceil(status:GetUnboundedStringWidth()), math.floor(innerW * 0.45))
-    status:SetWidth(statusW)
-    title:SetWidth(innerW - statusW - 12)
-    local headerH = math.ceil(math.max(18, title:GetStringHeight(), status:GetStringHeight() + 1))
+    local headerH = math.max(FW.MeasureParagraph(title, innerW - statusW - 12, 18),
+        FW.MeasureParagraph(status, statusW) + 1)
     local summaryTop = 10 + headerH + 7
 
     local summary = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     summary:SetPoint("TOPLEFT", content, "TOPLEFT", 12, -summaryTop)
-    summary:SetWidth(innerW)
     summary:SetJustifyH("LEFT")
     summary:SetJustifyV("TOP")
-    summary:SetWordWrap(true)
     summary:SetTextColor(COLOR_TEXT_DIM[1], COLOR_TEXT_DIM[2], COLOR_TEXT_DIM[3], 1)
     summary:SetText(entry.summary or "")
     if appearance then appearance.Text(summary, nil, "LABEL", "colors", "body") end
 
-    local summaryH = math.max(16, math.ceil(summary:GetStringHeight()))
+    local summaryH = FW.MeasureParagraph(summary, innerW, 16)
     local detailsTop = summaryTop + summaryH + 8
     local details = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     details:SetPoint("TOPLEFT", content, "TOPLEFT", 12, -detailsTop)
-    details:SetWidth(innerW)
     details:SetJustifyH("LEFT")
     details:SetJustifyV("TOP")
-    details:SetWordWrap(true)
     details:SetTextColor(0.88, 0.84, 0.74, 1)
 
     local bulletLines = {}
@@ -329,15 +329,12 @@ local function AddIntegrationCard(entry)
     end
     details:SetText(JoinLines(bulletLines))
     if appearance then appearance.Text(details, nil, "TEXT") end
-    local detailsH = math.max(16, math.ceil(details:GetStringHeight()))
+    local detailsH = FW.MeasureParagraph(details, innerW, 16)
 
     local links = GetIntegrationLinks(entry)
     local buttonH = 0
     if #links > 0 then
-        local gap = 6
-        local rows = {}
-        local currentRow = { width = 0, height = 0, buttons = {} }
-
+        local buttons = {}
         for _, link in ipairs(links) do
             local hasUrl = HasLinkUrl(link)
             local button = FW.CreatePanelButton(content, { height = 22 })
@@ -349,46 +346,23 @@ local function AddIntegrationCard(entry)
                 end
             end)
 
-            local label = button.label
-            label:SetWordWrap(true)
-            local width = math.min(innerW, math.max(104, math.ceil(label:GetUnboundedStringWidth()) + 28))
-            button:SetWidth(width)
-            local height = math.max(22, math.ceil(label:GetStringHeight()) + 8)
-            button:SetHeight(height)
-
-            local rowWidth = currentRow.width > 0 and currentRow.width + gap + width or width
-            if rowWidth > innerW then
-                rows[#rows + 1] = currentRow
-                currentRow = { width = 0, height = 0, buttons = {} }
-                rowWidth = width
-            end
-            currentRow.buttons[#currentRow.buttons + 1] = button
-            currentRow.width = rowWidth
-            currentRow.height = math.max(currentRow.height, height)
+            buttons[#buttons + 1] = button
         end
-        rows[#rows + 1] = currentRow
-
-        buttonH = 10
-        for _, row in ipairs(rows) do
-            local x = innerW - row.width
-            for _, button in ipairs(row.buttons) do
-                button:SetPoint("TOPLEFT", details, "TOPLEFT", x, -(detailsH + buttonH))
-                x = x + button:GetWidth() + gap
-            end
-            buttonH = buttonH + row.height + 4
-        end
+        buttonH = 14 + FW.LayoutPanelButtons(buttons, details, innerW, detailsH + 10, linkButtonLayout)
     end
 
     local totalH = math.max(98, detailsTop + detailsH + buttonH + 12)
     card:SetHeight(totalH)
-    if appearance then appearance.Shell(card, nil, { card.bg, card.border }, nil, "inset") end
     W.SetCursorY(y + totalH + 10)
 end
 
 local function RenderIntegrations()
     SectionHeader("Integrations")
+    local review = NS.Internal.OverlapReview
+    local button = AddActionRow(review.label, nil, function() review.Open("settings") end)
+    button:SetWidth(FW.GetPanelButtonPreferredWidth(button, 204))
     AddText(
-        "AzerothWaypoint is built around TomTom and can optionally cooperate with guide addons, route backends, map/POI addons, flight-map helpers, and Blizzard's own map and quest data. This page explains what AWP uses each integration for in normal user terms.",
+        "AzerothWaypoint works with TomTom, Blizzard's map and quest data, and optional addons. See which guides, travel planners, map addons and flight helpers AWP can use.",
         "GameFontHighlightSmall", COLOR_TEXT_DIM, 0, 10)
     AddText(
         "Use Copy Link when available to copy the addon's page.",
@@ -433,28 +407,31 @@ local function RenderGeneral()
     if appearance then
         SectionHeader("Appearance")
         AddDropdown(Data.UI_STYLE.label, Data.UI_STYLE.desc,
-            appearance.GetProviderChoices, appearance.GetPreference, appearance.Select, Default("appearanceProvider"), "section")
+            appearance.GetProviderChoices, appearance.GetPreference, appearance.Select, Default("appearanceProvider"),
+            "section")
         AddText(appearance.GetSelectionStatus(), "GameFontNormalSmall", COLOR_TEXT_DIM, 0, 8)
     end
 
     SectionHeader("Routing")
     AddToggle("Enable Routing",
-        "When enabled, AzerothWaypoint owns the active TomTom arrow and routes manual/guide targets through the selected backend.",
+        SettingDescription["Enable Routing"],
         NS.IsRoutingEnabled, NS.SetRoutingEnabled, Default("routingEnabled"))
-    AddDropdown("Routing Backend",
-        "Selects the preferred planner. Failed routes try other available planners, then Direct. AWP retries your preference after progress/state changes and announces actual handoffs.",
+    AddDropdown(Data.TRAVEL_PLANNER.label, Data.TRAVEL_PLANNER.desc,
         opts.CreateRoutingBackendOptions,
         function() return NS.GetDB().routingBackend or "direct" end,
         function(v)
             if type(NS.SetBackend) == "function" then NS.SetBackend(v) else NS.GetDB().routingBackend = v end
         end, Default("routingBackend"))
     AddToggle("Follow ground paths while flying",
-        "Keep ordinary ground-path points during actual self-flight. When off, AWP bypasses them only if the backend confirms a valid airborne shortcut. Required stops and flight paths are unchanged; ground-mounted travel follows the path.",
+        SettingDescription["Follow ground paths while flying"],
         function() return NS.GetDB().followGroundPathsWhileFlying == true end,
         function(v)
             NS.GetDB().followGroundPathsWhileFlying = v == true
             local record = NS.GetActiveAuthorityRecord()
-            if record and NS.RequestRouteNavigationProgress then NS.RequestRouteNavigationProgress(record, "walking_flight_preference") end
+            if record and NS.RequestRouteNavigationProgress then
+                NS.RequestRouteNavigationProgress(record,
+                    "walking_flight_preference")
+            end
         end, Default("followGroundPathsWhileFlying"))
     AddToggle(Data.FLIGHT_ROUTE_MARKER.label, Data.FLIGHT_ROUTE_MARKER.desc,
         function()
@@ -467,7 +444,7 @@ local function RenderGeneral()
             end
         end, Default("flightMapAssistMarker"))
     AddDropdown("Auto Take Flight Paths",
-        "Takes the route flight path when you open the flight map. Alt suppresses auto-take for the current interaction.",
+        OptionPreview["Auto Take Flight Paths"].desc,
         opts.CreateFlightMapAutoTakeModeOptions,
         function()
             local s = type(NS.GetFlightMapAssistSettings) == "function" and NS.GetFlightMapAssistSettings() or nil
@@ -479,7 +456,7 @@ local function RenderGeneral()
             end
         end, Default("flightMapAutoTakeMode"))
     AddToggle("Show Flight Map Taxi List",
-        "Shows a AWP taxi list attached to the flight map with route destination, favorites, recent flights, search, and reachable destinations.",
+        OptionPreview["Show Flight Map Taxi List"].desc,
         function()
             return type(NS.IsFlightMapCatalogEnabled) == "function" and NS.IsFlightMapCatalogEnabled()
         end,
@@ -489,7 +466,7 @@ local function RenderGeneral()
             end
         end, Default("flightMapCatalogEnabled"))
     AddDropdown("Flight Map Taxi List Side",
-        "Chooses which side of the flight map the AWP taxi list attaches to. Auto uses the side with room. The list can also be hidden.",
+        OptionPreview["Flight Map Taxi List Side"].desc,
         opts.CreateFlightMapCatalogSideOptions,
         function()
             local s = type(NS.GetFlightMapCatalogSettings) == "function" and NS.GetFlightMapCatalogSettings() or nil
@@ -501,7 +478,7 @@ local function RenderGeneral()
             end
         end, Default("flightMapCatalogSide"))
     AddSlider("Flight Map Taxi List Text Size",
-        "Adjusts text size in the attached flight map taxi list.",
+        OptionPreview["Flight Map Taxi List Text Size"].desc,
         C.FLIGHT_MAP_CATALOG_FONT_SIZE_MIN,
         C.FLIGHT_MAP_CATALOG_FONT_SIZE_MAX,
         C.FLIGHT_MAP_CATALOG_FONT_SIZE_STEP,
@@ -516,17 +493,17 @@ local function RenderGeneral()
             end
         end, Default("flightMapCatalogFontSize"))
     AddDropdown("Hide During Combat",
-        "Temporarily hides TomTom, the special travel button, the 3D overlay, or both while you are in combat. Selected displays restore when combat ends.",
+        OptionPreview["Hide During Combat"].desc,
         opts.CreateCombatHideModeOptions,
         function() return NS.GetCombatHideMode() end,
         function(v) NS.SetCombatHideMode(v) end, Default("combatHideMode"))
     AddDropdown("Quick-Start Popup",
-        "Controls whether the quick-start help guide opens automatically on login.",
+        OptionPreview["Quick-Start Popup"].desc,
         opts.CreateStartupHelpModeOptions,
         function() return NS.GetStartupHelpMode() end,
         function(v) NS.SetStartupHelpMode(v) end, Default("startupHelpMode"))
     AddDropdown("What's New Popup",
-        "Controls whether What's New opens automatically on login after addon updates.",
+        OptionPreview["What's New Popup"].desc,
         opts.CreateStartupHelpModeOptions,
         function() return NS.GetStartupWhatsNewMode() end,
         function(v) NS.SetStartupWhatsNewMode(v) end, Default("startupWhatsNewMode"))
@@ -534,7 +511,7 @@ local function RenderGeneral()
     Spacer()
     SectionHeader("Interface")
     AddToggle("Show Minimap Button",
-        "Shows the AzerothWaypoint minimap button for quick access to settings, help, queue, and integration controls.",
+        OptionPreview["Show Minimap Button"].desc,
         function()
             return type(NS.IsMinimapButtonEnabled) == "function" and NS.IsMinimapButtonEnabled()
         end,
@@ -547,13 +524,15 @@ local function RenderGeneral()
     Spacer()
     SectionHeader("Manual Waypoints")
     AddDropdown("Manual Click Queue Behavior",
-        "Controls how map clicks, quest shortcuts, and single TomTom /way commands enter AWP's manual queues.",
+        OptionPreview["Manual Click Queue Behavior"].desc,
         opts.CreateManualClickQueueModeOptions,
         function() return type(NS.GetManualClickQueueMode) == "function" and NS.GetManualClickQueueMode() or "" end,
-        function(v) if type(NS.SetManualClickQueueMode) == "function" then NS.SetManualClickQueueMode(v) end end, Default("manualClickQueueMode"))
+        function(v) if type(NS.SetManualClickQueueMode) == "function" then NS.SetManualClickQueueMode(v) end end,
+        Default("manualClickQueueMode"))
     AddToggle("Preserve Imported and Multi-Stop Queues",
         "With Replace active, keep imported queues and queues with multiple stops saved at their current stop. A new destination becomes active separately. Turn this off to replace the whole active queue.",
-        NS.IsManualQueuePreservationEnabled, NS.SetManualQueuePreservationEnabled, Default("preserveManualQueuesOnReplace"))
+        NS.IsManualQueuePreservationEnabled, NS.SetManualQueuePreservationEnabled,
+        Default("preserveManualQueuesOnReplace"))
     AddToggle("Auto-Clear Manual Waypoints on Arrival",
         "When enabled, AzerothWaypoint clears the active manual destination when you enter the selected range.",
         function() return NS.IsManualWaypointAutoClearEnabled() end,
@@ -642,7 +621,7 @@ local function RenderTomTomArrow()
 
     SectionHeader("Arrow Skin")
     AddToggle("Use Custom Arrow Skin",
-        "When enabled, TomTom's Crazy Arrow uses a registered AzerothWaypoint arrow skin.",
+        OptionPreview["Use Custom Arrow Skin"].desc,
         function() return NS.GetSkinChoice() ~= C.SKIN_DEFAULT end,
         function(v)
             if v then
@@ -655,7 +634,7 @@ local function RenderTomTomArrow()
             opts.ApplySkinAndScale()
         end, Default("useCustomSkin"))
     AddDropdown("Arrow Skin",
-        "Select the registered skin to use when the custom TomTom arrow option is enabled.",
+        OptionPreview["Arrow Skin"].desc,
         opts.CreateSkinOptions,
         function()
             local skin = NS.GetSkinChoice()
@@ -682,7 +661,7 @@ local function RenderTomTomArrow()
             NS.SetArrowScale(v); opts.ApplySkinAndScale()
         end, Default("arrowScale"))
     AddSlider("Special Travel Button Scale",
-        "Scales the special travel button shown for route legs that require a spell, item, toy, hearthstone, portal, or similar action.",
+        OptionPreview["Special Travel Button Scale"].desc,
         C.SCALE_MIN, C.SCALE_MAX, C.SCALE_STEP,
         function(v) return string.format("%.2fx", NS.NormalizeScale(v)) end,
         function() return NS.GetSpecialTravelButtonScale() end,
@@ -703,13 +682,13 @@ local function RenderOverlay()
 
     SectionHeader("Display")
     AddToggle("Enable 3D World Overlay",
-        "Shows AWP's 3D overlay for waypoint, pinpoint, navigator, and plaque presentation.",
+        OptionPreview["Enable 3D World Overlay"].desc,
         function() return NS.IsWorldOverlayEnabled() end,
         function(v)
             NS.SetWorldOverlaySetting("worldOverlayEnabled", v); opts.RefreshWorldOverlay()
         end, Default("worldOverlayEnabled"))
     AddToggle("Fade on Hover",
-        "Fades the 3D overlay while your mouse is over it.",
+        OptionPreview["Fade on Hover"].desc,
         function() return NS.GetWorldOverlaySetting("worldOverlayFadeOnHover") end,
         function(v)
             NS.SetWorldOverlaySetting("worldOverlayFadeOnHover", v); opts.RefreshWorldOverlay()
@@ -724,7 +703,8 @@ local function RenderOverlay()
 
     Spacer()
     SectionHeader("Colors")
-    AddOverlayColor("Context Diamond", "Controls the color of the diamond behind waypoint, pinpoint, and navigator icons.",
+    AddOverlayColor("Context Diamond",
+        "Controls the color of the diamond behind waypoint, pinpoint, and navigator icons.",
         "worldOverlayContextDiamondColorMode", "worldOverlayContextDiamondCustomColor")
     AddOverlayColor("Icons", "Controls the context icon color.",
         "worldOverlayIconColorMode", "worldOverlayIconCustomColor")
@@ -739,7 +719,7 @@ local function RenderWaypoint()
 
     SectionHeader("Waypoint")
     AddDropdown("Waypoint",
-        "Controls the waypoint beacon. Disabled hides the beacon entirely.",
+        OptionPreview["Waypoint"].desc,
         opts.CreateWorldOverlayWaypointModeOptions,
         function() return NS.GetWorldOverlaySetting("worldOverlayWaypointMode") end,
         function(v)
@@ -868,7 +848,7 @@ local function RenderPinpoint()
 
     SectionHeader("Pinpoint")
     AddDropdown("Pinpoint Mode",
-        "Controls the close-range pinpoint. Full shows everything. Plaque Off hides the title panel. Disabled hides the pinpoint entirely.",
+        OptionPreview["Pinpoint Mode"].desc,
         opts.CreateWorldOverlayPinpointModeOptions,
         function() return NS.GetWorldOverlaySetting("worldOverlayPinpointMode") end,
         function(v)
@@ -891,7 +871,7 @@ local function RenderPinpoint()
         end, Default("worldOverlayHideDistance"))
 
     d = DEFS.worldOverlayPinpointSize
-    AddSlider("Pinpoint Size", "Scales the 3D pinpoint.", d.min, d.max, d.step, fmtPct,
+    AddSlider("Pinpoint Size", SettingDescription["Pinpoint Size"], d.min, d.max, d.step, fmtPct,
         function() return NS.GetWorldOverlaySetting("worldOverlayPinpointSize") end,
         function(v)
             NS.SetWorldOverlaySetting("worldOverlayPinpointSize", v); opts.RefreshWorldOverlay()
@@ -909,7 +889,8 @@ local function RenderPinpoint()
     local plaqueControls = {}
     local function RefreshPlaqueControls()
         local plaques = NS.Internal.WorldOverlay.Plaques
-        local opacity, thickness = plaques.GetAppearanceSupport(NS.GetWorldOverlaySetting("worldOverlayPinpointPlaqueType"))
+        local opacity, thickness = plaques.GetAppearanceSupport(NS.GetWorldOverlaySetting(
+            "worldOverlayPinpointPlaqueType"))
         local provider = NS.Internal.Appearance
         local themed = provider and provider.IsEnabled("plaque", "shell")
         for _, entry in ipairs(plaqueControls) do
@@ -923,7 +904,8 @@ local function RenderPinpoint()
             if control.reset and control.reset.Refresh then control.reset.Refresh() end
         end
     end
-    AddDropdown("Plaque Style", "Selects the pinpoint plaque. All styles work without an appearance addon. UI Styles can replace this artwork through their plaque shell setting.",
+    AddDropdown("Plaque Style",
+        SettingDescription["Plaque Style"],
         opts.CreateWorldOverlayPlaqueTypeOptions,
         function() return NS.GetWorldOverlaySetting("worldOverlayPinpointPlaqueType") end,
         function(v)
@@ -934,10 +916,13 @@ local function RenderPinpoint()
         end, Default("worldOverlayPinpointPlaqueType"))
     local appearance = NS.Internal.Appearance
     if appearance and appearance.provider and appearance.IsEnabled("plaque", "shell") then
-        AddText(appearance.provider.label .. " is styling the plaque. Disable its plaque shell matching to see the selected standalone style.",
+        AddText(
+            appearance.provider.label ..
+            " is styling the plaque. Disable its plaque UI style to see the one selected here.",
             "GameFontHighlightSmall", COLOR_TEXT_DIM, 0, 8)
     end
-    AddText("Separate opacity: Minimal, Forever, Blizzard, Classic, Clean and Modern. Thickness: Minimal, Clean and Modern. Reset restores the current style's original value. Appearance-addon shells use their own controls.",
+    AddText(
+        "Separate opacity: Minimal, Forever, Blizzard, Classic, Clean and Modern. Thickness: Minimal, Clean and Modern. Reset restores the current style's original value. Appearance-addon shells use their own controls.",
         "GameFontHighlightSmall", COLOR_TEXT_DIM, 0, 8)
     local function PlaqueSlider(label, key, tooltip, thickness)
         local definition = C.PLAQUE_APPEARANCE_FIELDS[key]
@@ -958,17 +943,18 @@ local function RenderPinpoint()
                 opts.RefreshWorldOverlay()
             end,
             StyleDefault)
-        plaqueControls[#plaqueControls + 1] = {control = control, thickness = thickness, get = GetValue}
+        plaqueControls[#plaqueControls + 1] = { control = control, thickness = thickness, get = GetValue }
     end
     PlaqueSlider("Plaque Background Opacity", "backgroundOpacity",
-        "Changes only this plaque's middle from 0-100% before overall pinpoint fading. Each style remembers its own adjustments; Reset restores its original opacity. Does not fade text or the diamond.")
+        SettingDescription["Plaque Background Opacity"])
     PlaqueSlider("Plaque Border Opacity", "borderOpacity",
-        "Changes only this plaque's frame. Each style remembers its own adjustments. Shadows and bevel highlights follow the border. Text and background remain independent.")
+        SettingDescription["Plaque Border Opacity"])
     PlaqueSlider("Plaque Border Thickness", "borderThickness",
-        "Sets this plaque's border to 1-8 pixels for Minimal, Clean and Modern. Each style remembers its own adjustment; Reset restores its original thickness. Text padding grows when needed.", true)
+        SettingDescription["Plaque Border Thickness"],
+        true)
     RefreshPlaqueControls()
     AddToggle("Animate Plaque Effects",
-        "Enables supported plaque pulse, glow, and gem effects.",
+        SettingDescription["Animate Plaque Effects"],
         function() return NS.GetWorldOverlaySetting("worldOverlayPinpointAnimatePlaqueEffects") end,
         function(v)
             NS.SetWorldOverlaySetting("worldOverlayPinpointAnimatePlaqueEffects", v); opts.RefreshWorldOverlay()
@@ -986,7 +972,7 @@ local function RenderPinpoint()
             NS.SetWorldOverlaySetting("worldOverlayShowExtendedInfo", v); opts.RefreshWorldOverlay()
         end, Default("worldOverlayShowExtendedInfo"))
     AddToggle("Show Coordinate Fallback",
-        "Shows x/y coordinates in the pinpoint plaque when no other extended text is available.",
+        SettingDescription["Show Coordinate Fallback"],
         function() return NS.GetWorldOverlaySetting("worldOverlayShowCoordinateFallback") end,
         function(v)
             NS.SetWorldOverlaySetting("worldOverlayShowCoordinateFallback", v)
@@ -1036,7 +1022,7 @@ local function RenderNavigator()
     local fmtPct = function(v) return string.format("%.0f%%", v * 100) end
 
     SectionHeader("Navigator")
-    AddToggle("Enable Navigator", "Shows the off-screen navigator arrow when the active destination leaves the screen.",
+    AddToggle("Enable Navigator", OptionPreview["Enable Navigator"].desc,
         function() return NS.GetWorldOverlaySetting("worldOverlayNavigatorShow") end,
         function(v)
             NS.SetWorldOverlaySetting("worldOverlayNavigatorShow", v); opts.RefreshWorldOverlay()
@@ -1100,7 +1086,8 @@ local function RenderGuideTrackerViewerAppearance(providerKey)
             supportText = "Kaliel's Tracker is active. Your guide Viewers use Kaliel's tracker layout."
             isWarning = false
         else
-            supportText = "Blizzard tracker docking is experimental and can cause blocked actions or other UI errors. See Tracker Viewer in AWP Help for supported custom trackers."
+            supportText =
+            "Blizzard tracker docking is experimental and can cause blocked actions or other UI errors. See Tracker Viewer in AWP Help for supported custom trackers."
             isWarning = true
         end
         AddText(
@@ -1175,17 +1162,20 @@ local function RenderGuideTrackerViewerAppearance(providerKey)
         function(v)
             NS.SetGuideTrackerViewerProviderSetting(providerKey, "textCustomColor", v)
         end,
-        RefreshAppearance, nil, ViewerDefault(providerKey, "TextColorMode"), ViewerDefault(providerKey, "TextCustomColor"),
+        RefreshAppearance, nil, ViewerDefault(providerKey, "TextColorMode"),
+        ViewerDefault(providerKey, "TextCustomColor"),
         opts.CreateGuideTrackerViewerColorModeOptions)
 
     Spacer()
     SectionHeader("Viewer Text Sizes")
     AddToggle(GuideOption.customTextSizes.label, GuideOption.customTextSizes.desc,
         function() return NS.GetGuideTrackerViewerSettings(providerKey).customTextSizes end,
-        function(value) NS.SetGuideTrackerViewerProviderSetting(providerKey, "customTextSizes", value); RefreshAppearance() end,
+        function(value)
+            NS.SetGuideTrackerViewerProviderSetting(providerKey, "customTextSizes", value); RefreshAppearance()
+        end,
         ViewerDefault(providerKey, "CustomTextSizes"), "section")
     for _, size in ipairs(C.GUIDE_VIEWER_TEXT_SIZES) do
-        AddSlider(size.label, "Independent size for this guide. Enable Use custom Viewer text sizes to apply it.",
+        AddSlider(size.label, SettingDescription["Viewer Text Size"],
             size.min, size.max, 1, function(value) return string.format("%d px", value) end,
             function() return NS.GetGuideTrackerViewerSettings(providerKey)[size.key] end,
             function(value)
@@ -1222,8 +1212,6 @@ local function RenderGuideTrackerViewerAppearance(providerKey)
         AddKalielStyleToggle(GuideOption.ktHeaderButtonColor.label, GuideOption.ktHeaderButtonColor.desc,
             "ktHeaderButtonColor", "buttonColor")
     end
-
-
 end
 
 local groupedActionPositions = {
@@ -1237,9 +1225,11 @@ local function RenderGuideActionSettings(providerKey)
     local function Set(key, value) NS.SetGuideActionSetting(providerKey, key, value) end
     Spacer()
     SectionHeader("Guide Actions")
-    AddToggle("Enable Guide Action Panel", "Show a movable panel when this guide supplies an action for the current step. Keep the guide addon's own action features enabled. Prepared standard actions remain usable during combat; native callback helpers require leaving combat.",
+    AddToggle("Enable Guide Action Panel",
+        SettingDescription["Enable Guide Action Panel"],
         function() return Settings().enabled end, function(value) Set("enabled", value) end, ActionDefault("enabled"))
-    AddToggle("Show Actions Beside Steps", "Show matching action buttons beside Viewer rows, outside combat. The separate action panel retains prepared combat actions. Works on every supported tracker host.",
+    AddToggle("Show Actions Beside Steps",
+        SettingDescription["Show Actions Beside Steps"],
         function() return Settings().inline end, function(value) Set("inline", value) end, ActionDefault("inline"))
     local viewer = NS.Internal.GuideTrackerViewer
     if viewer and viewer.GuideActions and viewer.GuideActions.HasGroupedActions(providerKey) then
@@ -1247,12 +1237,16 @@ local function RenderGuideActionSettings(providerKey)
             GetGroupedActionPositions, function() return Settings().groupPosition end,
             function(value) Set("groupPosition", value) end, ActionDefault("groupPosition"))
     end
-    AddToggle("Hide Native Action Controls", "Hide this guide's native action controls independently of AWP's panel, inline buttons and filters. With both AWP displays off, you may have no visible action buttons.",
-        function() return Settings().hideNative end, function(value) Set("hideNative", value) end, ActionDefault("hideNative"))
+    AddToggle("Hide Native Action Controls",
+        SettingDescription["Hide Native Action Controls"],
+        function() return Settings().hideNative end, function(value) Set("hideNative", value) end,
+        ActionDefault("hideNative"))
     for _, category in ipairs(C.GUIDE_ACTION_TYPES) do
         local key = category.key
-        AddToggle("Show " .. category.label, "Include this category in this guide's action panel and inline buttons. Inventory cleanup is off by default and retains native confirmation.",
-            function() return Settings().types[key] end, function(value) Set(key, value) end, function() return category.default ~= false end)
+        AddToggle("Show " .. category.label,
+            "Include this category in this guide's action panel and inline buttons. Inventory cleanup is off by default and retains native confirmation.",
+            function() return Settings().types[key] end, function(value) Set(key, value) end,
+            function() return category.default ~= false end)
     end
     AddActionRow("Reset Guide Action Panel Position", 230, function() Set("position", nil) end)
 end
@@ -1269,7 +1263,8 @@ local function RenderGuideTrackerChatSettings(providerKey)
         function() return Settings().chatTextColorMode end,
         function(value) Set("chatTextColorMode", value) end,
         function() return Settings().chatTextCustomColor end,
-        function(value) Set("chatTextCustomColor", value) end, nil, nil, ViewerDefault(providerKey, "ChatTextColorMode"), ViewerDefault(providerKey, "ChatTextCustomColor"))
+        function(value) Set("chatTextCustomColor", value) end, nil, nil, ViewerDefault(providerKey, "ChatTextColorMode"),
+        ViewerDefault(providerKey, "ChatTextCustomColor"))
     AddDropdown(GuideOption.chatStickySummary.label, GuideOption.chatStickySummary.desc,
         GetOpts().CreateGuideStepChatStickySummaryOptions,
         function() return Settings().chatStickySummary end,
@@ -1281,20 +1276,20 @@ local function RenderZygor()
 
     SectionHeader("Zygor Guides Viewer")
     AddToggle("Show Only Guide Steps Until Mouseover",
-        "Keeps the visible guide step rows on screen while fading out the rest of Zygor's guide frame until you mouse over it.",
+        OptionPreview["Show Only Guide Steps Until Mouseover"].desc,
         function() return NS.IsGuideStepsOnlyHoverEnabled() end,
         function(v)
             NS.SetGuideStepsOnlyHoverEnabled(v); opts.RefreshViewerChromeMode()
         end, Default("guideStepsOnlyHover"))
     AddDropdown("Hide Step Backgrounds Until Mouseover",
-        "Controls which guide step row backgrounds are hidden while compact guide mode is active.",
+        SettingDescription["Hide Step Backgrounds Until Mouseover"],
         opts.CreateGuideStepBackgroundHoverOptions,
         function() return NS.GetGuideStepBackgroundsHoverMode() end,
         function(v)
             NS.SetGuideStepBackgroundsHoverMode(v); opts.RefreshViewerChromeMode()
         end, Default("guideStepBackgroundsHover"))
     AddToggle("Hide Zygor's Native Frame",
-        "Hide Zygor's full-size viewer while keeping guide state, waypoints, guide picker, and settings active.",
+        OptionPreview["Hide Zygor's Native Frame"].desc,
         function()
             local s = NS.GetGuideTrackerViewerSettings("zygor")
             return s.hideZygorFrame
@@ -1308,7 +1303,7 @@ end
 local function RenderDugi()
     SectionHeader("Dugi Guides")
     AddToggle("Hide Dugi Native Guide Frame",
-        "Hides Dugi's floating guide frame at runtime without disabling Dugi. If Anchored Small Frame is enabled in Dugi, AWP leaves it untouched; disable that Dugi setting first.",
+        OptionPreview["Hide Dugi Native Guide Frame"].desc,
         function() return NS.GetGuideTrackerViewerSettings("dugi").hideDugiFrame end,
         function(value)
             NS.SetGuideTrackerViewerProviderSetting("dugi", "hideNative", value)
@@ -1320,14 +1315,16 @@ local function RenderDugi()
         AddText(message, "GameFontNormalSmall",
             status == "anchored" and { 1, 0.65, 0.2, 1 } or { 0.75, 0.75, 0.75, 1 }, 0, 10)
     end
-
 end
 
 local function RenderRXP()
     SectionHeader("RestedXP Guides")
-    AddToggle("Hide RestedXP Native Guide Frames", "Cloak guide windows without pausing RestedXP. Item, target and party controls remain available.",
+    AddToggle("Hide RestedXP Native Guide Frames",
+        OptionPreview["Hide RestedXP Native Guide Frames"].desc,
         function() return NS.GetGuideTrackerViewerSettings("rxp").hideNative end,
-        function(value) NS.SetGuideTrackerViewerProviderSetting("rxp", "hideNative", value); RefreshGuideTrackerViewers() end, ViewerDefault("rxp", "HideNative"))
+        function(value)
+            NS.SetGuideTrackerViewerProviderSetting("rxp", "hideNative", value); RefreshGuideTrackerViewers()
+        end, ViewerDefault("rxp", "HideNative"))
 end
 
 function M.RenderAppearanceSection(section, surface)
@@ -1360,12 +1357,20 @@ Renderers.general = RenderGeneral
 Renderers.controller = function()
     local pad = NS.Internal.Controller
     SectionHeader("Controller")
-    AddToggle("Enable AWP Controller Support", "Uses Forever's native navigation for AWP windows and guide steps. Your controller layout and existing tracker shortcut are preserved.",
-        function() return NS.GetDB().controllerEnabled ~= false end, NS.SetControllerEnabled, Default("controllerEnabled"))
-    AddText("Assign optional shortcuts under the AzerothWaypoint section of the game's key bindings: Navigate AWP Guides, Open AWP Menu, and Use Active Guide Action. AWP assigns no buttons automatically.", "GameFontHighlightSmall", COLOR_TEXT_DIM)
+    AddToggle("Enable AWP Controller Support",
+        "Uses Forever's native navigation for AWP windows and guide steps. Your controller layout and existing tracker shortcut are preserved.",
+        function() return NS.GetDB().controllerEnabled ~= false end, NS.SetControllerEnabled,
+        Default("controllerEnabled"))
+    AddText(
+        "Assign optional shortcuts under the AzerothWaypoint section of the game's key bindings: Navigate AWP Guides, Open AWP Menu, and Use Active Guide Action. AWP assigns no buttons automatically.",
+        "GameFontHighlightSmall", COLOR_TEXT_DIM)
     SectionHeader("Guide Actions")
-    AddText("While an AWP step has controller focus, press the right stick to use its action. Several actions open a picker. More actions opens the step's existing menu. Focusing a step does not activate its guide.", "GameFontHighlightSmall", COLOR_TEXT_DIM)
-    AddText("The optional Use Active Guide Action shortcut can use the item or spell prepared before combat. If the guide changes in combat, the indicator still names the prepared action; its replacement is prepared after combat. Ambiguous steps do not prepare a combat shortcut.", "GameFontHighlightSmall", COLOR_TEXT_DIM)
+    AddText(
+        "While an AWP step has controller focus, press the right stick to use its action. Several actions open a picker. More actions opens the step's existing menu. Focusing a step does not activate its guide.",
+        "GameFontHighlightSmall", COLOR_TEXT_DIM)
+    AddText(
+        "The optional Use Active Guide Action shortcut can use the item or spell prepared before combat. If the guide changes in combat, the indicator still names the prepared action, its replacement is prepared after combat. Ambiguous steps do not prepare a combat shortcut.",
+        "GameFontHighlightSmall", COLOR_TEXT_DIM)
     AddActionRow("Navigate AWP Guides", 230, function() if pad then pad.NavigateGuides() end end)
     AddActionRow("Navigate Guide Action Panels", 230, function() if pad then pad.NavigateGuides(true) end end)
     AddActionRow("Controller Diagnostics", 230, function() if pad then pad.Diagnostics() end end)
@@ -1383,12 +1388,21 @@ for _, key in ipairs({ "apr", "wowpro", "questierouter" }) do
     Renderers[providerKey] = function()
         local definition = C.GUIDE_PROVIDER_BY_KEY[providerKey]
         SectionHeader(definition.title)
-        AddToggle("Hide Native Guide Frame", "Cloak the native guide without stopping its engine. Required action controls must be covered before the native guide is hidden.",
+        AddToggle("Hide Native Guide Frame",
+            "Cloak the native guide without stopping its engine. Required action controls must be covered before the native guide is hidden.",
             function() return NS.GetGuideTrackerViewerProviderSettings(providerKey).hideNative end,
-            function(value) NS.SetGuideTrackerViewerProviderSetting(providerKey, "hideNative", value); RefreshGuideTrackerViewers(providerKey) end, ViewerDefault(providerKey, "HideNative"))
-        AddText(providerKey == "questierouter" and "QuestieRouter dynamically orders tasks. Choose Task pins an eligible task; Return to Automatic Order releases it. Native Task Actions includes skipping that task's quests. Progress counts completed quests, not fixed steps."
-            or providerKey == "apr" and "Next and the header checkbox use APR's native Skip Step. Back uses APR's native undo. Route selection stays in APR's route browser."
-            or "Back recovers an unambiguous missing quest acceptance, otherwise asks for an earlier step. WoWPro rechecks quest progress. Skipping dependent steps requires confirmation.",
+            function(value)
+                NS.SetGuideTrackerViewerProviderSetting(providerKey, "hideNative", value); RefreshGuideTrackerViewers(
+                    providerKey)
+            end, ViewerDefault(providerKey, "HideNative"))
+        AddText(
+            providerKey == "questierouter" and
+            "QuestieRouter dynamically orders tasks. Choose Task pins an eligible task, Return to Automatic Order releases it. Native Task Actions includes skipping that task's quests. Progress counts completed quests, not fixed steps."
+            or
+            providerKey == "apr" and
+            "Next and the header checkbox use APR's native Skip Step. Back uses APR's native undo. Route selection stays in APR's route browser."
+            or
+            "Back recovers an unambiguous missing quest acceptance, otherwise asks for an earlier step. WoWPro rechecks quest progress. Skipping dependent steps requires confirmation.",
             "GameFontHighlightSmall", COLOR_TEXT_DIM, 0, 8)
         AddActionRow("Open " .. definition.label .. " Guide Browser", 240,
             function() NS.Internal.GuideTrackerViewer.Actions.Run(providerKey, "picker") end)
@@ -1396,10 +1410,14 @@ for _, key in ipairs({ "apr", "wowpro", "questierouter" }) do
 end
 Renderers.polestar = function()
     SectionHeader("Polestar")
-    AddToggle("Hide Polestar Native Guide Frame", "Cloak the guide window while keeping its engine, chooser and item controls available.",
+    AddToggle("Hide Polestar Native Guide Frame",
+        OptionPreview["Hide Polestar Native Guide Frame"].desc,
         function() return NS.GetGuideTrackerViewerSettings("polestar").hideNative end,
-        function(value) NS.SetGuideTrackerViewerProviderSetting("polestar", "hideNative", value); RefreshGuideTrackerViewers() end, ViewerDefault("polestar", "HideNative"))
-    AddText("Configure travel routes, class teleports, Walk real paths and route style inside Polestar. AWP uses those preferences.",
+        function(value)
+            NS.SetGuideTrackerViewerProviderSetting("polestar", "hideNative", value); RefreshGuideTrackerViewers()
+        end, ViewerDefault("polestar", "HideNative"))
+    AddText(
+        "Configure travel routes, class teleports, Walk real paths and route style inside Polestar. AWP uses those preferences.",
         "GameFontHighlightSmall", COLOR_TEXT_DIM, 0, 8)
     AddActionRow("Open Polestar Settings", 180, function()
         NS.Internal.PolestarProvider.Action("settings")
@@ -1422,7 +1440,8 @@ local guidePages = {
                 1, C.QUESTIEROUTER_VIEWER_MAX_TASKS, 1, function(value) return tostring(value) end,
                 function() return NS.GetGuideTrackerViewerProviderSettings(key).visibleTasks end,
                 function(value) Set("visibleTasks", value) end, ViewerDefault(key, "VisibleTasks"))
-            AddToggle("Show QuestieRouter Banner", "Show its native zone artwork, guide title and quest progress above the tasks.",
+            AddToggle("Show QuestieRouter Banner",
+                OptionPreview["Show QuestieRouter Banner"].desc,
                 function() return NS.GetGuideTrackerViewerProviderSettings(key).showBanner end,
                 function(value) Set("showBanner", value) end, ViewerDefault(key, "ShowBanner"))
         end

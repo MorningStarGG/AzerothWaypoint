@@ -246,7 +246,7 @@ function Search.GetCatalog()
         for _, query in ipairs(source.capabilities) do
             local definition = byService[query.service]
             local key = definition and (not definition.provider or definition.provider == source.key) and
-            Search.Key(query)
+                Search.Key(query)
             if key and not seen[key] then
                 seen[key] = true
                 local entry = { label = query.label, query = query, order = definition.order }
@@ -290,7 +290,7 @@ function Search.ShowHelp()
     if Search.GetCapabilities(byService.next_rank.provider) then
         NS.Msg("Profession ranks: /awp search next rank <profession>")
     end
-    NS.Msg("Guide searches follow Guide Viewer Order. Results use your selected AWP travel backend. Available searches:")
+    NS.Msg("Guide searches follow Guide Viewer Order. Results use your chosen travel planner. Available searches:")
     local entries = Search.GetCatalog()
     if #entries == 0 then NS.Msg("No supported search provider is ready.") end
     for _, entry in ipairs(entries) do
@@ -330,7 +330,7 @@ local function ValidPoint(point)
 end
 
 -- Both native menus and slash searches publish through the same manual handoff.
--- Lookup never activates a guide or changes the saved travel backend.
+-- Lookup never activates a guide or changes the saved travel planner.
 function Search.Publish(point)
     if not ValidPoint(point) then return false end
     Search.Cancel()

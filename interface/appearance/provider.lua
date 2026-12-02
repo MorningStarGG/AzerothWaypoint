@@ -354,10 +354,10 @@ function Appearance.CreateStyleProvider(config)
         style.active = settings.fonts or style.customSizes or style.scale ~= 1
             or settings.outline ~= "inherit" or settings.shadow ~= "inherit"
         style.signature = table.concat(
-        { style.file or "awp", style.headingFile or "", style.flags or "awp", style.scale,
-            tostring(style.customSizes), settings.headingSize, settings.bodySize, settings.tipSize, settings
-            .progressSize,
-            style.size or "", style.sa or "", style.sx or "", style.sy or "" }, ":")
+            { style.file or "awp", style.headingFile or "", style.flags or "awp", style.scale,
+                tostring(style.customSizes), settings.headingSize, settings.bodySize, settings.tipSize, settings
+                .progressSize,
+                style.size or "", style.sa or "", style.sx or "", style.sy or "" }, ":")
         return style
     end
 

@@ -169,8 +169,9 @@ function M.RenderListPage(snapshot, rows, selectedKey)
         row.collapsed = rowData.collapsed
         local pad = NS.Internal.Controller
         if pad then
-            local record = pad.RegisterControl(row, {id="queue:" .. tostring(rowData.key or rowData.sectionKey)})
-            if record then record.more = row.rowType == "queue" and function() row:GetScript("OnClick")(row, "RightButton") end or nil end
+            local record = pad.RegisterControl(row, { id = "queue:" .. tostring(rowData.key or rowData.sectionKey) })
+            if record then record.more = row.rowType == "queue" and
+                function() row:GetScript("OnClick")(row, "RightButton") end or nil end
         end
 
         if rowData.rowType == "section" then
@@ -233,6 +234,4 @@ function M.RenderListPage(snapshot, rows, selectedKey)
         totalHeight = totalHeight + 8 + empty:GetStringHeight()
     end
     ui.content.listChild:SetHeight(math.max(1, totalHeight))
-
 end
-

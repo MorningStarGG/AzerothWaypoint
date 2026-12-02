@@ -174,7 +174,8 @@ local function AcquireRow(kind, used)
             row.line:SetColorTexture(0.65, 0.65, 0.65, 0.45)
             row.line:SetPoint("LEFT", 6, 0); row.line:SetPoint("RIGHT", -6, 0); row.line:SetHeight(1)
             local appearance = NS.Internal.Appearance
-            if appearance then appearance.RegisterVisual(row, { kind = "decoration", target = row.line, regions = { row.line } }) end
+            if appearance then appearance.RegisterVisual(row,
+                    { kind = "decoration", target = row.line, regions = { row.line } }) end
         else
             assert(role == "spacer", "Unsupported AWP menu entry kind")
         end
@@ -191,9 +192,11 @@ Render = function()
     state.contentWidth = math.max(1, frame.scroll:GetWidth())
     frame.content:SetWidth(state.contentWidth)
     frame.shell.titleText:SetText(page.description.text or "AzerothWaypoint")
-    for _, pool in pairs(frame.rowPools) do for _, row in ipairs(pool) do
+    for _, pool in pairs(frame.rowPools) do
+        for _, row in ipairs(pool) do
             ResetRow(row); row:Hide()
-        end end
+        end
+    end
     frame.rows = {}
     local used, offset = {}, 0
     frame.scroll:SetVerticalScroll(0)
@@ -216,7 +219,7 @@ Render = function()
                 prefix = "* "
             end
             row:SetDisplayText(prefix ..
-            tostring(entry.text or "") .. (entry.children and #entry.children > 0 and "  >" or ""))
+                tostring(entry.text or "") .. (entry.children and #entry.children > 0 and "  >" or ""))
         elseif entry.kind == "title" then
             row.label:SetText(entry.text or "")
         end
@@ -240,9 +243,13 @@ Render = function()
                 first = i; break
             end
         end
-        if not first then for i, entry in ipairs(entries) do if IsAction(entry) then
+        if not first then
+            for i, entry in ipairs(entries) do
+                if IsAction(entry) then
                     first = i; break
-                end end end
+                end
+            end
+        end
     end
     Focus(first)
 end
@@ -274,7 +281,7 @@ local function Ensure()
     frame.scroll = CreateFrame("ScrollFrame", nil, shell.bodyFrame)
     frame.scroll:SetPoint("TOPLEFT", CONTENT_PADDING, -6); frame.scroll:SetPoint("BOTTOMRIGHT", -CONTENT_PADDING, 6)
     frame.content = CreateFrame("Frame", nil, frame.scroll); frame.content:SetHeight(1); frame.scroll:SetScrollChild(
-    frame.content)
+        frame.content)
     frame.scroll:SetScript("OnSizeChanged", function(_, width)
         -- Height changes follow row measurement. Only a new available width
         -- invalidates wrapping, ordinary focus movement does not lay out rows.
@@ -420,8 +427,12 @@ function Modal.Dialog(name, dialog, text, text2, data)
                 kind = "button",
                 text = dialog["button" .. i],
                 enabled = true,
-                callback = function() if dialog[method] then return dialog[method](frame, data,
-                            method == "OnCancel" and "clicked" or nil) end end
+                callback = function()
+                    if dialog[method] then
+                        return dialog[method](frame, data,
+                            method == "OnCancel" and "clicked" or nil)
+                    end
+                end
             }
         end
     end

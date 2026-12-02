@@ -150,8 +150,10 @@ function Factory.Create(config)
 
     local originalUpdate = frame.Update
     function frame:Update(availableHeight, dirtyUpdate)
-        if NS.Internal.Controller and NS.Internal.Controller.BeginHintLayout then NS.Internal.Controller.BeginHintLayout(
-            self) end
+        if NS.Internal.Controller and NS.Internal.Controller.BeginHintLayout then
+            NS.Internal.Controller.BeginHintLayout(
+                self)
+        end
         local actions = NS.Internal.GuideTrackerViewer.GuideActions
         if actions then actions.BeginLayout(self) end
         local collapsed = self.parentContainer
@@ -160,8 +162,10 @@ function Factory.Create(config)
         if not collapsed and (not availableHeight or availableHeight <= 0) then availableHeight = 8000 end
         if type(originalUpdate) == "function" then
             local height, truncated = originalUpdate(self, availableHeight, dirtyUpdate)
-            if NS.Internal.Controller and NS.Internal.Controller.ReserveHintSpace then height = NS.Internal.Controller
-                .ReserveHintSpace(self, height or self:GetHeight()) end
+            if NS.Internal.Controller and NS.Internal.Controller.ReserveHintSpace then
+                height = NS.Internal.Controller
+                    .ReserveHintSpace(self, height or self:GetHeight())
+            end
             if NS.Internal.Appearance then NS.Internal.Appearance.PruneModule(self) end
             if actions then actions.EndLayout(config.providerKey) end
             if self._awpCheckHostVisibility then self._awpCheckHostVisibility() end
@@ -173,8 +177,10 @@ function Factory.Create(config)
         if self._awpCheckHostVisibility then self._awpCheckHostVisibility() end
         if NS.Internal.Controller then NS.Internal.Controller.Request(self) end
         local height = self:GetHeight()
-        if NS.Internal.Controller and NS.Internal.Controller.ReserveHintSpace then height = NS.Internal.Controller
-            .ReserveHintSpace(self, height) end
+        if NS.Internal.Controller and NS.Internal.Controller.ReserveHintSpace then
+            height = NS.Internal.Controller
+                .ReserveHintSpace(self, height)
+        end
         return height, false
     end
 
@@ -182,7 +188,9 @@ function Factory.Create(config)
 
     function frame:GetContextMenuParent() return self.parentContainer or _G.UIParent end
 
-    if NS.Internal.Controller then NS.Internal.Controller.RegisterWindow(frame,
-            { manual = true, guide = config.providerKey, tracker = true, hintLayout = true }) end
+    if NS.Internal.Controller then
+        NS.Internal.Controller.RegisterWindow(frame,
+            { manual = true, guide = config.providerKey, tracker = true, hintLayout = true })
+    end
     return frame, usingKT
 end

@@ -119,7 +119,7 @@ local function Surface(api, state, record, settings)
     if state.shell then
         local width = settings and settings.panelBorderSource == "custom" and settings.panelBorderWidth or nil
         local opacity = settings and settings.panelBackgroundSource == "custom" and settings.panelBackgroundOpacity or
-        nil
+            nil
         if not state.shellApplied or state.borderWidth ~= width or state.backgroundOpacity ~= opacity then
             api.Skin(root, { window = true, borderPx = width, bgAlpha = opacity })
             state.shellApplied, state.borderWidth, state.backgroundOpacity = true, width, opacity
@@ -147,8 +147,10 @@ local function Surface(api, state, record, settings)
     if kind == "button" then state.iconColor = api.Colors().TEXT end
     if state.arrow then state.arrow:SetVertexColor(0.72, 0.72, 0.72, 1) end
     if state.thumb then state.thumb:SetVertexColor(1, 1, 1, record.hovered and 0.38 or 0.22) end
-    if kind == "menuRow" then state.fill:SetColorTexture(1, 1, 1,
-            record.hovered and 0.07 or record.selected and 0.04 or 0) end
+    if kind == "menuRow" then
+        state.fill:SetColorTexture(1, 1, 1,
+            record.hovered and 0.07 or record.selected and 0.04 or 0)
+    end
     if state.icon then
         local ui = rawget(_G, "DaylightUI")
         local widgets = ui and ui.Widgets
@@ -183,7 +185,9 @@ local Daylight = NS.Internal.Appearance.CreateStyleProvider({
             surfaces = panelSurfaces,
             values = { inherit = "Follow " .. STYLE_NAME, custom = "Custom width" },
             desc =
-            "Follow " .. STYLE_NAME .. "'s border width or set a width for this area. Buttons and inputs keep their normal sizing."
+                "Follow " ..
+                STYLE_NAME ..
+                "'s border width or set a width for this area. Buttons and inputs keep their normal sizing."
         },
         panelBorderWidth = {
             type = "slider",
@@ -198,7 +202,7 @@ local Daylight = NS.Internal.Appearance.CreateStyleProvider({
             enabledValue = "custom",
             format = function(v) return string.format("%.0f px", v) end,
             desc =
-            "Select Custom width above. " .. STYLE_NAME .. " still supplies the border, bevel and shadow."
+                "Select Custom width above. " .. STYLE_NAME .. " still supplies the border, bevel and shadow."
         },
         panelBackgroundSource = {
             type = "dropdown",
@@ -207,7 +211,7 @@ local Daylight = NS.Internal.Appearance.CreateStyleProvider({
             surfaces = panelSurfaces,
             values = { inherit = "Follow " .. STYLE_NAME, custom = "Custom opacity" },
             desc =
-            "Follow " .. STYLE_NAME .. "'s window background opacity or set an opacity for this area."
+                "Follow " .. STYLE_NAME .. "'s window background opacity or set an opacity for this area."
         },
         panelBackgroundOpacity = {
             type = "slider",

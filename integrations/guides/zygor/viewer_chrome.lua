@@ -81,7 +81,7 @@ local function CaptureBackdrop(border)
 
     border._awpDesiredBgR, border._awpDesiredBgG, border._awpDesiredBgB, border._awpDesiredBgA = border:GetBackdropColor()
     border._awpDesiredBorderR, border._awpDesiredBorderG, border._awpDesiredBorderB, border._awpDesiredBorderA = border
-    :GetBackdropBorderColor()
+        :GetBackdropBorderColor()
 end
 
 local function ResolveBackdropCompactState(parent, border, compact)

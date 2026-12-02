@@ -62,8 +62,16 @@ local function ExtractTarget()
     local cached = destinationCache
     if not cached or cached.step ~= Z.CurrentStep or cached.map ~= target.mapID or cached.x ~= target.x
         or cached.y ~= target.y or cached.title ~= target.title or cached.facts ~= facts or cached.dialog ~= dialog then
-        cached = { step = Z.CurrentStep, map = target.mapID, x = target.x, y = target.y, title = target.title, facts =
-        facts, dialog = dialog }
+        cached = {
+            step = Z.CurrentStep,
+            map = target.mapID,
+            x = target.x,
+            y = target.y,
+            title = target.title,
+            facts =
+                facts,
+            dialog = dialog
+        }
         local context = NS.ResolveGuideContentSnapshot({
             rawArrowTitle = target.title,
             mapID = target.mapID,

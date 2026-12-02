@@ -262,7 +262,7 @@ function NS.InstallUserWaypointHooks()
 
             if IsRecentExternalTomTomDuplicate(sourceAddon, mapID, x, y) then
                 NS.Log("External Blizzard waypoint duplicate ignored", tostring(sourceAddon),
-                tostring(Signature(mapID, x, y)))
+                    tostring(Signature(mapID, x, y)))
                 return originalSetUserWaypoint(uiMapPoint, ...)
             end
 

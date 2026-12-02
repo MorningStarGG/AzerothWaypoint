@@ -183,14 +183,11 @@ function NS.GetGuideProviderRegistryRevision()
     return guideProviderRegistryRevision
 end
 
-function NS.GetCurrentCharacterName()
-    if type(UnitNameUnmodified) == "function" then
-        return UnitNameUnmodified("player")
-    end
-    if type(UnitName) == "function" then
-        return UnitName("player")
-    end
-    return nil
+-- Use the same character identifier as Blizzard's AddOns list. A name
+-- does not identify a character's enable state on current clients.
+local function GetAddonCharacterGUID()
+    local guid = type(UnitGUID) == "function" and UnitGUID("player")
+    if type(guid) == "string" and guid ~= "" then return guid end
 end
 
 function NS.IsAddonEnabledForCurrentCharacter(name)
@@ -201,29 +198,23 @@ function NS.IsAddonEnabledForCurrentCharacter(name)
         return NS.IsAddonLoaded(name)
     end
 
-    local characterName = NS.GetCurrentCharacterName()
-    if type(characterName) ~= "string" or characterName == "" then
+    local guid = GetAddonCharacterGUID()
+    if not guid then
         return NS.IsAddonLoaded(name)
     end
 
-    return (tonumber(C_AddOns.GetAddOnEnableState(name, characterName)) or 0) > 0
+    return (tonumber(C_AddOns.GetAddOnEnableState(name, guid)) or 0) > 0
 end
 
-function NS.DisableAddonForCurrentCharacter(name)
-    if type(name) ~= "string" or name == "" then
-        return false
-    end
+function NS.IsAddonInstalled(name)
+    return C_AddOns.DoesAddOnExist(name)
+end
 
-    local characterName = NS.GetCurrentCharacterName()
-    if type(characterName) ~= "string" or characterName == "" then
-        return false
-    end
-
-    if type(C_AddOns) == "table" and type(C_AddOns.DisableAddOn) == "function" then
-        return pcall(C_AddOns.DisableAddOn, name, characterName)
-    end
-
-    return false
+function NS.SetAddonEnabledForCurrentCharacter(name, enabled)
+    local guid = GetAddonCharacterGUID()
+    if not guid or not NS.IsAddonInstalled(name) then return false end
+    local change = enabled and C_AddOns.EnableAddOn or C_AddOns.DisableAddOn
+    return pcall(change, name, guid)
 end
 
 -- ============================================================

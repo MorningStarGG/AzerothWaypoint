@@ -56,8 +56,10 @@ A.Register("wowpro", {
     collect = function()
         local guide, index = Identity()
         local builder = A.CreateBuilder("wowpro", guide, index)
-        Each(function(button, category, owner, icon) A.Native(builder, button, category, owner,
-                "WoWPro " .. category .. " action", nil, icon) end)
+        Each(function(button, category, owner, icon)
+            A.Native(builder, button, category, owner,
+            "WoWPro " .. category .. " action", nil, icon)
+        end)
         return builder:Finish()
     end,
     frames = function()

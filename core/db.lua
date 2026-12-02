@@ -504,6 +504,8 @@ for _, key in ipairs({ "overviewShown", "pendingOverviewReplay", "zygorArrowProm
     "rxpArrowPromptShown", "polestarArrowPromptShown", "aprArrowPromptShown", "questieRouterArrowPromptShown" }) do
     savedSchemas.character[key] = Primitive("boolean")
 end
+savedSchemas.character.overlapAcknowledgments = Map(Primitive("boolean"), function(key) return type(key) == "string" end,
+    true)
 savedSchemas.character.guideTrackerViewerOpenGuides = Map(Primitive("table"), ProviderKey)
 savedSchemas.character.guideTrackerViewerActiveSlots = Map({ kind = "number", min = 1, integer = true }, ProviderKey)
 local plaqueEntries = {}
@@ -887,34 +889,8 @@ function NS.GetWaypointUIPromptVersion()
     return version
 end
 
-function NS.MarkWaypointUIPromptShown()
-    GetCharDB().waypointUIPromptVersion = NS.VERSION
-end
-
 function NS.HasDismissedEllesmereMarkerPrompt()
     return GetDBMeta().ellesmereMarkerPromptDismissed == true
-end
-
-function NS.DismissEllesmereMarkerPrompt()
-    GetDBMeta().ellesmereMarkerPromptDismissed = true
-end
-
-function NS.HasSeenZygorArrowPrompt()
-    return GetCharDB().zygorArrowPromptShown == true
-end
-
-function NS.MarkZygorArrowPromptShown()
-    GetCharDB().zygorArrowPromptShown = true
-    return true
-end
-
-function NS.HasSeenDugiArrowPrompt()
-    return GetCharDB().dugiArrowPromptShown == true
-end
-
-function NS.MarkDugiArrowPromptShown()
-    GetCharDB().dugiArrowPromptShown = true
-    return true
 end
 
 function NS.HasSeenOverviewAccountWide()
@@ -1428,7 +1404,12 @@ function NS.SetWorldOverlaySetting(key, value)
     _overlaySettingCacheRaw[key] = nil
 
     local db = NS.GetDB()
+    local previous = db[key]
     db[key] = NormalizeOverlaySetting(key, value)
+    if key == "worldOverlayEnabled" and db[key] ~= previous and NS.Internal.OverlapReview then
+        NS.Internal.OverlapReview.Invalidate("waypointUI")
+        NS.Internal.OverlapReview.Invalidate("ellesmereMarker")
+    end
 
     NS.InvalidateOverlaySettings()
 
