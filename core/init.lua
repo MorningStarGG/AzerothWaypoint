@@ -174,7 +174,6 @@ f:SetScript("OnEvent", function(_, ev, arg1, arg2)
         -- TomTom routing only depends on TomTom's waypoint API being available.
         ScheduleTomTomWork(function()
             SafeCall(NS.ApplyTomTomArrowDefaults)
-            SafeCall(NS.ApplyCombatVisibilityGuard)
             SafeCall(NS.InstallExternalTomTomHooks)
             SafeCall(NS.InstallCarrierTomTomHooks)
             local savedRouteSource = type(NS.GetSavedActiveRouteSource) == "function"
@@ -230,13 +229,10 @@ f:SetScript("OnEvent", function(_, ev, arg1, arg2)
             if mapzeroth then SafeCall(mapzeroth.OnLifeStateChanged) end
         end)
     elseif ev == "PLAYER_REGEN_DISABLED" then
-        SafeCall(NS.SetCombatVisibilityEventActive, true)
-        SafeCall(NS.ApplyCombatVisibilityGuard)
-        NS.After(0, function() SafeCall(NS.ApplyCombatVisibilityGuard) end)
+        SafeCall(NS.SetWorldOverlayCombatActive, true)
     elseif ev == "PLAYER_REGEN_ENABLED" then
         if NS.Internal.OverlapReview then NS.Internal.OverlapReview.Wake() end
-        SafeCall(NS.SetCombatVisibilityEventActive, false)
-        NS.After(0, function() SafeCall(NS.ApplyCombatVisibilityGuard) end)
+        SafeCall(NS.SetWorldOverlayCombatActive, false)
     elseif ev == "NEW_WMO_CHUNK"
         or ev == "UNIT_ENTERING_VEHICLE" or ev == "UNIT_EXITING_VEHICLE"
         or ev == "PLAYER_CONTROL_LOST" or ev == "PLAYER_CONTROL_GAINED"

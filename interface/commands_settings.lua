@@ -102,22 +102,6 @@ end
 local IsBackendAvailable = BackendCatalog.IsAvailable
 local FormatBackendName = BackendCatalog.Label
 
-local function FormatCombatHideMode(mode)
-    mode = type(NS.NormalizeCombatHideMode) == "function"
-        and NS.NormalizeCombatHideMode(mode)
-        or tostring(mode or "")
-    if mode == C.COMBAT_HIDE_MODE_TOMTOM then
-        return "TomTom + Travel Button"
-    end
-    if mode == C.COMBAT_HIDE_MODE_OVERLAY then
-        return "World Overlay"
-    end
-    if mode == C.COMBAT_HIDE_MODE_BOTH then
-        return "Both"
-    end
-    return "Disabled"
-end
-
 local function FormatStartupHelpMode(mode)
     mode = type(NS.NormalizeStartupHelpMode) == "function"
         and NS.NormalizeStartupHelpMode(mode)
@@ -572,6 +556,7 @@ end
 
 local function handleStatus()
     local tomtom = _G["TomTom"]
+    local tomTomArrow = tomtom and tomtom.profile and tomtom.profile.arrow
     local Z = NS.ZGV()
     local stepTitle = Z and Z.CurrentStep and Z.CurrentStep.title
     local zygorAddonName = type(NS.GetZygorAddonName) == "function"
@@ -621,8 +606,6 @@ local function handleStatus()
         NS.IsUntrackedQuestAutoClearEnabled() and "on" or "off",
         "Supertrack arrival clear:",
         NS.IsSuperTrackedQuestAutoClearEnabled() and "on" or "off",
-        "Combat hide:",
-        FormatCombatHideMode(type(NS.GetCombatHideMode) == "function" and NS.GetCombatHideMode() or nil),
         "Quick-start:",
         FormatStartupHelpMode(type(NS.GetStartupHelpMode) == "function" and NS.GetStartupHelpMode() or nil),
         "What's New:",
@@ -632,6 +615,9 @@ local function handleStatus()
         "Compact viewer:",
         NS.IsGuideStepsOnlyHoverEnabled() and "on" or "off"
     )
+    NS.Msg("Hide during combat - World Overlay:", NS.ShouldHideWorldOverlayInCombat() and "on" or "off",
+        "TomTom arrow:", tomTomArrow and (tomTomArrow.hideInCombat and "on" or "off") or "unavailable",
+        "Travel button: always")
     if type(NS.GetFlightMapAssistSettings) == "function" then
         local flightSettings = NS.GetFlightMapAssistSettings()
         local catalogSettings = type(NS.GetFlightMapCatalogSettings) == "function" and NS.GetFlightMapCatalogSettings() or

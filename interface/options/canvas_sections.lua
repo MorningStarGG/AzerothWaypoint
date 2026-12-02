@@ -492,11 +492,10 @@ local function RenderGeneral()
                 NS.SetFlightMapCatalogSetting("fontSize", v)
             end
         end, Default("flightMapCatalogFontSize"))
-    AddDropdown("Hide During Combat",
-        OptionPreview["Hide During Combat"].desc,
-        opts.CreateCombatHideModeOptions,
-        function() return NS.GetCombatHideMode() end,
-        function(v) NS.SetCombatHideMode(v) end, Default("combatHideMode"))
+    AddToggle("Hide World Overlay During Combat",
+        OptionPreview["Hide World Overlay During Combat"].desc,
+        NS.ShouldHideWorldOverlayInCombat,
+        NS.SetWorldOverlayHideDuringCombat, Default("hideWorldOverlayDuringCombat"))
     AddDropdown("Quick-Start Popup",
         OptionPreview["Quick-Start Popup"].desc,
         opts.CreateStartupHelpModeOptions,

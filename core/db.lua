@@ -103,29 +103,6 @@ function NS.NormalizeManualWaypointClearDistance(value)
     return n
 end
 
-function NS.NormalizeCombatHideMode(value)
-    if type(value) == "string" then
-        local key = value:lower():gsub("%s+", "_")
-        if key == "off" or key == "none" then
-            return C.COMBAT_HIDE_MODE_DISABLED
-        end
-        if key == "tomtom_arrow" or key == "arrow" then
-            return C.COMBAT_HIDE_MODE_TOMTOM
-        end
-        if key == "world_overlay" or key == "worldoverlay" then
-            return C.COMBAT_HIDE_MODE_OVERLAY
-        end
-        if key == "all" then
-            return C.COMBAT_HIDE_MODE_BOTH
-        end
-        if C.COMBAT_HIDE_MODES[key] then
-            return key
-        end
-    end
-
-    return C.COMBAT_HIDE_MODE_DISABLED
-end
-
 function NS.NormalizeStartupHelpMode(value)
     if type(value) == "string" then
         local key = value:lower():gsub("%s+", "_")
@@ -772,7 +749,6 @@ local function NormalizePreferences(db)
     db.arrowScale = NS.NormalizeScale(db.arrowScale)
     db.specialTravelButtonScale = NS.NormalizeScale(db.specialTravelButtonScale)
     if not VALID_ROUTING_BACKENDS[db.routingBackend] then db.routingBackend = "direct" end
-    db.combatHideMode = NS.NormalizeCombatHideMode(db.combatHideMode)
     db.flightMapAutoTakeMode = NS.NormalizeFlightMapAutoTakeMode(db.flightMapAutoTakeMode)
     db.flightMapCatalogSide = NS.NormalizeFlightMapCatalogSide(db.flightMapCatalogSide)
     db.flightMapCatalogFontSize = NS.NormalizeFlightMapCatalogFontSize(db.flightMapCatalogFontSize)
@@ -803,6 +779,13 @@ end
 -- Profile copies and startup defaults
 -- ============================================================
 
+-- The old combined setting only carries forward its world overlay choice.
+local function ReadLegacyOverlayCombatSetting(value)
+    if type(value) ~= "string" then return false end
+    local key = value:lower():gsub("%s+", "_")
+    return key == "overlay" or key == "world_overlay" or key == "worldoverlay" or key == "both" or key == "all"
+end
+
 -- Copy only known preferences. Dormant records and imported data use this
 -- same schema without firing live cache invalidation callbacks.
 function NS.Internal.CopyProfileSettings(source, importing)
@@ -810,6 +793,9 @@ function NS.Internal.CopyProfileSettings(source, importing)
     local settings = {}
     for key, def in pairs(profileFields) do
         local value = source[key]
+        if key == "hideWorldOverlayDuringCombat" and value == nil and source.combatHideMode ~= nil then
+            value = ReadLegacyOverlayCombatSetting(source.combatHideMode)
+        end
         if value ~= nil then settings[key] = CleanSavedValue(value, def, copy) end
         if settings[key] == nil and DB_DEFAULTS[key] ~= nil then
             settings[key] = CleanSavedValue(DB_DEFAULTS[key], def, copy)
@@ -819,7 +805,7 @@ function NS.Internal.CopyProfileSettings(source, importing)
         for key in pairs(source) do
             if type(key) ~= "string" then
                 copy.invalid = true
-            elseif not profileFields[key] then
+            elseif not profileFields[key] and key ~= "combatHideMode" then
                 copy.ignored = copy.ignored + 1
             end
         end
@@ -843,6 +829,9 @@ function NS.ApplyDBDefaults()
     if initializing then
         dbState.initCaptured = true
         dbState.hadExistingData = next(db) ~= nil
+    end
+    if type(db.hideWorldOverlayDuringCombat) ~= "boolean" and db.combatHideMode ~= nil then
+        db.hideWorldOverlayDuringCombat = ReadLegacyOverlayCombatSetting(db.combatHideMode)
     end
     SanitizeSavedVariables(db, character)
     if initializing and NS.Internal.Profiles then NS.Internal.Profiles.Initialize(db, character) end
@@ -988,29 +977,14 @@ end
 -- Combat visibility settings
 -- ============================================================
 
-function NS.GetCombatHideMode()
+function NS.SetWorldOverlayHideDuringCombat(enabled)
     local db = NS.GetDB()
-    db.combatHideMode = NS.NormalizeCombatHideMode(db.combatHideMode)
-    return db.combatHideMode
-end
-
-function NS.SetCombatHideMode(mode)
-    local db = NS.GetDB()
-    db.combatHideMode = NS.NormalizeCombatHideMode(mode)
-    if type(NS.ApplyCombatVisibilityGuard) == "function" then
-        NS.ApplyCombatVisibilityGuard("setting")
-    end
-    return db.combatHideMode
-end
-
-function NS.ShouldHideTomTomInCombat()
-    local mode = NS.GetCombatHideMode()
-    return mode == C.COMBAT_HIDE_MODE_TOMTOM or mode == C.COMBAT_HIDE_MODE_BOTH
+    db.hideWorldOverlayDuringCombat = enabled == true
+    if NS.RefreshWorldOverlay then NS.RefreshWorldOverlay() end
 end
 
 function NS.ShouldHideWorldOverlayInCombat()
-    local mode = NS.GetCombatHideMode()
-    return mode == C.COMBAT_HIDE_MODE_OVERLAY or mode == C.COMBAT_HIDE_MODE_BOTH
+    return NS.GetDB().hideWorldOverlayDuringCombat == true
 end
 
 function NS.GetSpecialTravelButtonScale()

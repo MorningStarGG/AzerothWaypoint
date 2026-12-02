@@ -5,8 +5,8 @@
 -- Prepares the secure travel-action button and holds the active route while
 -- its cast or equipment change completes.
 
-local NS                                = _G.AzerothWaypointNS
-local state                             = NS.State
+local NS                             = _G.AzerothWaypointNS
+local state                          = NS.State
 
 -- ============================================================
 -- state.routing — neutral routing state (shared with all backends)
@@ -18,7 +18,7 @@ local state                             = NS.State
 -- can bind them as file-local upvalues at load time without ordering
 -- against bridge/*.
 
-state.routing                           = state.routing or {
+state.routing                        = state.routing or {
     manualAuthority             = nil, -- {mapID,x,y,title,sig,identity,meta,backend,createdAt,legs,currentLeg,specialAction}
     guideRouteState             = nil, -- {target = {mapID,x,y,title,kind="guide_goal"}, suppressed=false, legs, currentLeg, specialAction}
     carrierState                = nil, -- {mapID,x,y,title,sig,source="manual"|"guide",uid}
@@ -54,29 +54,24 @@ state.routing                           = state.routing or {
 -- specialActionState changes during combat, attribute application is
 -- queued and replayed on PLAYER_REGEN_ENABLED.
 
-local SECURE_PAYLOAD_ATTR               = {
+local SECURE_PAYLOAD_ATTR            = {
     spell = "spell",
     item  = "item",
     toy   = "toy",
     macro = "macrotext",
 }
 
-local secureButton                      = nil
-local secureButtonIcon                  = nil
-local secureButtonBackdrop              = nil
-local secureButtonHighlight             = nil
-local secureButtonLabel                 = nil
-local activeSecureAttributeKeys         = {}
-local tomTomArrowStatusSuppressed       = false
-local tomTomStatusSuppressionSubscribed = false
-local tomTomCallbackOwner               = {}
-local specialActionCombatHidden         = false
-local specialActionCombatStateDriver    = false
+local secureButton                   = nil
+local secureButtonIcon               = nil
+local secureButtonBackdrop           = nil
+local secureButtonHighlight          = nil
+local secureButtonLabel              = nil
+local activeSecureAttributeKeys      = {}
+local specialActionCombatStateDriver = false
 
-local QUESTION_MARK_TEXTURE             = "Interface\\Icons\\INV_Misc_QuestionMark"
-local ACTION_BUTTON_BASE_SIZE           = 56
-local ACTION_BUTTON_MIN_SIZE            = 40
-local TOMTOM_STATUS_FIELDS              = { "status", "tta", "eta" }
+local QUESTION_MARK_TEXTURE          = "Interface\\Icons\\INV_Misc_QuestionMark"
+local ACTION_BUTTON_BASE_SIZE        = 56
+local ACTION_BUTTON_MIN_SIZE         = 40
 
 -- ============================================================
 -- Special-action cast-freeze
@@ -96,10 +91,10 @@ local TOMTOM_STATUS_FIELDS              = { "status", "tta", "eta" }
 -- the no-op-click case (item on cooldown, OOR — no UNIT_SPELLCAST_START
 -- arrives) and the stuck-cast case (events somehow don't resolve).
 
-local CAST_NO_START_TIMEOUT_SECONDS     = 2.0
-local CAST_MAX_DURATION_SECONDS         = 30.0
-local OFFHAND_SLOT                      = 17
-local EQUIPMENT_SLOTS                   = {
+local CAST_NO_START_TIMEOUT_SECONDS  = 2.0
+local CAST_MAX_DURATION_SECONDS      = 30.0
+local OFFHAND_SLOT                   = 17
+local EQUIPMENT_SLOTS                = {
     INVTYPE_HEAD = 1,
     INVTYPE_NECK = 2,
     INVTYPE_SHOULDER = 3,
@@ -611,47 +606,10 @@ local function ResetSpecialActionPresentation()
     state.routing.specialActionPresentedSig = nil
 end
 
-local function RestoreTomTomArrowVisuals()
+local function SetTravelArrowReplacement(replacing)
     if type(NS.SuppressTomTomArrowDisplay) == "function" then
-        NS.SuppressTomTomArrowDisplay(false)
+        NS.SuppressTomTomArrowDisplay(replacing)
     end
-end
-
-local function ApplyTomTomArrowStatusSuppression()
-    local frame = GetTomTomArrowFrame()
-    if type(frame) ~= "table" then
-        return
-    end
-
-    local shown = not tomTomArrowStatusSuppressed
-    for _, key in ipairs(TOMTOM_STATUS_FIELDS) do
-        local region = frame[key]
-        if type(region) == "table" and type(region.SetShown) == "function" then
-            region:SetShown(shown)
-        end
-    end
-end
-
-local function SubscribeTomTomStatusSuppression()
-    if tomTomStatusSuppressionSubscribed then
-        return
-    end
-    local tomtom = type(NS.GetTomTom) == "function" and NS.GetTomTom() or nil
-    if type(tomtom) ~= "table" or type(tomtom.RegisterCallback) ~= "function" then
-        return
-    end
-    tomTomStatusSuppressionSubscribed = true
-    tomtom.RegisterCallback(tomTomCallbackOwner, "ArrowSettingsApplied", function()
-        if tomTomArrowStatusSuppressed then
-            ScheduleAfter(0, ApplyTomTomArrowStatusSuppression)
-        end
-    end)
-end
-
-local function SetTomTomArrowStatusVisible(visible)
-    tomTomArrowStatusSuppressed = not visible
-    SubscribeTomTomStatusSuppression()
-    ApplyTomTomArrowStatusSuppression()
 end
 
 local function ParkSecureActionButton()
@@ -676,8 +634,7 @@ end
 
 local function HideSpecialActionVisuals()
     ResetSpecialActionPresentation()
-    RestoreTomTomArrowVisuals()
-    SetTomTomArrowStatusVisible(true)
+    SetTravelArrowReplacement(false)
     if secureButtonLabel then
         secureButtonLabel:SetText("")
         secureButtonLabel:Hide()
@@ -769,30 +726,6 @@ local function ResolveDisplayTitle(action)
         return presentation.carrierTitle
     end
     return ResolveActionText(action)
-end
-
-local function EnsureTomTomTitleVisible()
-    local frame = GetTomTomArrowFrame()
-    local title = type(frame) == "table" and frame.title or nil
-    if type(frame) ~= "table" or (type(frame.IsShown) == "function" and not frame:IsShown()) then
-        return false
-    end
-    if type(title) ~= "table" then
-        return false
-    end
-    local text = type(title.GetText) == "function" and title:GetText() or nil
-    if type(text) ~= "string" or text == "" then
-        return false
-    end
-    if type(title.SetShown) == "function" then
-        title:SetShown(true)
-    elseif type(title.Show) == "function" then
-        title:Show()
-    end
-    if type(title.IsVisible) == "function" and not title:IsVisible() then
-        return false
-    end
-    return true
 end
 
 local function SetSpecialActionLabel(action, visible)
@@ -909,13 +842,6 @@ local function AnchorActionButton(mode)
     return PositionActionButton(btn, arrowFrame, mode)
 end
 
-local function SetTomTomArrowVisible(visible)
-    if type(NS.SuppressTomTomArrowDisplay) == "function" then
-        NS.SuppressTomTomArrowDisplay(not visible)
-    end
-    SetTomTomArrowStatusVisible(visible)
-end
-
 local function IsActionInActivationRange(action)
     if type(action) ~= "table" then
         return false
@@ -951,25 +877,21 @@ local function ShowSecureActionVisuals(action)
         state.routing.pendingSpecialActionClear = nil
         return
     end
-    HideSpecialActionVisuals()
-    if specialActionCombatHidden then
-        state.routing.specialActionPresented = true
-        state.routing.specialActionPresentedSig = action.sig
-        return
-    end
     if not IsActionInActivationRange(action) then
+        HideSpecialActionVisuals()
         return
     end
 
     local mode = GetDisplayMode()
     if not AnchorActionButton(mode) then
+        HideSpecialActionVisuals()
         return
     end
     local btn = GetOrCreateSecureButton()
     ApplySpecialActionCombatStateDriver(btn)
     ApplyActionIconVisual(action)
-    SetTomTomArrowVisible(mode ~= "replace_arrow")
-    SetSpecialActionLabel(action, ActionIsWaiting(action) or mode ~= "replace_arrow" or not EnsureTomTomTitleVisible())
+    SetTravelArrowReplacement(mode == "replace_arrow")
+    SetSpecialActionLabel(action, true)
     btn:Show()
     state.routing.specialActionPresented = true
     state.routing.specialActionPresentedSig = action.sig
@@ -979,43 +901,6 @@ function NS.RefreshSpecialActionButtonPresentation()
     local action = state.routing and state.routing.specialActionState or nil
     if state.routing.specialActionPresented == true and type(action) == "table" then
         ShowSecureActionVisuals(action)
-    end
-end
-
-function NS.ApplySpecialActionCombatVisibility(hidden)
-    specialActionCombatHidden = hidden and true or false
-
-    local btn = secureButton
-    if btn then
-        if specialActionCombatHidden then
-            if state.routing.specialActionPresented == true then
-                ApplySpecialActionCombatStateDriver(btn)
-            else
-                ClearSpecialActionCombatStateDriver(btn)
-            end
-            if (type(InCombatLockdown) ~= "function" or not InCombatLockdown()) and secureButtonLabel then
-                secureButtonLabel:SetText("")
-                secureButtonLabel:Hide()
-            end
-            if type(InCombatLockdown) ~= "function" or not InCombatLockdown() then
-                ParkSecureActionButton()
-            end
-        else
-            if type(InCombatLockdown) ~= "function" or not InCombatLockdown() then
-                if state.routing.specialActionPresented == true
-                    and type(state.routing.specialActionState) == "table"
-                then
-                    NS.RefreshSpecialActionButtonPresentation()
-                else
-                    ClearSpecialActionCombatStateDriver(btn)
-                    if secureButtonLabel then
-                        secureButtonLabel:SetText("")
-                        secureButtonLabel:Hide()
-                    end
-                    ParkSecureActionButton()
-                end
-            end
-        end
     end
 end
 
@@ -1296,12 +1181,12 @@ combatFrame:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
         if state.routing.specialActionPresented then
             state.routing.pendingSpecialAction = state.routing.specialActionState
             ResetSpecialActionPresentation()
-            RestoreTomTomArrowVisuals()
-            SetTomTomArrowStatusVisible(true)
+            SetTravelArrowReplacement(false)
         end
         return
     end
     if event == "PLAYER_REGEN_ENABLED" then
+        if not state.routing.specialActionPresented then SetTravelArrowReplacement(false) end
         local transaction = state.routing.equipmentTransaction
         if type(transaction) == "table" and transaction.restorePending then
             RestoreEquipmentTransaction(transaction)

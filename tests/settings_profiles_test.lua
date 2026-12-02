@@ -40,11 +40,11 @@ local function Boot(flavor, account, character)
 end
 
 local function Position(x)
-    return {point="TOPLEFT", relPoint="TOPLEFT", x=x, y=-85}
+    return { point = "TOPLEFT", relPoint = "TOPLEFT", x = x, y = -85 }
 end
 
 local function ImportString(settings, name, minimumLength)
-    local packed = codec.SerializeCBOR({name=name or "Sample", client="retail", settings=settings})
+    local packed = codec.SerializeCBOR({ name = name or "Sample", client = "retail", settings = settings })
     local wire = codec.CompressString(packed)
     if minimumLength then
         wire = wire .. string.rep("x", minimumLength - #wire)
@@ -63,22 +63,38 @@ local function Ready(value, reload)
 end
 
 local account = {
-    appearanceProvider="daylight", routingBackend="polestar", arrowSkin="starlight", arrowScale=1.25,
-    minimapButtonEnabled=false,
-    worldOverlayPinpointPlaqueType="Forever", plaqueAppearance={Modern={borderThickness=6}},
-    guideTrackerViewerPolestarEnabled=true, guideTrackerViewerZygorHideGuideTitle=true,
-    guideTrackerViewerPosition=Position(240), minimapButtonPosition=Position(30), awpPanelPos=Position(350), flightMapCatalogSide="right",
-    guideTrackerViewerDugiActions={inline=true, types={cleanup=true},
-        position={point="TOP", relative="TOP", x=23, y=-80}},
-    daylightAppearance={enabled=true, surfaces={plaque={enabled=true, textScale=1.3}}},
-    gw2uiAppearance={enabled=false, surfaces={["guide.zygor"]={enabled=false, textScale=1.4, retired=true}}},
-    genericAddonBlizzardTakeoverAllowlist={"SomeAddon"},
-    genericAddonBlizzardTakeoverBlocklist={"OtherAddon"},
-    activeGuideProvider="dugi", activeRouteSource="manual", manualQueues={global={title="Keep queue"}},
-    manualAuthority={mapID=1412, x=0.3, y=0.7}, flightMapCatalogFavorites={[4]=true},
-    flightMapCatalogRecent={4}, flightMapCatalogCollapsed=true, _meta={lastAddonVersion="4.2.0"},
+    appearanceProvider = "daylight",
+    routingBackend = "polestar",
+    arrowSkin = "starlight",
+    arrowScale = 1.25,
+    minimapButtonEnabled = false,
+    worldOverlayPinpointPlaqueType = "Forever",
+    plaqueAppearance = { Modern = { borderThickness = 6 } },
+    guideTrackerViewerPolestarEnabled = true,
+    guideTrackerViewerZygorHideGuideTitle = true,
+    guideTrackerViewerPosition = Position(240),
+    minimapButtonPosition = Position(30),
+    awpPanelPos = Position(350),
+    flightMapCatalogSide = "right",
+    guideTrackerViewerDugiActions = {
+        inline = true,
+        types = { cleanup = true },
+        position = { point = "TOP", relative = "TOP", x = 23, y = -80 }
+    },
+    daylightAppearance = { enabled = true, surfaces = { plaque = { enabled = true, textScale = 1.3 } } },
+    gw2uiAppearance = { enabled = false, surfaces = { ["guide.zygor"] = { enabled = false, textScale = 1.4, retired = true } } },
+    genericAddonBlizzardTakeoverAllowlist = { "SomeAddon" },
+    genericAddonBlizzardTakeoverBlocklist = { "OtherAddon" },
+    activeGuideProvider = "dugi",
+    activeRouteSource = "manual",
+    manualQueues = { global = { title = "Keep queue" } },
+    manualAuthority = { mapID = 1412, x = 0.3, y = 0.7 },
+    flightMapCatalogFavorites = { [4] = true },
+    flightMapCatalogRecent = { 4 },
+    flightMapCatalogCollapsed = true,
+    _meta = { lastAddonVersion = "4.2.0" },
 }
-local character = {guideTrackerViewerOpenGuides={dugi={"Keep tab"}}, dugiArrowPromptShown=true}
+local character = { guideTrackerViewerOpenGuides = { dugi = { "Keep tab" } }, dugiArrowPromptShown = true }
 local other = {}
 local p, ns, f = Boot("forever", account, character)
 assert(p.GetSelection() == "default" and p.GetName("default") == "Default")
@@ -93,14 +109,17 @@ assert(account.arrowSkin == "starlight" and ns.GetSkinChoice() == "awp_modern")
 assert(ns.GetSkinChoice() == "awp_modern" and account.arrowSkin == "starlight")
 local exported = assert(p.Export("default"))
 local settings = WireSettings(exported)
-assert(settings.awpPanelPos.x == 350 and settings.minimapButtonPosition.x == 30 and settings.guideTrackerViewerPosition.x == 240)
+assert(settings.awpPanelPos.x == 350 and settings.minimapButtonPosition.x == 30 and
+settings.guideTrackerViewerPosition.x == 240)
 assert(settings.daylightAppearance.surfaces.plaque.enabled and settings.plaqueAppearance.Modern.borderThickness == 6)
 assert(settings.gw2uiAppearance.surfaces["guide.zygor"].textScale == 1.4
     and settings.gw2uiAppearance.surfaces["guide.zygor"].retired == nil)
-assert(settings.guideTrackerViewerDugiActions.types.cleanup and settings.guideTrackerViewerDugiActions.position.relative == "TOP")
-assert(settings.genericAddonBlizzardTakeoverAllowlist[1] == "SomeAddon" and settings.genericAddonBlizzardTakeoverBlocklist[1] == "OtherAddon")
-for _, key in ipairs({"manualQueues", "manualAuthority", "activeRouteSource", "activeGuideProvider", "flightMapCatalogFavorites",
-    "flightMapCatalogRecent", "flightMapCatalogCollapsed", "guideTrackerViewerOpenGuides", "settingsProfiles", "_meta"}) do
+assert(settings.guideTrackerViewerDugiActions.types.cleanup and
+settings.guideTrackerViewerDugiActions.position.relative == "TOP")
+assert(settings.genericAddonBlizzardTakeoverAllowlist[1] == "SomeAddon" and
+settings.genericAddonBlizzardTakeoverBlocklist[1] == "OtherAddon")
+for _, key in ipairs({ "manualQueues", "manualAuthority", "activeRouteSource", "activeGuideProvider", "flightMapCatalogFavorites",
+    "flightMapCatalogRecent", "flightMapCatalogCollapsed", "guideTrackerViewerOpenGuides", "settingsProfiles", "_meta" }) do
     assert(settings[key] == nil, key .. " leaked into the export")
 end
 assert(settings.routingBackend == "polestar" and settings.arrowSkin == "starlight")
@@ -127,7 +146,8 @@ assert(p.GetSelection() == light and account.arrowScale == 1 and account.awpPane
 assert(p.CanDelete(duplicate) and not p.CanDelete(light))
 assert(account.manualQueues.global.title == "Keep queue" and account.manualAuthority.mapID == 1412)
 assert(account.activeGuideProvider == "dugi" and account.activeRouteSource == "manual")
-assert(account.flightMapCatalogFavorites[4] and account.flightMapCatalogRecent[1] == 4 and account.flightMapCatalogCollapsed)
+assert(account.flightMapCatalogFavorites[4] and account.flightMapCatalogRecent[1] == 4 and
+account.flightMapCatalogCollapsed)
 assert(character.guideTrackerViewerOpenGuides.dugi[1] == "Keep tab" and character.dugiArrowPromptShown)
 local ok, reload = p.SetSelection("account", duplicate)
 assert(ok and reload == false and not p.CanDelete(duplicate), "Account default changed a character override")
@@ -157,9 +177,10 @@ assert(preview.name == "Default" and preview.client == "forever" and preview.set
 assert(preview.settings.guideTrackerViewerQuestieRouterVisibleTasks == 6)
 assert(preview.settings.worldOverlayPinpointPlaqueType == "Blizzard" and preview.settings.minimapButtonEnabled == false)
 assert(assert(p.Decode(ImportString({}))).settings.worldOverlayPinpointPlaqueType == "Blizzard")
-local retired = assert(p.Decode(ImportString({retiredPreference=true, manualQueues={}})))
+local retired = assert(p.Decode(ImportString({ retiredPreference = true, manualQueues = {} })))
 assert(retired.ignored == 2 and retired.settings.routingEnabled and retired.settings.manualQueues == nil)
-assert(assert(p.Decode(ImportString({worldOverlayPinpointPlaqueType="Forever"}))).settings.worldOverlayPinpointPlaqueType == "Forever")
+assert(assert(p.Decode(ImportString({ worldOverlayPinpointPlaqueType = "Forever" }))).settings
+.worldOverlayPinpointPlaqueType == "Forever")
 local changes, warnings, groups = p.DescribeImport(preview)
 assert(changes > 0 and groups.layout > 0 and table.concat(warnings, ","):find("Polestar", 1, true))
 assert(table.concat(warnings, ","):find("Daylight", 1, true) and table.concat(warnings, ","):find("Zygor arrow", 1, true))
@@ -169,13 +190,15 @@ assert(imported and not requiredReload and p.GetName(imported) == "Default (2)")
 assert(p.GetSelection() == "default" and retail.appearanceProvider == "auto")
 Ready(p.SetSelection("character", imported))
 p, ns, f = Boot("retail", retail, retailChar)
-assert(retail.appearanceProvider == "daylight" and retail.routingBackend == "polestar" and retail.arrowSkin == "starlight")
+assert(retail.appearanceProvider == "daylight" and retail.routingBackend == "polestar" and
+retail.arrowSkin == "starlight")
 assert(retail.worldOverlayPinpointPlaqueType == "Blizzard" and retail.awpPanelPos.x == 350)
 assert(retail.guideTrackerViewerDugiActions.types.cleanup and retail.daylightAppearance.surfaces.plaque.textScale == 1.3)
 local retailExport = assert(p.Export(imported))
 local portable = assert(p.Decode(retailExport))
 assert(portable.client == "retail" and p.DescribeImport(portable) == 0)
-local gwPreview = assert(p.Decode(ImportString({appearanceProvider="gw2ui", gw2uiAppearance=settings.gw2uiAppearance})))
+local gwPreview = assert(p.Decode(ImportString({ appearanceProvider = "gw2ui", gw2uiAppearance = settings
+.gw2uiAppearance })))
 assert(gwPreview.settings.appearanceProvider == "gw2ui"
     and gwPreview.settings.gw2uiAppearance.surfaces["guide.zygor"].enabled == false)
 
@@ -185,15 +208,19 @@ local oversizeResult, oversizeReason = p.Decode("!AWP1!Oversize")
 assert(not oversizeResult and oversizeReason:find("too large", 1, true))
 for _, text in ipairs({
     "not a profile", "!AWP2!Valid", "!AWP1!bad", "!AWP1!()", string.rep("a", p.MAX_STRING + 1),
-    exported:sub(1, -5), exported .. exported, ImportString({true}), ImportString({worldOverlayEnabled="true"}),
-    ImportString({arrowScale=math.huge}), ImportString({routingBackend="missing_backend"}),
-    ImportString({awpPanelPos={point="invalid", relPoint="TOPLEFT", x=0,y=0}}),
-    ImportString({guideTrackerViewerDugiActions={types={cleanup={}}}}), ImportString({arrowScale=1}, "|cUnsafe"),
+    exported:sub(1, -5), exported .. exported, ImportString({ true }), ImportString({ worldOverlayEnabled = "true" }),
+    ImportString({ arrowScale = math.huge }), ImportString({ routingBackend = "missing_backend" }),
+    ImportString({ awpPanelPos = { point = "invalid", relPoint = "TOPLEFT", x = 0, y = 0 } }),
+    ImportString({ guideTrackerViewerDugiActions = { types = { cleanup = {} } } }), ImportString({ arrowScale = 1 }, "|cUnsafe"),
 }) do
     assert(not p.Decode(text), "Invalid import accepted")
 end
-local replacement = assert(p.Decode(ImportString({routingBackend="direct", arrowScale=1.75, manualQueues={},
-    guideTrackerViewerDugiActions={enabled=true, retired=true}})))
+local replacement = assert(p.Decode(ImportString({
+    routingBackend = "direct",
+    arrowScale = 1.75,
+    manualQueues = {},
+    guideTrackerViewerDugiActions = { enabled = true, retired = true }
+})))
 assert(replacement.ignored == 2 and #p.List() == size and retail.routingBackend == "polestar")
 f.combat = true
 assert(not p.SaveImport(replacement, nil, imported) and retail.settingsProfiles.replacement == nil)
@@ -210,15 +237,20 @@ assert(p.GetName("default") == "Original")
 -- Drive the actual canvas callbacks using WoW frame doubles. A review or
 -- cancelled confirmation must leave both selection and saved profiles alone.
 local Frame = getmetatable(f.Frame())
-for _, method in ipairs({"SetFrameStrata", "SetClampedToScreen", "SetMovable", "SetMultiLine", "Raise",
-    "GetCheckedTexture", "GetHighlightTexture", "SetVerticalScroll", "UpdateScrollChildRect"}) do
+for _, method in ipairs({ "SetFrameStrata", "SetClampedToScreen", "SetMovable", "SetMultiLine", "Raise",
+    "GetCheckedTexture", "GetHighlightTexture", "SetVerticalScroll", "UpdateScrollChildRect" }) do
     Frame[method] = function() end
 end
 function Frame:SetMaxBytes(max) self.maxBytes = max end
+
 function Frame:SetClipsChildren(enabled) self.clipsChildren = enabled end
+
 function Frame:SetScrollChild(child) self.child = child end
+
 function Frame:SetFocus() self.focus = true end
+
 function Frame:HighlightText() self.highlighted = true end
+
 local Hide = Frame.Hide
 function Frame:Hide()
     local wasShown = self:IsShown()
@@ -226,6 +258,7 @@ function Frame:Hide()
     local handler = self:GetScript("OnHide")
     if wasShown and handler then handler(self) end
 end
+
 local builds, reloads = 0, 0
 ReloadUI = function() reloads = reloads + 1 end
 local owner = f.Frame(UIParent)
@@ -237,28 +270,40 @@ local function Button(parent)
         self:SetText(label)
         buttons[label] = self
     end
+
     return frame
 end
-local canvas = { Renderers={}, Widgets={
-    PAD=16, SectionHeader=function() end, AddText=function(label) activeProfileLabel = label end, Spacer=function() end,
-    RefreshActiveSection=function() builds = builds + 1 end,
-    GetScrollChild=function() return owner end, GetCursorY=function() return 25 end,
-    AddDropdown=function(label, _, _, getter, setter) dropdowns[label]={get=getter, set=setter} end,
-    AddActionButton=function(label, _, click)
-        local frame = Button(owner)
-        frame:SetDisplayText(label)
-        frame:SetScript("OnClick", click)
-        return frame
-    end,
-} }
-ns.Internal.Interface = { canvas=canvas, Framework={
-    CreatePanelButton=Button,
-    CreatePanelShell=function(frame) return {bodyFrame=f.Frame(frame), footerFrame=f.Frame(frame), titleText=f.Frame(frame)} end,
-} }
+local canvas = {
+    Renderers = {},
+    Widgets = {
+        PAD = 16,
+        SectionHeader = function() end,
+        AddText = function(label) activeProfileLabel = label end,
+        Spacer = function() end,
+        RefreshActiveSection = function() builds = builds + 1 end,
+        GetScrollChild = function() return owner end,
+        GetCursorY = function() return 25 end,
+        AddDropdown = function(label, _, _, getter, setter) dropdowns[label] = { get = getter, set = setter } end,
+        AddActionButton = function(label, _, click)
+            local frame = Button(owner)
+            frame:SetDisplayText(label)
+            frame:SetScript("OnClick", click)
+            return frame
+        end,
+    }
+}
+ns.Internal.Interface = {
+    canvas = canvas,
+    Framework = {
+        CreatePanelButton = Button,
+        CreatePanelShell = function(frame) return { bodyFrame = f.Frame(frame), footerFrame = f.Frame(frame), titleText =
+            f.Frame(frame) } end,
+    }
+}
 local popup
 ACCEPT, CANCEL, DELETE, CLOSE = "Accept", "Cancel", "Delete", "Close"
 StaticPopupDialogs = {}
-StaticPopup_Show = function(id, _, _, data) popup = {id=id, data=data} end
+StaticPopup_Show = function(id, _, _, data) popup = { id = id, data = data } end
 assert(loadfile("interface/options/profiles.lua"))()
 canvas.Renderers.profiles()
 local function Click(label)
@@ -303,7 +348,7 @@ end
 Paste("incorrect")
 Click("Review Import")
 assert(not transfer.review:IsShown() and #p.List() == numberOfProfiles)
-local large = ImportString({routingBackend="polestar", appearanceProvider="daylight"}, "Large Profile", 4096)
+local large = ImportString({ routingBackend = "polestar", appearanceProvider = "daylight" }, "Large Profile", 4096)
 Paste(large:sub(1, -5))
 Click("Review Import")
 assert(not transfer.review:IsShown() and #p.List() == numberOfProfiles)
@@ -394,9 +439,9 @@ assert(character.guideTrackerViewerOpenGuides.dugi[1] == "Keep tab")
 -- A replacement accepted on one character still belongs to that profile if
 -- the next login is a character with a different assignment.
 local otherProfile = p.GetName("default")
-local newSettings = assert(p.Decode(ImportString({routingBackend="direct", arrowScale=1.65})))
+local newSettings = assert(p.Decode(ImportString({ routingBackend = "direct", arrowScale = 1.65 })))
 Ready(p.SaveImport(newSettings, nil, roundTrip))
-local nextChar = {settingsProfileID="default"}
+local nextChar = { settingsProfileID = "default" }
 p = Boot("forever", account, nextChar)
 assert(p.GetSelection() == "default" and p.GetName("default") == otherProfile and account.arrowScale == 1.4)
 assert(account.settingsProfiles.replacement == nil and account.manualQueues.global.title == "Keep queue")
@@ -405,39 +450,51 @@ assert(p.GetSelection() == roundTrip and account.arrowScale == 1.65 and account.
 assert(character.guideTrackerViewerOpenGuides.dugi[1] == "Keep tab")
 
 local selectiveAccount = {
-    appearanceProvider="awp", routingBackend="direct", awpPanelPos=Position(110), minimapButtonPosition=Position(20),
-    flightMapCatalogSide="left",
-    guideTrackerViewerOrder={"polestar", "zygor"},
-    guideTrackerViewerDugiActions={enabled=true, inline=false, types={cleanup=false},
-        position={point="TOP", relative="TOP", x=81, y=-70}},
-    manualQueues={global={title="Keep queue"}}, manualAuthority={mapID=1412, x=0.3, y=0.7},
+    appearanceProvider = "awp",
+    routingBackend = "direct",
+    awpPanelPos = Position(110),
+    minimapButtonPosition = Position(20),
+    flightMapCatalogSide = "left",
+    guideTrackerViewerOrder = { "polestar", "zygor" },
+    guideTrackerViewerDugiActions = {
+        enabled = true,
+        inline = false,
+        types = { cleanup = false },
+        position = { point = "TOP", relative = "TOP", x = 81, y = -70 }
+    },
+    manualQueues = { global = { title = "Keep queue" } },
+    manualAuthority = { mapID = 1412, x = 0.3, y = 0.7 },
 }
-local selectiveChar = {guideTrackerViewerOpenGuides={dugi={"Keep tab"}}}
+local selectiveChar = { guideTrackerViewerOpenGuides = { dugi = { "Keep tab" } } }
 p, ns = Boot("forever", selectiveAccount, selectiveChar)
 local source = assert(p.Decode(exported))
 assert(not p.SaveImport(source, "Nothing selected", nil, {}))
 assert(#p.List() == 1)
-local n, unavailable, bySection = p.DescribeImport(source, nil, {appearance=true})
+local n, unavailable, bySection = p.DescribeImport(source, nil, { appearance = true })
 assert(n > 0 and bySection.appearance == n and bySection.layout == nil and bySection.guides == nil)
 assert(not table.concat(unavailable, ","):find("Polestar", 1, true))
 
-local theme = assert(p.SaveImport(source, "Theme Only", nil, {appearance=true}))
+local theme = assert(p.SaveImport(source, "Theme Only", nil, { appearance = true }))
 local themeSettings = assert(p.Decode(assert(p.Export(theme)))).settings
 assert(themeSettings.appearanceProvider == "daylight" and themeSettings.routingBackend == "direct")
-assert(themeSettings.awpPanelPos.x == 110 and themeSettings.minimapButtonPosition.x == 20 and themeSettings.flightMapCatalogSide == "left")
+assert(themeSettings.awpPanelPos.x == 110 and themeSettings.minimapButtonPosition.x == 20 and
+themeSettings.flightMapCatalogSide == "left")
 assert(themeSettings.guideTrackerViewerOrder[1] == "polestar")
-assert(themeSettings.guideTrackerViewerDugiActions.position.x == 81 and not themeSettings.guideTrackerViewerDugiActions.inline)
+assert(themeSettings.guideTrackerViewerDugiActions.position.x == 81 and
+not themeSettings.guideTrackerViewerDugiActions.inline)
 assert(not themeSettings.manualQueues and not themeSettings.manualAuthority)
 
 -- A dormant target supplies the baseline for unchecked settings.
-selectiveAccount.guideTrackerViewerOrder = {"zygor", "questierouter"}
+selectiveAccount.guideTrackerViewerOrder = { "zygor", "questierouter" }
 selectiveAccount.guideTrackerViewerDugiActions.enabled = false
-local updated, reload = p.SaveImport(source, nil, theme, {layout=true})
+local updated, reload = p.SaveImport(source, nil, theme, { layout = true })
 assert(updated == theme and reload == false)
 themeSettings = assert(p.Decode(assert(p.Export(theme)))).settings
-assert(themeSettings.awpPanelPos.x == 350 and themeSettings.minimapButtonPosition.x == 30 and themeSettings.flightMapCatalogSide == "right")
+assert(themeSettings.awpPanelPos.x == 350 and themeSettings.minimapButtonPosition.x == 30 and
+themeSettings.flightMapCatalogSide == "right")
 assert(themeSettings.guideTrackerViewerOrder[1] == "polestar" and themeSettings.routingBackend == "direct")
-assert(themeSettings.guideTrackerViewerDugiActions.position.x == 23 and themeSettings.guideTrackerViewerDugiActions.enabled
+assert(themeSettings.guideTrackerViewerDugiActions.position.x == 23 and
+    themeSettings.guideTrackerViewerDugiActions.enabled
     and not themeSettings.guideTrackerViewerDugiActions.inline)
 assert(selectiveAccount.awpPanelPos.x == 110 and selectiveAccount.guideTrackerViewerDugiActions.position.x == 81)
 
@@ -448,33 +505,67 @@ assert(p.DescribeImport(source, full, all) == 0)
 
 -- An active import uses reload staging, including when the incoming action
 -- record is absent. Guide settings can reset while panel placement survives.
-local noActions = assert(p.Decode(ImportString({appearanceProvider="daylight"})))
-Ready(p.SaveImport(source, nil, "default", {guides=true}))
+local noActions = assert(p.Decode(ImportString({ appearanceProvider = "daylight" })))
+Ready(p.SaveImport(source, nil, "default", { guides = true }))
 assert(not selectiveAccount.guideTrackerViewerDugiActions.inline)
 p, ns = Boot("forever", selectiveAccount, selectiveChar)
-assert(selectiveAccount.guideTrackerViewerDugiActions.inline and selectiveAccount.guideTrackerViewerDugiActions.position.x == 81)
+assert(selectiveAccount.guideTrackerViewerDugiActions.inline and
+selectiveAccount.guideTrackerViewerDugiActions.position.x == 81)
 assert(selectiveAccount.guideTrackerViewerOrder == nil)
-Ready(p.SaveImport(noActions, nil, "default", {guides=true}))
+Ready(p.SaveImport(noActions, nil, "default", { guides = true }))
 p, ns = Boot("forever", selectiveAccount, selectiveChar)
-assert(not selectiveAccount.guideTrackerViewerDugiActions.inline and selectiveAccount.guideTrackerViewerDugiActions.position.x == 81)
+assert(not selectiveAccount.guideTrackerViewerDugiActions.inline and
+selectiveAccount.guideTrackerViewerDugiActions.position.x == 81)
 assert(selectiveAccount.appearanceProvider == "awp" and selectiveAccount.awpPanelPos.x == 110)
 assert(selectiveAccount.manualQueues.global.title == "Keep queue" and selectiveAccount.manualAuthority.mapID == 1412)
 assert(selectiveChar.guideTrackerViewerOpenGuides.dugi[1] == "Keep tab" and not selectiveChar.settingsProfileID)
-print("Settings profiles preserve runtime data, restore assignments, and support full and selective imports across clients")
-for _, client in ipairs({"retail","forever"}) do
+print(
+"Settings profiles preserve runtime data, restore assignments, and support full and selective imports across clients")
+for _, client in ipairs({ "retail", "forever" }) do
     local profiles, namespace = Boot(client, {}, {})
-    namespace.SetGuideTrackerViewerProviderSetting("zygor","customTextSizes",true)
-    namespace.SetGuideTrackerViewerProviderSetting("zygor","headingSize",19)
-    namespace.SetGuideTrackerViewerProviderSetting("zygor","bodySize",23)
-    namespace.SetGuideTrackerViewerProviderSetting("zygor","tipSize",18)
-    namespace.SetGuideTrackerViewerProviderSetting("zygor","progressSize",14)
-    namespace.SetGuideTrackerViewerProviderSetting("zygor","textColorMode","theme")
-    local decoded=assert(profiles.Decode(assert(profiles.Export("default"))))
-    assert(decoded.settings.guideTrackerViewerZygorCustomTextSizes and decoded.settings.guideTrackerViewerZygorBodySize==23
-        and decoded.settings.guideTrackerViewerZygorTextColorMode=="theme")
-    local imported=assert(profiles.SaveImport(decoded,"Viewer typography",nil,{guides=true}))
-    assert(profiles.DescribeImport(decoded,imported,{guides=true})==0)
-    local empty=assert(profiles.Decode(ImportString({})))
-    assert(empty.settings.guideTrackerViewerZygorBodySize==13 and not empty.settings.guideTrackerViewerZygorCustomTextSizes)
+    namespace.SetGuideTrackerViewerProviderSetting("zygor", "customTextSizes", true)
+    namespace.SetGuideTrackerViewerProviderSetting("zygor", "headingSize", 19)
+    namespace.SetGuideTrackerViewerProviderSetting("zygor", "bodySize", 23)
+    namespace.SetGuideTrackerViewerProviderSetting("zygor", "tipSize", 18)
+    namespace.SetGuideTrackerViewerProviderSetting("zygor", "progressSize", 14)
+    namespace.SetGuideTrackerViewerProviderSetting("zygor", "textColorMode", "theme")
+    local decoded = assert(profiles.Decode(assert(profiles.Export("default"))))
+    assert(decoded.settings.guideTrackerViewerZygorCustomTextSizes and
+        decoded.settings.guideTrackerViewerZygorBodySize == 23
+        and decoded.settings.guideTrackerViewerZygorTextColorMode == "theme")
+    local imported = assert(profiles.SaveImport(decoded, "Viewer typography", nil, { guides = true }))
+    assert(profiles.DescribeImport(decoded, imported, { guides = true }) == 0)
+    local empty = assert(profiles.Decode(ImportString({})))
+    assert(empty.settings.guideTrackerViewerZygorBodySize == 13 and
+    not empty.settings.guideTrackerViewerZygorCustomTextSizes)
 end
 print("Viewer sizes and Theme selection round-trip through selective guide imports on both clients")
+
+for _, client in ipairs({ "retail", "forever" }) do
+    for mode, expected in pairs({ disabled = false, tomtom = false, overlay = true, both = true }) do
+        local saved = { combatHideMode = mode }
+        local profiles, namespace = Boot(client, saved, {})
+        assert(namespace.ShouldHideWorldOverlayInCombat() == expected and saved.combatHideMode == nil)
+        local wire = WireSettings(assert(profiles.Export("default")))
+        assert(wire.combatHideMode == nil and wire.hideWorldOverlayDuringCombat == (expected and true or nil))
+        local preview = assert(profiles.Decode(ImportString({ combatHideMode = mode })))
+        assert(preview.settings.hideWorldOverlayDuringCombat == expected and preview.ignored == 0)
+    end
+    local saved = {
+        combatHideMode = "both",
+        hideWorldOverlayDuringCombat = false,
+        settingsProfiles = {
+            records = { p1 = { name = "Old profile", settings = { combatHideMode = "world overlay" } } },
+        }
+    }
+    local profiles, namespace = Boot(client, saved, {})
+    assert(not namespace.ShouldHideWorldOverlayInCombat(), "Explicit overlay setting was replaced")
+    local dormant = WireSettings(assert(profiles.Export("p1")))
+    assert(dormant.hideWorldOverlayDuringCombat == true and dormant.combatHideMode == nil)
+    local preview = assert(profiles.Decode(ImportString({ combatHideMode = "both", hideWorldOverlayDuringCombat = false })))
+    assert(preview.settings.hideWorldOverlayDuringCombat == false and preview.ignored == 0)
+    Ready(profiles.SetSelection("account", "p1"))
+    profiles, namespace = Boot(client, saved, {})
+    assert(namespace.ShouldHideWorldOverlayInCombat() and profiles.GetSelection() == "p1")
+end
+print("World overlay combat preference migrates saved profiles and imports on both clients")

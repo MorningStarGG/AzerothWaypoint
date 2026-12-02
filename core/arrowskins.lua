@@ -90,6 +90,7 @@ state.theme = themeState
 themeState.arrowSuppressionReasons = themeState.arrowSuppressionReasons or {}
 local tomTomCallbackOwner = {}
 local tomTomSkinRefreshPending = false
+local arrowReplacement
 
 local DEFAULT_SUPPRESSION_REASON = "default"
 
@@ -923,9 +924,43 @@ local function RevertToTomTomTheme(handler, wayframe)
     end
 end
 
+-- TomTom owns Show/Hide. Mask the entire frame, including native themes
+-- with several textures, and remember the native settings beneath the mask.
+local function ApplyTomTomArrowReplacement()
+    local arrow = GetTomTomArrow()
+    local replacement = arrowReplacement
+    if replacement and (not themeState.arrowSuppressed or replacement.frame ~= arrow) then
+        local frame = replacement.frame
+        if frame:GetAlpha() == 0 and replacement.alpha ~= 0 then frame:SetAlpha(replacement.alpha) end
+        if replacement.mouseEnabled and not frame:IsMouseEnabled() then
+            if IsCombatLockdownActive() and IsProtectedFrame(frame) then return end
+            frame:EnableMouse(true)
+        end
+        arrowReplacement, replacement = nil, nil
+    end
+    if not themeState.arrowSuppressed or not arrow then return end
+
+    local alpha, mouseEnabled = arrow:GetAlpha(), arrow:IsMouseEnabled()
+    if not replacement then
+        replacement = { frame = arrow, alpha = alpha, mouseEnabled = mouseEnabled }
+        arrowReplacement = replacement
+    elseif alpha ~= 0 then
+        -- ArrowSettingsApplied fires after TomTom writes opacity and mouse
+        -- input. A native hide returns before touching either setting.
+        replacement.alpha, replacement.mouseEnabled = alpha, mouseEnabled
+    end
+    if alpha ~= 0 then arrow:SetAlpha(0) end
+    if mouseEnabled and not (IsCombatLockdownActive() and IsProtectedFrame(arrow)) then
+        arrow:EnableMouse(false)
+    end
+end
+
 function NS.ApplyTomTomArrowSkin()
     local tomtom = GetTomTom()
     local wayframe = GetTomTomArrow()
+    if themeState.arrowSuppressed and (not arrowReplacement or arrowReplacement.frame ~= wayframe) then
+        ApplyTomTomArrowReplacement()
+    end
     local handler = tomtom and tomtom.CrazyArrowThemeHandler
     if not handler or not wayframe
         or type(handler.GetActiveTheme) ~= "function"
@@ -1002,9 +1037,9 @@ local function ScheduleTomTomSkinRefresh()
 end
 
 local function OnTomTomArrowChanged(event, value)
-    if event == "ArrowSettingsApplied" and NS.Internal.OverlapReview then
-        NS.Internal.OverlapReview.Invalidate(
-        "ellesmereArrow")
+    if event == "ArrowSettingsApplied" then
+        if themeState.arrowSuppressed or arrowReplacement then ApplyTomTomArrowReplacement() end
+        if NS.Internal.OverlapReview then NS.Internal.OverlapReview.Invalidate("ellesmereArrow") end
     end
     -- Preserve the historical SetCrazyArrow refresh only for a real target.
     -- Clearing the target does not expose an arrow that needs re-skinning.
@@ -1053,36 +1088,28 @@ function NS.SuppressTomTomArrowDisplay(suppressed, reason)
     end
 
     local flag = HasArrowSuppressionReason()
-    if themeState.arrowSuppressed == flag then return end
+    if themeState.arrowSuppressed == flag then
+        if not flag and arrowReplacement then ApplyTomTomArrowReplacement() end
+        return
+    end
     themeState.arrowSuppressed = flag
 
-    local arrow = GetTomTomArrow()
+    ApplyTomTomArrowReplacement()
     local tomtom = GetTomTom()
     local handler = tomtom and tomtom.CrazyArrowThemeHandler
     local active = handler and type(handler.GetActiveTheme) == "function" and handler:GetActiveTheme() or nil
     local activeTheme = handler and handler.active and handler.active.tbl
         or (active and handler and handler.themes and handler.themes[active] and handler.themes[active].tbl)
 
-    if arrow and NS.IsThemeKey(active) and activeTheme then
-        SetThemeTextureShown(activeTheme.arrowTexture, not flag)
-        SetThemeTextureShown(activeTheme.specularTexture, not flag)
-        SetThemeTextureShown(activeTheme.arrivalSpecularTexture, not flag)
-        if not flag then
+    if NS.IsThemeKey(active) and activeTheme then
+        if flag then
+            HideThemeTexture(activeTheme.arrowTexture)
+            HideThemeTexture(activeTheme.specularTexture)
+            HideThemeTexture(activeTheme.arrivalSpecularTexture)
+            StopArrivalAnimations(activeTheme)
+        else
             NS.ApplyTomTomArrowSkin()
         end
-        return
-    end
-
-    if IsCombatLockdownActive()
-        or (type(NS.IsTomTomCombatHidden) == "function" and NS.IsTomTomCombatHidden() == true)
-    then
-        return
-    end
-
-    if arrow and flag and type(arrow.Hide) == "function" then
-        arrow:Hide()
-    elseif tomtom and type(tomtom.ShowHideCrazyArrow) == "function" then
-        tomtom:ShowHideCrazyArrow()
     end
 end
 

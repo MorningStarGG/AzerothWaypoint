@@ -467,15 +467,6 @@ local function CreateRoutingBackendOptions()
     return options
 end
 
-local function CreateCombatHideModeOptions()
-    local container = CreateControlTextContainer()
-    container:Add(C.COMBAT_HIDE_MODE_DISABLED, "Disabled")
-    container:Add(C.COMBAT_HIDE_MODE_TOMTOM, "TomTom + Travel Button")
-    container:Add(C.COMBAT_HIDE_MODE_OVERLAY, "World Overlay")
-    container:Add(C.COMBAT_HIDE_MODE_BOTH, "Both")
-    return container:GetData()
-end
-
 local function CreateStartupHelpModeOptions()
     local container = CreateControlTextContainer()
     container:Add(C.STARTUP_HELP_MODE_ACCOUNT, "Account Wide")
@@ -634,7 +625,6 @@ M.CreateGuideStepBackgroundHoverOptions = CreateGuideStepBackgroundHoverOptions
 M.CreateGuideTrackerViewerProgressStyleOptions = CreateGuideTrackerViewerProgressStyleOptions
 M.CreateGuideStepChatStickySummaryOptions = CreateGuideStepChatStickySummaryOptions
 M.CreateRoutingBackendOptions = CreateRoutingBackendOptions
-M.CreateCombatHideModeOptions = CreateCombatHideModeOptions
 M.CreateStartupHelpModeOptions = CreateStartupHelpModeOptions
 M.CreateManualClickQueueModeOptions = CreateManualClickQueueModeOptions
 M.CreateFlightMapAutoTakeModeOptions = CreateFlightMapAutoTakeModeOptions

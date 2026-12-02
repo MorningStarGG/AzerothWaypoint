@@ -195,17 +195,6 @@ C.ZYGOR_STEP_CHAT_STICKY_MODES                = {
 }
 
 -- Combat visibility modes
-C.COMBAT_HIDE_MODE_DISABLED                   = "disabled"
-C.COMBAT_HIDE_MODE_TOMTOM                     = "tomtom"
-C.COMBAT_HIDE_MODE_OVERLAY                    = "overlay"
-C.COMBAT_HIDE_MODE_BOTH                       = "both"
-
-C.COMBAT_HIDE_MODES                           = {
-    [C.COMBAT_HIDE_MODE_DISABLED] = true,
-    [C.COMBAT_HIDE_MODE_TOMTOM] = true,
-    [C.COMBAT_HIDE_MODE_OVERLAY] = true,
-    [C.COMBAT_HIDE_MODE_BOTH] = true,
-}
 
 -- Startup help / What's New notification modes
 C.STARTUP_HELP_MODE_ACCOUNT                   = "account"

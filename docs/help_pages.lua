@@ -341,7 +341,7 @@ NS.HELP_PAGES = {
                 Link("Guide Actions", "guide_actions", "action_buttons") ..
                 ", which help you perform the current guide's instructions. The travel button hides during combat so an outdated travel action cannot be used.",
             }),
-            Note("General > Hide During Combat controls which other navigation displays are temporarily hidden."),
+            Note("Use General > Hide World Overlay During Combat for AWP's 3D markers. Use TomTom > Waypoint Arrow > Hide during combat for the arrow."),
         },
     },
     {
@@ -982,7 +982,7 @@ NS.HELP_PAGES = {
         blocks = {
             Heading("The arrow is missing"),
             Text({
-                "Check that TomTom is installed and enabled, AWP routing is on, and you have a destination. Check Hide During Combat if you are fighting. Try /awp status, /awp repair and /reload.",
+                "Check that TomTom is installed and enabled, AWP routing is on, and you have a destination. If you in combat, check Hide during combat in TomTom's Waypoint Arrow settings. Try /awp status, /awp repair and /reload.",
             }),
             Heading("Two arrows are showing"),
             Text({
