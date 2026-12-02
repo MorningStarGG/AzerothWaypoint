@@ -40,9 +40,17 @@ assert(loadfile("core/scheduling.lua"))()
 assert(loadfile("bridge/routing/planning.lua"))()
 assert(loadfile("bridge/routing/presentation.lua"))()
 local questState = "Incomplete"
-local overlay = { Config = {}, overlay = {}, target = {}, arrival = {}, questIconCache = {},
-    questSubtextCache = {}, fontStringTextCache = {}, settingsSnapshot = {},
-    ResolveQuestType = function() return "Default", questState end }
+local overlay = {
+    Config = {},
+    overlay = {},
+    target = {},
+    arrival = {},
+    questIconCache = {},
+    questSubtextCache = {},
+    fontStringTextCache = {},
+    settingsSnapshot = {},
+    ResolveQuestType = function() return "Default", questState end
+}
 NS.Internal.WorldOverlay = overlay
 assert(loadfile("world_overlay/assets/icons.lua"))()
 assert(loadfile("world_overlay/presentation/content.lua"))()
@@ -59,8 +67,12 @@ local function run(target, plan, intent, manual)
     playerMap = 1
     r.Nav.PlanRoute = plan
     NS.ResolveInstanceRouteIntent = function() return intent end
-    local record = { backend = "polestar", authority = manual and "manual" or "guide",
-        type = manual and "manual" or "guide", title = target.title }
+    local record = {
+        backend = "polestar",
+        authority = manual and "manual" or "guide",
+        type = manual and "manual" or "guide",
+        title = target.title
+    }
     for key, value in pairs(target) do record[key] = value end
     if manual then
         routing.manualAuthority, routing.guideRouteState = record, nil
@@ -73,9 +85,18 @@ local function run(target, plan, intent, manual)
     return record, routing.presentationState
 end
 local function target(title, provider)
-    return { mapID = 1, x = .7, y = .8, title = title, subtext = "Collect the required items.",
-        guideProvider = provider or "polestar", semanticKind = "quest", semanticQuestID = 9,
-        iconHintKind = "quest", iconHintQuestID = 9 }
+    return {
+        mapID = 1,
+        x = .7,
+        y = .8,
+        title = title,
+        subtext = "Collect the required items.",
+        guideProvider = provider or "polestar",
+        semanticKind = "quest",
+        semanticQuestID = 9,
+        iconHintKind = "quest",
+        iconHintQuestID = 9
+    }
 end
 local finalPlan = function(context) return { walk(context.target) } end
 -- Follow the precise goal identified by Polestar even when two quests share
@@ -84,10 +105,19 @@ do
     local goals = r.Engine.GetStepView(1).goals
     local wp = r.Engine.GetWaypoint()
     local previous = goals[2]
-    goals[2] = { index = 2, t = "turnin", quest = 10, text = "Turn in 'Another Quest'", npcName = "Baine",
-        status = "active", map = wp.map, x = wp.x, y = wp.y }
+    goals[2] = {
+        index = 2,
+        t = "turnin",
+        quest = 10,
+        text = "Turn in 'Another Quest'",
+        npcName = "Baine",
+        status = "active",
+        map = wp.map,
+        x = wp.x,
+        y = wp.y
+    }
     local identity
-    for _, index in ipairs({1, 2}) do
+    for _, index in ipairs({ 1, 2 }) do
         wp.goalIndex = index
         fixture.fire("STEP_UPDATED"); fixture.drain()
         local goal = assert(fixture.provider.extractTarget())
@@ -96,22 +126,77 @@ do
         local title = index == 1 and "Accept 'The Journal'" or "Turn in 'Another Quest'"
         local npc = index == 1 and "Talk to Leona" or "Talk to Baine"
         assert(shown.carrierTitle == title and shown.overlayTitle == title and shown.pinpointSubtext == npc)
-        assert(queue.mirrorTitle == title and queue.pinpointSubtext == npc and queue.iconHintQuestID == goal.semanticQuestID)
+        assert(queue.mirrorTitle == title and queue.pinpointSubtext == npc and
+            queue.iconHintQuestID == goal.semanticQuestID)
         assert(goal.semanticQuestID == goals[index].quest and goal.guideStepIdentity ~= identity)
         identity = goal.guideStepIdentity
     end
     wp.goalIndex, goals[2] = 1, previous
     fixture.fire("STEP_UPDATED"); fixture.drain()
 end
+
+-- A named quest object supplies the interaction for both hand-ins and pickups.
+-- Changing the goal at the same coordinates still refreshes the quest display.
+do
+    local presentation = NS.Internal.PolestarPresentation
+    local wp = r.Engine.GetWaypoint()
+    local originalGoal = wp.goalIndex
+    local object = { kind = "object", id = 21, name = "The Lockbox", goals = { 1, 2 } }
+    local goals = {
+        { t = "turnin", quest = 19, text = "Turn in 'The Letter'", detail = "at The Lockbox" },
+        { t = "accept", quest = 20, text = "Accept 'The Reply'",   detail = "from The Lockbox" },
+    }
+    for index, goal in ipairs(goals) do
+        goal.index, goal.group, goal.status = index, 1, "active"
+        goal.map, goal.x, goal.y = wp.map, wp.x, wp.y
+    end
+    local original = replaceMethod(r.Engine, "GetStepView", function(index)
+        return { index = index, goals = goals, groups = { object } }
+    end)
+
+    local identity
+    for index, status in ipairs({ "Complete", "Available" }) do
+        wp.goalIndex = index
+        fixture.fire("WAYPOINT_CHANGED"); fixture.drain()
+        local destination = assert(fixture.provider.extractTarget())
+        local goal = goals[index]
+        assert(destination.guideStepIdentity ~= identity and destination.destinationName == "The Lockbox"
+            and destination.destinationKind == "object" and destination.destinationAction == goal.t)
+        identity = destination.guideStepIdentity
+        questState = status
+        local record, shown = run(destination, finalPlan)
+        local queue = NS.RouteQueueInternal.ResolveGuideFinalProjectionSnapshot(record)
+        assert(shown.overlayTitle == goal.text and shown.pinpointSubtext == "Click The Lockbox"
+            and shown.semanticQuestID == goal.quest and overlay.ResolveSnapshotIconSpec(shown).key == status .. "Quest")
+        assert(queue.semanticQuestID == goal.quest and queue.pinpointSubtext == shown.pinpointSubtext)
+    end
+    wp.goalIndex, r.Engine.GetStepView = originalGoal, original
+    fixture.fire("WAYPOINT_CHANGED"); fixture.drain()
+
+    local goal = { t = "accept", quest = 20, text = "Accept 'The Reply'", detail = "Search inside the cellar." }
+    local unnamed = assert(presentation.Resolve(r, goal, { kind = "object", id = 21 }))
+    assert(unnamed.context == goal.detail and unnamed.destinationName == nil)
+
+    local starter = { t = "collect", index = 1, group = 1, starterOf = 2, starter = { item = "Sealed Letter" } }
+    local _, folded = presentation.GoalFacts(r, { goals = { starter, goal }, groups = { object } }, starter)
+    assert(folded.questID == 20 and folded.context == "Collect Sealed Letter to start this quest.")
+    assert(folded.destinationName == nil, "Item starter was treated as an object handoff")
+end
+
 for _, provider in ipairs({ "polestar", "questierouter", "zygor", "dugi", "rxp", "apr", "wowpro" }) do
     for _, status in ipairs({ "Available", "Incomplete", "Complete" }) do
         questState = status
         local goal = target(status .. " quest in the area", provider)
         local record, output = run(goal, finalPlan)
-        assert(#record.legs == 1 and record.currentLeg.routeLegKind == "destination", "Final walk remained a carrier or duplicated the destination")
-        assert(record.currentLeg.polestarKind == "walk" and record.currentLeg.routeTravelType == nil, "Destination promotion discarded walking or retained travel presentation")
-        assert(output.iconHintKind == "quest" and output.iconHintQuestID == 9 and output.semanticQuestID == 9, "Quest ownership lost: " .. provider)
-        assert(output.carrierTitle == goal.title and output.overlayTitle == goal.title and output.pinpointSubtext == goal.subtext, "Final arrow/plaque text was replaced by walking instructions")
+        assert(#record.legs == 1 and record.currentLeg.routeLegKind == "destination",
+            "Final walk remained a carrier or duplicated the destination")
+        assert(record.currentLeg.polestarKind == "walk" and record.currentLeg.routeTravelType == nil,
+            "Destination promotion discarded walking or retained travel presentation")
+        assert(output.iconHintKind == "quest" and output.iconHintQuestID == 9 and output.semanticQuestID == 9,
+            "Quest ownership lost: " .. provider)
+        assert(
+            output.carrierTitle == goal.title and output.overlayTitle == goal.title and
+            output.pinpointSubtext == goal.subtext, "Final arrow/plaque text was replaced by walking instructions")
         assert(overlay.ResolveSnapshotIconSpec(output).key == status .. "Quest", "Wrong actual quest icon: " .. status)
         assert(record.currentLeg.x == goal.x and record.currentLeg.y == goal.y, "Exact destination changed")
         local projected = NS.RouteQueueInternal.ResolveGuideFinalProjectionSnapshot(record)
@@ -161,13 +246,29 @@ backend.PollNavigationLeg(record)
 assert(record.currentLeg.polestarPath, "Final destination lost fixed walking path")
 local oldUID, generation, oldLeg = routing.carrierState.uid, record._routeAcceptedPlanGeneration, record.currentLeg
 NS.RecomputeCarrier()
-assert(record.currentLeg == oldLeg and routing.carrierState.uid == oldUID and record._routeAcceptedPlanGeneration == generation,
+assert(
+    record.currentLeg == oldLeg and routing.carrierState.uid == oldUID and
+    record._routeAcceptedPlanGeneration == generation,
     "Unchanged fixed path replaced the accepted destination or carrier: " .. tostring(record.currentLeg == oldLeg)
-        .. "/" .. tostring(routing.carrierState.uid == oldUID) .. "/" .. tostring(record._routeAcceptedPlanGeneration) .. "/" .. tostring(generation))
-assert(queries == 1 and routing.presentationState.iconHintKind == "quest", "Fixed path churned searches or reverted quest presentation")
+    ..
+    "/" ..
+    tostring(routing.carrierState.uid == oldUID) ..
+    "/" .. tostring(record._routeAcceptedPlanGeneration) .. "/" .. tostring(generation))
+assert(queries == 1 and routing.presentationState.iconHintKind == "quest",
+    "Fixed path churned searches or reverted quest presentation")
 
-local expected = { walk = "travel", fly = "taxi", boat = "ship", zeppelin = "zeppelin", airship = "airship", tram = "travel",
-    portal = "portal", hearth = "hearth", teleport = "travel", lift = "travel" }
+local expected = {
+    walk = "travel",
+    fly = "taxi",
+    boat = "ship",
+    zeppelin = "zeppelin",
+    airship = "airship",
+    tram = "travel",
+    portal = "portal",
+    hearth = "hearth",
+    teleport = "travel",
+    lift = "travel"
+}
 for kind, icon in pairs(expected) do
     local position = r.Compat.GetPlayerWorldPosition
     -- A standalone lift starts on its boarding deck; a remote lift would
@@ -175,12 +276,20 @@ for kind, icon in pairs(expected) do
     -- when the player is more than 30 yards from that deck.
     if kind == "lift" then r.Compat.GetPlayerWorldPosition = function() return 1, 100, 100 end end
     record, output = run(target("Final quest"), function(context)
-        return { { kind = kind, from = world(1, .1, .1), to = world(1, .4, .4),
-            item = kind == "hearth" and 6948 or nil, spell = kind == "teleport" and 99 or nil,
-            label = "Intermediate " .. kind, stops = { { id = 123 } } }, walk(context.target) }
+        return { {
+            kind = kind,
+            from = world(1, .1, .1),
+            to = world(1, .4, .4),
+            item = kind == "hearth" and 6948 or nil,
+            spell = kind == "teleport" and 99 or nil,
+            label = "Intermediate " .. kind,
+            stops = { { id = 123 } }
+        }, walk(context.target) }
     end)
-    assert(output.iconHintKind == icon and overlay.ResolveSnapshotIconSpec(output), "Unsupported intermediate icon: " .. kind)
-    assert(output.overlayTitle == "Intermediate " .. kind and output.pinpointSubtext == nil, "Intermediate leg inherited final quest instructions")
+    assert(output.iconHintKind == icon and overlay.ResolveSnapshotIconSpec(output),
+        "Unsupported intermediate icon: " .. kind)
+    assert(output.overlayTitle == "Intermediate " .. kind and output.pinpointSubtext == nil,
+        "Intermediate leg inherited final quest instructions")
     r.Compat.GetPlayerWorldPosition = position
     record.currentLegIndex, record.currentLeg = 2, record.legs[2]
     NS.RecomputeCarrier()
@@ -189,10 +298,15 @@ end
 
 for _, kind in ipairs({ "dungeon", "raid", "delve", "bountiful_delve" }) do
     local goal = target("Quest inside an instance"); goal.mapID = 2
-    local intent = { kind = "instance", travelType = kind, instanceName = "Fixture instance",
-        entrance = { mapID = 1, x = .3, y = .4 } }
+    local intent = {
+        kind = "instance",
+        travelType = kind,
+        instanceName = "Fixture instance",
+        entrance = { mapID = 1, x = .3, y = .4 }
+    }
     record, output = run(goal, finalPlan, intent)
-    assert(#record.legs == 2 and record.currentLeg.kind == "entrance" and record.currentLeg.polestarKind == "walk", "Entrance walk was duplicated or lost navigation")
+    assert(#record.legs == 2 and record.currentLeg.kind == "entrance" and record.currentLeg.polestarKind == "walk",
+        "Entrance walk was duplicated or lost navigation")
     assert(output.iconHintKind == kind and overlay.ResolveSnapshotIconSpec(output), "Wrong instance icon: " .. kind)
     assert(record.legs[2].mapID == 2 and record.legs[2].x == goal.x, "Original instance destination was lost")
     backend.PollNavigationLeg(record)
@@ -203,7 +317,8 @@ for _, kind in ipairs({ "dungeon", "raid", "delve", "bountiful_delve" }) do
     record, output = run(goal, function(context)
         return { { kind = "portal", from = world(1, .1, .1), to = context.target, label = "Take the portal" } }
     end, intent)
-    assert(#record.legs == 3 and record.legs[1].kind == "portal" and output.iconHintKind == "portal", "Entrance classification overwrote a portal transition")
+    assert(#record.legs == 3 and record.legs[1].kind == "portal" and output.iconHintKind == "portal",
+        "Entrance classification overwrote a portal transition")
     record.currentLegIndex, record.currentLeg = 2, record.legs[2]; NS.RecomputeCarrier()
     assert(routing.presentationState.iconHintKind == kind, "Entrance after portal lost instance type")
     record = run(goal, function() return nil end, intent)
@@ -222,19 +337,46 @@ assert(#record.legs == 2 and record.legs[1].routeLegKind == "carrier" and record
     "A projected endpoint on a different map was promoted to the exact destination")
 for action, icon in pairs({ tram = "travel", sethome = "inn" }) do
     local fact = NS.Internal.PolestarPresentation.Resolve(r, { t = action, text = "Guide instruction" })
-    local goal = { mapID = 1, x = .7, y = .8, title = fact.title, semanticKind = "travel", semanticTravelType = fact.travelType }
+    local goal = {
+        mapID = 1,
+        x = .7,
+        y = .8,
+        title = fact.title,
+        semanticKind = "travel",
+        semanticTravelType = fact
+            .travelType
+    }
     record, output = run(goal, finalPlan)
-    assert(output.iconHintKind == icon and overlay.ResolveSnapshotIconSpec(output), "Unsupported guide travel semantics: " .. action)
+    assert(output.iconHintKind == icon and overlay.ResolveSnapshotIconSpec(output),
+        "Unsupported guide travel semantics: " .. action)
 end
-local services = { trainer = "gossip_poi", class = "gossip_poi", weapon = "gossip_poi", repair = "npc_repair",
-    reagents = "npc_vendor", vendor = "npc_vendor", food = "npc_vendor", general = "npc_vendor", arrows = "npc_vendor",
-    bullets = "npc_vendor", ranged = "npc_vendor", innkeeper = "npc_innkeeper", bank = "npc_banker", mailbox = "npc_mailbox",
-    auction = "npc_auctioneer", flight = "npc_flightmaster", flightmaster = "npc_flightmaster", stable = "npc_stable_master" }
+local services = {
+    trainer = "gossip_poi",
+    class = "gossip_poi",
+    weapon = "gossip_poi",
+    repair = "npc_repair",
+    reagents = "npc_vendor",
+    vendor = "npc_vendor",
+    food = "npc_vendor",
+    general = "npc_vendor",
+    arrows = "npc_vendor",
+    bullets = "npc_vendor",
+    ranged = "npc_vendor",
+    innkeeper = "npc_innkeeper",
+    bank = "npc_banker",
+    mailbox = "npc_mailbox",
+    auction = "npc_auctioneer",
+    flight = "npc_flightmaster",
+    flightmaster = "npc_flightmaster",
+    stable = "npc_stable_master"
+}
 for service, icon in pairs(services) do
     assert(NS.Internal.PolestarProvider.RoutePoint({ map = 1, x = 70, y = 80, stop = service }, "Service"))
     local metadata = NS.manual.metadata
-    record, output = run({ mapID = 1, x = .7, y = .8, title = "Service", searchKind = metadata.searchKind }, finalPlan, nil, true)
-    assert(output.iconHintKind == icon and overlay.ResolveSnapshotIconSpec(output), "Unsupported service icon: " .. service)
+    record, output = run({ mapID = 1, x = .7, y = .8, title = "Service", searchKind = metadata.searchKind }, finalPlan,
+        nil, true)
+    assert(output.iconHintKind == icon and overlay.ResolveSnapshotIconSpec(output),
+        "Unsupported service icon: " .. service)
 end
 print("Polestar final quest icons, text, queue, fixed walking, intermediate travel and instance entrances passed")
 

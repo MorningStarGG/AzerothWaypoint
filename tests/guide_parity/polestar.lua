@@ -14,17 +14,29 @@ end
 
 return function(f, guide, client)
     local state = { manual = {}, skipped = {}, whenPassed = {}, views = {}, unavailable = {}, lost = {}, pinnedQuests = {} }
-    local ns = { L = setmetatable({}, { __index = function(_, k) return k end }), GuideTexts = {},
-        RegisterDefaults = noop, RegisterMigration = noop, RegisterEvent = noop, OnInit = noop, OnLogin = noop,
-        On = noop, Off = noop,
-        Fire = noop, CharState = function() return state end, Moment = function() return 0 end,
-        Get = function(key) if key == "behavior.trainReminder" then return "off" end; return false end,
+    local ns = {
+        L = setmetatable({}, { __index = function(_, k) return k end }),
+        GuideTexts = {},
+        RegisterDefaults = noop,
+        RegisterMigration = noop,
+        RegisterEvent = noop,
+        OnInit = noop,
+        OnLogin = noop,
+        On = noop,
+        Off = noop,
+        Fire = noop,
+        CharState = function() return state end,
+        Moment = function() return 0 end,
+        Get = function(key)
+            if key == "behavior.trainReminder" then return "off" end; return false
+        end,
         Names = { NPC = noop, Npc = noop, Quest = noop, Item = noop, Spell = noop, Object = noop },
         Quoted = function(text) return "'" .. text .. "'" end,
     }
     ns.Compat = {
         GetPlayerInfo = function() return { level = 10, faction = "Horde", class = "SHAMAN", race = "Tauren" } end,
-        IsOnQuest = C_QuestLog.IsOnQuest, IsQuestCompleted = C_QuestLog.IsQuestFlaggedCompleted,
+        IsOnQuest = C_QuestLog.IsOnQuest,
+        IsQuestCompleted = C_QuestLog.IsQuestFlaggedCompleted,
         IsQuestReadyForTurnIn = C_QuestLog.ReadyForTurnIn,
         GetQuestObjectives = C_QuestLog.GetQuestObjectives,
         GetQuestTitle = C_QuestLog.GetTitleForQuestID,

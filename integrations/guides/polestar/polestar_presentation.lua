@@ -201,19 +201,27 @@ function P.Resolve(runtime, goal, group)
         title = string.format("%s (%d/%d)", title, goal.progress.cur or 0, goal.progress.max)
     end
     local context, source
+    local groupKind = group and group.kind
+    local groupName = group and P.Text(group.name)
+    local npcName = P.Text(goal.npcName) or (groupKind == "npc" and groupName or nil)
+    local handoff = action == "accept" or action == "turnin"
+    -- The native group identifies the actor. Direct hand-in text describes
+    -- quest-log behavior, and a folded starter still tells you to get the item.
+    local objectName = handoff and not npcName and not goal.starterOf
+        and groupKind == "object" and groupName or nil
     local candidates = {}
     local function add(text)
         for _, paragraph in ipairs(P.Paragraphs(text)) do candidates[#candidates + 1] = paragraph end
     end
-    if (action == "accept" or action == "turnin") and (goal.npcName or group and group.kind == "npc") then
-        add("Talk to " .. (goal.npcName or group.name or ""))
+    if handoff and npcName and not goal.starterOf then
+        add("Talk to " .. npcName)
     end
     add(goal.detail); add(goal.note); add(goal.unavailableText); add(goal.noticeText)
     add(goal.hearthText); add(goal.purposeText); add(goal.keptGreyText); add(goal.directText)
     for _, method in ipairs(instructionHelpers) do add(P.Call(runtime.UI, method, goal)) end
     if goal.useItem then add("Use " .. goal.useItem) end
     local notes, seen = {}, {}
-    local location = group and group.kind == "here" and P.Text(group.name) or nil
+    local location = groupKind == "here" and groupName or nil
     for _, text in ipairs(candidates) do
         local clean = Common.TrimLocationSuffix(text, location)
         if clean and not Common.LocationOnly(clean, location) and not Common.RepeatsAction(clean, title, location)
@@ -222,13 +230,18 @@ function P.Resolve(runtime, goal, group)
             notes[#notes + 1] = { text = clean, kind = "tip", status = "passive", fullHeight = true }
         end
     end
-    if notes[1] then context, source = notes[1].text, "native_instruction" end
+    if objectName then
+        local click = objectName:lower():match("^the%s") and "Click " or "Click the "
+        context, source = click .. objectName, "native_quest_object"
+    elseif notes[1] then
+        context, source = notes[1].text, "native_instruction"
+    end
     return { title = title, context = context, action = action, travelType = travel[action],
-        destinationName = P.Text(goal.npcName) or group and (group.kind == "npc" or group.kind == "here") and P.Text(group.name),
-        destinationKind = goal.npcName and "npc" or group and group.kind,
+        destinationName = npcName or objectName or location,
+        destinationKind = npcName and "npc" or groupKind,
         questID = goal.quest, status = goal.status == "done" and "complete" or goal.status == "skipped" and "skipped" or "incomplete",
         tips = notes, titleSource = "native_goal", contextSource = source,
-        suppression = #candidates > 0 and #notes == 0 and "repeated_or_location" or nil }
+        suppression = not context and #candidates > 0 and "repeated_or_location" or nil }
 end
 
 function P.GoalFacts(runtime, view, goal)
