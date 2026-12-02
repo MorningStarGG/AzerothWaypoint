@@ -13,9 +13,20 @@ return function(addon)
     defaults("Navigator", { Resume = noop, Stop = noop })
     defaults("Corpse", { Lead = noop })
     defaults("QuestArrow", { Route = noop })
-    defaults("WaypointPrompt", { OnWaypointChanged = noop, ShowQuest = noop,
-        Answer = noop, IsQuestShown = function() return false end, Hide = noop, Settle = noop,
-        OnQuestSpotChanged = noop, OnTripStarted = noop })
+    defaults("Options", { Get = function() return "off" end })
+    defaults("WaypointPrompt", {
+        OnWaypointChanged = noop,
+        ShowQuest = noop,
+        Answer = noop,
+        IsQuestShown = function() return false end,
+        Hide = noop,
+        Settle = noop,
+        OnQuestChanged = noop,
+        OnQuestSpotChanged = noop,
+        Following = noop,
+        PickQuest = noop,
+        OnTripStarted = noop
+    })
     defaults("MultiRoute", { Run = function(_, work, done) return done(work(noop)) end })
     addon.GetCorpseTarget = addon.GetCorpseTarget or noop
     addon.HasNodeName = addon.HasNodeName or function() return false end

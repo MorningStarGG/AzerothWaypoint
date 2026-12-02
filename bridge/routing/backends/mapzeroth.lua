@@ -37,8 +37,10 @@ local NAVIGATION_REQUIRED = {
     { "WaypointPrompt", "OnWaypointChanged" }, { "WaypointPrompt", "ShowQuest" },
     { "WaypointPrompt", "Answer" }, { "WaypointPrompt", "IsQuestShown" },
     { "WaypointPrompt", "Hide" }, { "WaypointPrompt", "Settle" },
-    { "WaypointPrompt", "OnQuestSpotChanged" }, { "WaypointPrompt", "OnTripStarted" },
-    { "Corpse",         "Lead" }, { "GetCorpseTarget" }, { "QuestArrow", "Route" },
+    { "WaypointPrompt", "OnQuestChanged" }, { "WaypointPrompt", "OnQuestSpotChanged" },
+    { "WaypointPrompt", "Following" }, { "WaypointPrompt", "PickQuest" }, { "WaypointPrompt", "OnTripStarted" },
+    { "Options", "Get" },
+    { "Corpse",  "Lead" }, { "GetCorpseTarget" }, { "QuestArrow", "Route" },
     { "Navigator",  "Resume" }, { "Navigator", "Stop" }, { "MultiRoute", "Run" },
     { "Navigation", "IsActive" },
 }
@@ -843,6 +845,7 @@ NS.RoutingBackend_Mapzeroth = backend
 local walkingStates = setmetatable({}, { __mode = "k" })
 
 local MOVEMENT_ADVANCE_YARDS = 55
+local DESTINATION_ARRIVAL_YARDS = 15
 local COORD_EPSILON = 0.0005
 local MAGE_TOWER_NODE = "STORMWIND_MAGE_TOWER_ENTRANCE"
 local function ForeverSanctumCrossing(step)
@@ -1106,17 +1109,39 @@ local function ApplyFinalMetadata(leg, request)
     end
 end
 
-local function AppendExactDestination(legs, request)
+-- PlaceAt can put a zone-map pin on the city map before planning. Only the
+-- actual terminal movement to that placed node may represent both points.
+local function IsProjectedDestination(leg, request, placed)
+    local final = request.final
+    if not leg or not placed or leg.mapID == final.mapID or leg.mapID ~= placed.mapID
+        or placed.id == nil or leg.mapzerothNodeID ~= placed.id
+        or (leg.kind ~= "walk" and leg.kind ~= "fly")
+        or leg.arrivalGate or leg.sanctumCrossing or leg.specialAction or request.instanceRouteIntent
+        or (request.finalMetadata and request.finalMetadata.navigationHeight ~= nil)
+        or not RouteSpecials.SameWalkingEndpoint(leg, placed) then
+        return false
+    end
+    local mapType = Enum and Enum.UIMapType and Enum.UIMapType.Zone
+    if not mapType or not C_Map or not C_Map.GetMapInfo or not C_Map.GetMapInfoAtPosition then return false end
+    local parent = C_Map.GetMapInfo(final.mapID)
+    local child = C_Map.GetMapInfoAtPosition(final.mapID, final.x, final.y)
+    return parent and child and parent.mapType == mapType and child.mapType == mapType
+        and child.mapID == placed.mapID and RouteSpecials.SameWalkingEndpoint(leg, final, nil, nil, true)
+end
+
+local function AppendExactDestination(legs, request, placed)
     local final, last = request.final, legs[#legs]
     local sameEndpoint = type(last) == "table" and not last.sanctumCrossing and (last.kind == "walk"
         and RouteSpecials.SameWalkingEndpoint(last, final)
         or last.kind ~= "walk" and CoordsMatch(last.mapID, last.x, last.y, final.mapID, final.x, final.y, COORD_EPSILON))
-    if sameEndpoint then
+    local projected = not sameEndpoint and IsProjectedDestination(last, request, placed)
+    if sameEndpoint or projected then
         last.routeLegKind = "destination"
         last.title = final.title or last.title
         if MOVEMENT[last.kind] then
             last.routeTravelType = nil
-            if last.kind == "walk" then last.mapID, last.x, last.y = final.mapID, final.x, final.y end
+            if projected or last.kind == "walk" then last.mapID, last.x, last.y = final.mapID, final.x, final.y end
+            if projected then last.arrivalRadius = DESTINATION_ARRIVAL_YARDS end
         end
         ApplyFinalMetadata(last, request)
         return
@@ -1124,7 +1149,7 @@ local function AppendExactDestination(legs, request)
     local leg = RouteSpecials.MakeDestinationLeg("mapzeroth", final.mapID, final.x, final.y, final.title or request
         .title)
     leg.routeTravelType = request.instanceRouteIntent and request.instanceRouteIntent.travelType or nil
-    leg.arrivalRadius = 15
+    leg.arrivalRadius = DESTINATION_ARRIVAL_YARDS
     ApplyFinalMetadata(leg, request)
     legs[#legs + 1] = leg
 end
@@ -1177,7 +1202,7 @@ local function PlanRoute(record, mapID, x, y, title)
         end
     end
     if #legs == 0 then return ReportFailure(record, "mapzeroth_invalid_steps_fallback") end
-    AppendExactDestination(legs, request)
+    AppendExactDestination(legs, request, result.destination)
     MarkFinalTaxiLegs(legs)
     record.backend = "mapzeroth"
     record._mapzerothRoadPreference = result.roadPreference
@@ -1355,6 +1380,63 @@ end
 
 local function Pack(...) return { n = select("#", ...), ... } end
 
+local function QuestFollowSuppressed()
+    return (UnitIsDeadOrGhost and UnitIsDeadOrGhost("player"))
+        or (NS.IsInternalSuperTrackMutation and NS.IsInternalSuperTrackMutation())
+end
+
+local function RunQuestPrompt(guard, mode, callback, ...)
+    local previous = guard.questPickMode
+    if previous == mode then return callback(...) end
+    guard.questPickMode = mode
+    local ok, result = pcall(callback, ...)
+    guard.questPickMode = previous
+    if not ok then error(result, 0) end
+    return result
+end
+
+local function IsNewNativeHandIn(following)
+    if not following or not C_SuperTrack or not C_SuperTrack.GetSuperTrackedQuestID
+        or not C_QuestLog or not C_QuestLog.IsQuestFlaggedCompleted then
+        return false
+    end
+    local questID = C_SuperTrack.GetSuperTrackedQuestID()
+    return questID and questID ~= 0 and questID ~= following.questID
+        and C_QuestLog.IsQuestFlaggedCompleted(following.questID)
+end
+
+local function InstallQuestPromptGuards(addon, guard)
+    local prompt = addon.WaypointPrompt
+    local questChanged, questSpotChanged, pickQuest = prompt.OnQuestChanged, prompt.OnQuestSpotChanged, prompt.PickQuest
+    prompt.PickQuest = function(self, questID, mode, ...)
+        local pickMode = guard.questPickMode or mode
+        if pickMode ~= "off" then return pickQuest(self, questID, pickMode, ...) end
+    end
+    prompt.OnQuestChanged = function(self, ...)
+        local mode
+        if ownsNativeNavigation and QuestFollowSuppressed() then
+            mode = "off"
+        elseif guard.oldHandInAt then
+            local following, _, handedInAt = self:Following()
+            if handedInAt == guard.oldHandInAt and not IsNewNativeHandIn(following) then
+                mode = addon.Options:Get("autoQuestRoute")
+            end
+        end
+        local result = RunQuestPrompt(guard, mode, questChanged, self, ...)
+        if guard.oldHandInAt and select(3, self:Following()) ~= guard.oldHandInAt then guard.oldHandInAt = nil end
+        return result
+    end
+    prompt.OnQuestSpotChanged = function(self, ...)
+        local following, waiting = self:Following()
+        local stale = waiting and waiting == guard.oldWaiting
+        -- Mapzeroth can still resolve a fresh selection while AWP owns the
+        -- route. Its earlier native trip and deferred picks have expired.
+        if ownsNativeNavigation and (following or not waiting or stale) then return end
+        if stale and not following then return end
+        return RunQuestPrompt(guard, stale and "off" or nil, questSpotChanged, self, ...)
+    end
+end
+
 local function InstallNativeNavigationGuards(addon)
     if installedGuards[addon] then return true end
     local missing = MissingCapability(addon, NAVIGATION_REQUIRED)
@@ -1380,16 +1462,11 @@ local function InstallNativeNavigationGuards(addon)
         if ownsNativeNavigation then return end
         return waypointChanged(...)
     end
-    local questSpotChanged = prompt.OnQuestSpotChanged
-    prompt.OnQuestSpotChanged = function(...)
-        if ownsNativeNavigation then return end
-        return questSpotChanged(...)
-    end
+    InstallQuestPromptGuards(addon, guard)
     local showQuest, answer = prompt.ShowQuest, prompt.Answer
     local offeredQuestID
     prompt.ShowQuest = function(self, quest, ...)
-        if ownsNativeNavigation and ((UnitIsDeadOrGhost and UnitIsDeadOrGhost("player"))
-                or (NS.IsInternalSuperTrackMutation and NS.IsInternalSuperTrackMutation())
+        if ownsNativeNavigation and (QuestFollowSuppressed()
                 or NS.Internal.BlizzardTakeovers.IsQuestRouteCurrent(quest.questID, "mapzeroth")) then
             return
         end
@@ -1470,6 +1547,11 @@ function backend.RefreshNativeNavigationOwnership()
     if ownsNativeNavigation == enabled then return true end
     ownershipGeneration = ownershipGeneration + 1
     ownsNativeNavigation = enabled
+    -- OnTripStarted clears the followed trip. The prompt keeps its pending
+    -- pick and hand-in window separately, so retire those at this boundary.
+    local guard = installedGuards[addon]
+    local _, waiting, handedInAt = addon.WaypointPrompt:Following()
+    guard.oldWaiting, guard.oldHandInAt = waiting, handedInAt
     if enabled then
         Call(addon.WaypointPrompt, "Hide")
         local ok, active = Call(addon.Navigation, "IsActive")
@@ -1478,6 +1560,8 @@ function backend.RefreshNativeNavigationOwnership()
         -- remembered quest even if there was no active navigator to stop.
         Call(addon.WaypointPrompt, "OnTripStarted", nil)
     else
+        local ok, questShown = Call(addon.WaypointPrompt, "IsQuestShown")
+        if ok and questShown then Call(addon.WaypointPrompt, "Hide") end
         Call(addon.WaypointPrompt, "Settle")
     end
     return true

@@ -6,17 +6,32 @@ NS.GetPlayerMapPosition = function() return 1, .1, .1 end
 NS.GetWorldPositionFromMapCoords = function(_, x, y) return 1, x * 1000, y * 1000 end
 NS.GetPlayerWaypointDistance = function() return 1000 end
 MapzerothAddon.Journey.PlanEntry = function()
-    return { steps = { { method = "walk", text = "Walk to goal", path = {
-        { mapID = 1, x = .1, y = .1 }, { mapID = 1, x = .9, y = .1 },
-    } } } }
+    return {
+        steps = { {
+            method = "walk",
+            text = "Walk to goal",
+            path = {
+                { mapID = 1, x = .1, y = .1 }, { mapID = 1, x = .9, y = .1 },
+            }
+        } }
+    }
 end
 assert(loadfile("bridge/routing/backends/mapzeroth.lua"))()
 local backend = NS.RoutingBackend_Mapzeroth
 assert(loadfile("tests/planner_attempt_fixture.lua"))().Install(backend)
 for _, provider in ipairs({ "zygor", "dugi", "rxp", "polestar", "apr", "wowpro" }) do
-    local target = { mapID = 1, x = .9, y = .1, title = "Collect Journal", subtext = "Loot the chest.",
-        guideProvider = provider, semanticKind = "quest", semanticQuestID = 9,
-        iconHintKind = "quest", iconHintQuestID = 9 }
+    local target = {
+        mapID = 1,
+        x = .9,
+        y = .1,
+        title = "Collect Journal",
+        subtext = "Loot the chest.",
+        guideProvider = provider,
+        semanticKind = "quest",
+        semanticQuestID = 9,
+        iconHintKind = "quest",
+        iconHintQuestID = 9
+    }
     local record = {}
     for key, value in pairs(target) do record[key] = value end
     record.backend, record.type, record.authority, record.target = "mapzeroth", "guide", "guide", target
@@ -33,7 +48,8 @@ for _, provider in ipairs({ "zygor", "dugi", "rxp", "polestar", "apr", "wowpro" 
     record.currentLegIndex, record.currentLeg = #record.legs, record.legs[#record.legs]
     NS.RecomputeCarrier()
     output = routing.presentationState
-    assert(output.carrierTitle == target.title and output.overlayTitle == target.title and output.pinpointSubtext == target.subtext)
+    assert(output.carrierTitle == target.title and output.overlayTitle == target.title and
+    output.pinpointSubtext == target.subtext)
     assert(output.iconHintKind == "quest" and output.semanticQuestID == 9)
     assert(record.currentLeg.x == .9 and record.currentLeg.y == .1)
 end
@@ -42,21 +58,40 @@ end
 do
     local oldRoads, oldPlan = MapzerothAddon.RoadData, MapzerothAddon.Journey.PlanEntry
     MapzerothAddon.RoadData = nil
-    local goal = { mapID = 1, x = .9, y = .1, title = "Turn in 'Journey into Thunder Bluff'",
-        subtext = "Talk to Cairne Bloodhoof", guideProvider = "questierouter",
-        semanticKind = "quest", semanticQuestID = 9, iconHintKind = "quest", iconHintQuestID = 9 }
+    local goal = {
+        mapID = 1,
+        x = .9,
+        y = .1,
+        title = "Turn in 'Journey into Thunder Bluff'",
+        subtext = "Talk to Cairne Bloodhoof",
+        guideProvider = "questierouter",
+        semanticKind = "quest",
+        semanticQuestID = 9,
+        iconHintKind = "quest",
+        iconHintQuestID = 9
+    }
     local function plan(offset, corner)
         MapzerothAddon.Journey.PlanEntry = function()
-            local path = {{mapID = 1, x = .1, y = .1}}
-            if corner then path[#path + 1] = {mapID = 1, x = .5, y = .3} end
-            path[#path + 1] = {mapID = 1, x = .9, y = .1 + offset}
-            return {steps = {{method = "walk", text = "Walk to goal", path = path}}}
+            local path = { { mapID = 1, x = .1, y = .1 } }
+            if corner then path[#path + 1] = { mapID = 1, x = .5, y = .3 } end
+            path[#path + 1] = { mapID = 1, x = .9, y = .1 + offset }
+            return { steps = { { method = "walk", text = "Walk to goal", path = path } } }
         end
-        local record = {backend = "mapzeroth", type = "guide", authority = "guide", target = goal,
-            mapID = 1, x = goal.x, y = goal.y, title = goal.title, guideProvider = goal.guideProvider}
+        local record = {
+            backend = "mapzeroth",
+            type = "guide",
+            authority = "guide",
+            target = goal,
+            mapID = 1,
+            x = goal.x,
+            y = goal.y,
+            title = goal.title,
+            guideProvider = goal.guideProvider
+        }
         routing.guideRouteState, routing.manualAuthority = record, nil
         backend.PlanRoute(record, 1, goal.x, goal.y, goal.title)
-        assert(record._fixtureResult.status == "success", "Mapzeroth fixture failed: " .. tostring(record._fixtureResult.reason))
+        assert(record._fixtureResult.status == "success",
+            "Mapzeroth fixture failed: " .. tostring(record._fixtureResult.reason))
         NS.RecomputeCarrier()
         return record, routing.presentationState
     end
@@ -77,3 +112,4 @@ do
     MapzerothAddon.RoadData, MapzerothAddon.Journey.PlanEntry = oldRoads, oldPlan
 end
 print("Mapzeroth fixed road arrow/plaque/overlay/queue output and final quest presentation passed")
+return { NS = NS, routing = routing, backend = backend }

@@ -60,13 +60,17 @@ end
 -- Final-walk reconciliation is shared by planner adapters. Prefer the copied
 -- world goal used by the search over a lossy world-to-map round trip. Callers
 -- retain transport actions, required stops and the exact requested map point.
-function RouteSpecials.SameWalkingEndpoint(point, destination, worldPoint, worldDestination)
+-- A planner that verified both map identities may require a world projection
+-- to compare different maps. Local coordinates alone cannot prove that match.
+function RouteSpecials.SameWalkingEndpoint(point, destination, worldPoint, worldDestination, allowMapProjection)
     if type(point) ~= "table" or type(destination) ~= "table"
-        or not EndpointNumber(point.mapID) or not EndpointNumber(destination.mapID) or point.mapID ~= destination.mapID
+        or not EndpointNumber(point.mapID) or not EndpointNumber(destination.mapID)
         or not EndpointNumber(point.x) or not EndpointNumber(point.y)
         or not EndpointNumber(destination.x) or not EndpointNumber(destination.y) then
         return false
     end
+    local sameMap = point.mapID == destination.mapID
+    if not sameMap and not allowMapProjection then return false end
     if type(worldPoint) == "table" and type(worldDestination) == "table" then
         if EndpointNumber(worldPoint.z) and EndpointNumber(worldDestination.z)
             and math.abs(worldPoint.z - worldDestination.z) > 0.1 then
@@ -75,7 +79,7 @@ function RouteSpecials.SameWalkingEndpoint(point, destination, worldPoint, world
         return SameWorldEndpoint(worldPoint.c, worldPoint.wx, worldPoint.wy,
             worldDestination.c, worldDestination.wx, worldDestination.wy)
     end
-    if point.x == destination.x and point.y == destination.y then return true end
+    if sameMap and point.x == destination.x and point.y == destination.y then return true end
     local project = NS.GetWorldPositionFromMapCoords
     if type(project) == "function" then
         local ok, c, x, y = pcall(project, point.mapID, point.x, point.y)
@@ -87,7 +91,7 @@ function RouteSpecials.SameWalkingEndpoint(point, destination, worldPoint, world
     end
     -- Without projection data, recognize only ordinary Lua arithmetic noise.
     -- Missing map data must never turn a nearby route point into the goal.
-    return math.abs(point.x - destination.x) <= 0.0000000001
+    return sameMap and math.abs(point.x - destination.x) <= 0.0000000001
         and math.abs(point.y - destination.y) <= 0.0000000001
 end
 
