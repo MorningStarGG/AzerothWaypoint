@@ -90,7 +90,7 @@ local ui = {
     FOREVER_BORDER = { fill = 2.75, corner = 9, line = 2 },
     RoundBody = function(frame, texture)
         assert(texture); local mask = f.Frame(frame); mask:SetAllPoints(texture); texture:AddMaskTexture(mask); return
-        mask
+            mask
     end,
     MakeRoundedBorder = function(frame, r, g, b, a, body)
         if body then
@@ -114,6 +114,7 @@ local ui = {
     GetActiveModule = function() return nil end,
     RefreshPage = function() pageRefreshes = pageRefreshes + 1 end,
     IsSearchPrebuild = function() return f.prebuild == true end,
+    _RefreshButtonRounding = function() end,
 }
 local styleChanged
 ui._ModuleNS = {
@@ -141,9 +142,10 @@ local skin = {
     ApplyBarFill = function(bar) bar:SetStatusBarColor(0.1, 0.8, 0.6, 0.95) end,
     OnLooksChanged = function(fn) callbacks[#callbacks + 1] = fn end,
 }
-ui.MakeStyledButton = function(frame, _, size, colors)
+ui.MakeStyledButton = function(frame, _, size, colors, _, square)
+    frame.squareButtons = square == true
     local bg = f.Frame(frame); bg:SetAllPoints(); bg:SetColorTexture(unpack(colors, 1, 4))
-    local border = ui.MakeRoundedBorder(frame, 1, 1, 1, 0.15, bg)
+    local border = square and { SetColor = function() end } or ui.MakeRoundedBorder(frame, 1, 1, 1, 0.15, bg)
     return bg, border, f.Frame(frame)
 end
 _G.Enum = { UITextureSliceMode = { Stretched = 1 } }
@@ -151,6 +153,7 @@ ui.RegisterSkin = function(name, fn)
     assert(name == "AzerothWaypoint"); f.skinCallback = fn; fn(skin)
 end
 _G.EllesmereUI = ui
+_G.EllesmereUIDB = { roundedButtons = false }
 assert(loadfile("core/core.lua"))()
 assert(loadfile("interface/appearance/controller.lua"))()
 assert(loadfile("interface/appearance/visuals.lua"))()
@@ -180,6 +183,38 @@ assert(text:GetFont() == "Ellesmere.ttf" and art:GetAlpha() == 0)
 assert(a.GetRGB("plaque", "TITLE") == nil, "Semantic colors changed by default")
 assert(bar._awpAppearanceBar:GetValue() == 42 and bar.texture:GetAlpha() == 0)
 assert(a.visuals[button].currentState and button._awpNativeButtonRegions[1]:GetAlpha() == 0)
+local square = a.visuals[button].currentState
+assert(square.root.squareButtons, "Modern buttons ignored the saved square preference")
+local function SetRounding(value)
+    EllesmereUIDB.roundedButtons = value
+    ui._RefreshButtonRounding()
+    f.Flush()
+end
+local clicks = 0
+button:SetScript("OnClick", function() clicks = clicks + 1 end)
+button:GetScript("OnEnter")(button)
+SetRounding(true)
+local rounded = a.visuals[button].currentState
+assert(rounded ~= square and not rounded.root.squareButtons and rounded.hovered, "Live rounding lost mouse hover")
+button:GetScript("OnLeave")(button)
+assert(a.SetControllerFocus(button, true))
+SetRounding(false)
+assert(a.visuals[button].currentState == square and square.hovered, "Square art lost controller focus")
+button:GetScript("OnClick")(button)
+assert(clicks == 1, "The visual owns the button action")
+local buttonFrames = #f.frames
+for _ = 1, 5 do
+    SetRounding(true)
+    assert(a.visuals[button].currentState == rounded)
+    SetRounding(false)
+    assert(a.visuals[button].currentState == square)
+end
+assert(#f.frames == buttonFrames, "Repeated rounding toggles allocated more artwork")
+local requests = e.counters.requested
+for _ = 1, 100 do ui._RefreshButtonRounding() end
+assert(#f.pending == 0 and e.counters.requested == requests, "An unchanged rounding preference requested work")
+SetRounding(nil)
+a.SetControllerFocus(button, false)
 e.SetSetting("guide.dugi", "fonts", false); f.Flush()
 assert(e.GetSettings("guide.zygor").fonts and not e.GetSettings("guide.dugi").fonts)
 local function change(value, isModern)
@@ -246,8 +281,14 @@ f.combat = true; a.Select("awp"); f.Flush()
 assert(a.deferred and art:GetAlpha() == 0)
 f.combat = false; f.Fire("PLAYER_REGEN_ENABLED"); f.Flush()
 assert(art:GetAlpha() == 0.65 and text:GetFont() == "AWP.ttf")
-f.flavor = "retail"; a.Select("ellesmere"); change("forever")
+f.flavor = "retail"; a.Select("ellesmere"); change("eui")
+SetRounding(false)
+assert(a.visuals[button].currentState.root.squareButtons, "Retail Modern buttons ignored the rounding preference")
+change("forever")
 assert(e.GetStatus() == "blizzard", "Forever-only art used on Retail")
+local stockButton = a.visuals[button].currentState
+SetRounding(nil)
+assert(a.visuals[button].currentState == stockButton, "Rounding replaced Blizzard-style artwork")
 local fontPath = ui.GetFontPath; ui.GetFontPath = nil; e.RequestRefresh(); f.Flush()
 assert(not e.GetAPI() and select(2, e.GetStatus()):find("GetFontPath", 1, true))
 assert(text:GetFont() == "AWP.ttf" and art:GetAlpha() == 0.65)
@@ -295,6 +336,6 @@ fonts.setValue(true); f.Flush(); assert(not fontPicker.disabled())
 assert(type(colors.getValue()) == "number")
 assert(invalidations > 0 and pageRefreshes == 0, "Hidden options were rebuilt")
 print(
-"Ellesmere appearance: looks, clients, exclusivity, restoration, combat, missing capabilities, native settings and bounded refresh passed")
+    "Ellesmere appearance: looks, clients, exclusivity, restoration, combat, missing capabilities, native settings and bounded refresh passed")
 
 return { f = f, ui = ui, a = a, e = e, skin = skin, change = change }

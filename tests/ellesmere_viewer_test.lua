@@ -398,6 +398,7 @@ if file then
     local function noop() end
     local text = { SetText = noop }
     local sourceHeight, itemViewportHeight, itemScrollOffset = 80, nil, nil
+    local questLayouts = 0
     local environment = setmetatable({
         frame = root,
         child = quest,
@@ -419,7 +420,7 @@ if file then
             GetMaxNumQuestsCanAccept = function() return 35 end
         },
         C_TradeSkillUI = { GetRecipesTracked = function() return {} end },
-        BuildList = noop,
+        BuildList = function() questLayouts = questLayouts + 1 end,
         CharDB = function() return { ctCollapsed = {}, ctDoneOpen = {} } end,
         PAD = 8,
         BAR_GAP = 6,
@@ -459,6 +460,22 @@ if file then
     local chunk = assert(loadstring("return function()\n" .. body .. "\nend", "installed Ellesmere Render"))
     setfenv(chunk, environment)
     local render = chunk()
+    local complete
+    local function NativeFold(frame, _, height, done, snap)
+        complete = function()
+            frame:SetHeight(height)
+            done(frame)
+        end
+        return snap == nil
+    end
+    local motion = { Fold = NativeFold }
+    local setters = setmetatable({}, {
+        __newindex = function(list, index, setter)
+            rawset(list, index, setter)
+            setter(motion)
+        end
+    })
+    EllesmereUI.Motion = { setters = setters }
     host:SetModuleContainer(a, target); flush()
     render(); flush()
     expect(scroll:GetScrollChild():GetHeight() == 386, "Actual renderer lost combined content height")
@@ -474,6 +491,63 @@ if file then
     expect(scroll:GetScrollChild():GetHeight() == 306, "Actual empty renderer discarded guide content")
     expect(itemViewportHeight == 306 and itemScrollOffset == scroll:GetVerticalScroll(),
         "Native item positioning saw stale shared geometry")
+
+    -- 10.0.4 finishes a fold by repainting the scrollbar without re-rendering.
+    local completion = source:match("FoldDone = function%(host%)%s*(.-)\nend")
+    if completion then
+        local function Bind(args, code)
+            local fn = assert(loadstring("return function(" .. args .. ")\n" .. code .. "\nend"))
+            setfenv(fn, environment)
+            return fn()
+        end
+        environment.UpdateThumb = Bind("", assert(source:match("local function UpdateThumb%(%)%s*(.-)\nend")))
+        environment.MaxScroll = function() return math.max(0, environment.contentH - environment.viewH) end
+        environment.BarVisible = function() return true end
+        environment.scroll, environment.track, environment.thumb = scroll, bar, thumb
+        local foldDone = Bind("host", completion)
+        assert(#setters == 1 and motion.Fold ~= NativeFold)
+
+        for _, height in ipairs({ 80, 180 }) do
+            sourceHeight = height
+            render(); flush()
+            custom.SetScrollOffset(scroll, 190)
+            assert(scroll:GetVerticalScroll() == 190 and 190 > environment.MaxScroll())
+            local beforeLayouts, beforeGuides = questLayouts, a.updates
+            assert(motion.Fold(root, 140, 160, foldDone))
+            assert(complete)()
+            expect(scroll:GetVerticalScroll() == 190, "Fold completion clamped to the native quest range")
+            expect(questLayouts == beforeLayouts and a.updates == beforeGuides and #pending == 0,
+                "Fold completion scheduled another render")
+        end
+
+        root:SetHeight(140)
+        custom.SetScrollOffset(scroll, custom.GetScrollRange(scroll))
+        assert(motion.Fold(root, 140, 160, foldDone))
+        assert(complete)()
+        expect(scroll:GetVerticalScroll() == custom.GetScrollRange(scroll), "Fold did not clamp to the combined range")
+        scroll:SetVerticalScroll(55)
+        expect(scroll:GetVerticalScroll() == 55, "Fold completion swallowed a subsequent explicit scroll")
+
+        assert(motion.Fold(root, 140, 160, function() error("native completion failed") end))
+        local ok = pcall(assert(complete))
+        assert(not ok)
+        scroll:SetVerticalScroll(73)
+        expect(scroll:GetVerticalScroll() == 73, "Failed completion left the fold marker active")
+
+        assert(motion.Fold(root, 140, 160, foldDone))
+        assert(complete)()
+        setters[1](nil)
+        assert(motion.Fold == NativeFold and scroll:GetVerticalScroll() == 73)
+        setters[1](motion)
+        assert(motion.Fold ~= NativeFold)
+        assert(motion.Fold(root, 140, 160, foldDone))
+        host.RemoveModule(a); flush()
+        assert(motion.Fold == NativeFold and scroll:GetScrollChild() == quest)
+        assert(complete)()
+        assert(scroll:GetVerticalScroll() <= environment.MaxScroll())
+        assert(host:SetModuleContainer(a, target)); flush()
+        assert(#setters == 1 and motion.Fold ~= NativeFold)
+    end
     host.RemoveModule(a); flush()
 end
 print("Ellesmere combined layout, scroll interactions, provider lifecycle and restoration fixtures passed")

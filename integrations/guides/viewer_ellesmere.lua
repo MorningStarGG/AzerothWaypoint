@@ -15,6 +15,7 @@ local Custom = NS.Internal.GuideTrackerViewer.CustomHost
 local Host = { moduleToContainerMap = {} }
 NS.Internal.GuideTrackerViewer.EllesmereHost = Host
 local container, state, attachmentFailure
+local motionSetters, motionAPI
 
 function Host.IsSelected()
     local eui = rawget(_G, "EllesmereUI")
@@ -178,6 +179,59 @@ local function GuardMethod(s, original, active)
     end
 end
 
+local function RestoreMethod(object, key, replacement, original)
+    if object[key] == replacement then object[key] = original end
+end
+
+-- ============================================================
+-- Native fold completion
+-- ============================================================
+
+local function CompleteFold(root, done)
+    local s = state
+    if not s or s.root ~= root then return done(root) end
+
+    -- FoldDone repaints the native scrollbar without writing the quest
+    -- child's height, so the usual render marker cannot identify its clamp.
+    local previous = s.finishingFold
+    s.finishingFold = true
+    local ok, err = pcall(done, root)
+    s.finishingFold = previous
+    if not ok then error(err, 0) end
+end
+
+local function SetTrackerMotion(s, motion)
+    if s.motion == motion then return end
+    if s.motion then RestoreMethod(s.motion, "Fold", s.foldWrapper, s.originalFold) end
+    s.motion, s.foldWrapper, s.originalFold = nil, nil, nil
+    local original = motion and motion.Fold
+    if type(original) ~= "function" then return end
+
+    local function Fold(root, fromHeight, toHeight, done, snap)
+        if state == s and s.foldWrapper == Fold and root == s.root and type(done) == "function" then
+            return original(root, fromHeight, toHeight, function(host) CompleteFold(host, done) end, snap)
+        end
+        return original(root, fromHeight, toHeight, done, snap)
+    end
+    s.motion, s.foldWrapper, s.originalFold = motion, Fold, original
+    motion.Fold = Fold
+end
+
+local function ObserveMotion(s, ui)
+    local setters = ui.Motion and ui.Motion.setters
+    if type(setters) ~= "table" then return end
+    if motionSetters ~= setters then
+        motionSetters, motionAPI = setters, nil
+        -- Ellesmere feeds new subscribers immediately when animations are on.
+        setters[#setters + 1] = function(motion)
+            if motionSetters ~= setters then return end
+            motionAPI = motion
+            if state then SetTrackerMotion(state, motion) end
+        end
+    end
+    SetTrackerMotion(s, motionAPI)
+end
+
 -- ============================================================
 -- Layout and scroll handling
 -- ============================================================
@@ -259,11 +313,11 @@ local function Start()
         ConsumeLayoutClamp = function()
             -- A render writes the quest child's height, then UpdateThumb
             -- writes its quest-only clamp once. Wheel synchronization runs the
-            -- same clamp inline. All other writes are real input.
+            -- same clamp inline. Fold completion can repaint without a render.
             if s.syncingItems or s.painting then return true end
             local pending = s.nativeClamp
             s.nativeClamp = false
-            return pending
+            return s.finishingFold or pending
         end,
     })
     local function Paint() if not s.syncingItems then PaintScroll(s) end end
@@ -321,6 +375,7 @@ local function Start()
         root:HookScript("OnEnter", RefreshHover)
         root:HookScript("OnLeave", RefreshHover)
     end
+    ObserveMotion(s, ui)
     ScheduleLayout()
     return true
 end
@@ -329,14 +384,11 @@ end
 -- Restoring the native tracker
 -- ============================================================
 
-local function RestoreMethod(object, key, replacement, original)
-    if object[key] == replacement then object[key] = original end
-end
-
 local function Stop()
     local s = state
     if not s then return end
     state = nil
+    SetTrackerMotion(s, nil)
     s.releaseScroll()
     RestoreMethod(s.eqt, "CustomListHeight", s.heightWrapper, s.listHeight)
     RestoreMethod(s.bar, "SetShown", s.barShownWrapper, s.originalBarShown)

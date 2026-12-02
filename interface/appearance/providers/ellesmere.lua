@@ -63,6 +63,11 @@ local function ResolveLook(ui)
     return "eui"
 end
 
+local function ButtonsRounded(ui)
+    local db = rawget(_G, "EllesmereUIDB")
+    return type(ui._RefreshButtonRounding) ~= "function" or type(db) ~= "table" or db.roundedButtons ~= false
+end
+
 local function Prepare()
     if not themeDirty and theme.signature then return end
     local ui = UI()
@@ -79,6 +84,7 @@ local function Prepare()
         inputHover = ui.DD_BG_HA,
         borderAlpha = ui.DD_BRD_A or 0.15
     }
+    nextTheme.roundedButtons = nextTheme.look ~= "eui" or ButtonsRounded(ui)
     if not nextTheme.font or not nextTheme.button or not nextTheme.input[1] then
         error(
             "Ellesmere control palette is not ready")
@@ -89,7 +95,7 @@ local function Prepare()
     end
     local values = { nextTheme.look, nextTheme.windowStyle, nextTheme.font, nextTheme.flags or "", tostring(nextTheme
         .shadow),
-        tostring(nextTheme.inputHover), tostring(nextTheme.borderAlpha) }
+        tostring(nextTheme.inputHover), tostring(nextTheme.borderAlpha), tostring(nextTheme.roundedButtons) }
     for _, color in ipairs({ nextTheme.accent, nextTheme.panel, nextTheme.input, nextTheme.button }) do
         for _, value in ipairs(color) do values[#values + 1] = tostring(value) end
     end
@@ -349,7 +355,8 @@ local function MakeVisual(holder, record)
         state.highlight:SetBlendMode("ADD")
     elseif kind == "button" and theme.look == "eui" then
         state = { root = root, widget = root }
-        state.fill, state.border, state.emptyLabel = ui.MakeStyledButton(root, "", 13, theme.button)
+        state.fill, state.border, state.emptyLabel = ui.MakeStyledButton(root, "", 13, theme.button, nil,
+            not theme.roundedButtons)
     else
         state = Panel(root, kind)
         if kind == "checkbox" then
@@ -428,6 +435,7 @@ end
 local function RenderVisual(_, owner, record)
     owner.looks = owner.looks or {}
     local key = theme.renderKey
+    if record.kind == "button" and not theme.roundedButtons then key = key .. ":square-buttons" end
     local state = owner.looks[key]
     if not state then
         state = MakeVisual(owner.root, record); owner.looks[key] = state
@@ -861,6 +869,14 @@ local function Initialize()
         if windows and windows.OnStylesChanged then
             windows.OnStylesChanged(function()
                 if theme.signature and not themeDirty and theme.windowStyle ~= skin.GetStyle() then Changed() end
+            end)
+        end
+        if type(ui._RefreshButtonRounding) == "function" then
+            hooksecurefunc(ui, "_RefreshButtonRounding", function()
+                if theme.look == "eui" and not themeDirty and theme.roundedButtons ~= ButtonsRounded(ui) then
+                    themeDirty = true
+                    Ellesmere.RequestRefresh()
+                end
             end)
         end
         Changed()
