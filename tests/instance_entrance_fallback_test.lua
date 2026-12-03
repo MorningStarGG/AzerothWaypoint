@@ -33,11 +33,13 @@ C_EncounterJournal = {
         if blizzard then return { { journalInstanceID = 123, position = CreateVector2D(.2, .3) } } end
     end,
 }
-FarstriderLibData_API = { GetInstanceEntrance = function(id)
-    assert(id == 555)
-    lookups = lookups + 1
-    return { mapId = 1, uiMapHint = faction == "Alliance" and 10 or 11, pos = CreateVector2D(350, 470) }
-end }
+FarstriderLibData_API = {
+    GetInstanceEntrance = function(id)
+        assert(id == 555)
+        lookups = lookups + 1
+        return { mapId = 1, uiMapHint = faction == "Alliance" and 10 or 11, pos = CreateVector2D(350, 470) }
+    end
+}
 local function route(map)
     return NS.ResolveInstanceRouteIntent(map, .4, .5, "Original waypoint")
 end
@@ -67,62 +69,75 @@ C_Map.GetWorldPosFromMapPos = function(map, pos)
     return maps[map].mapType == 3 and 1 or 555, CreateVector2D(pos.x * 1000, pos.y * 1000)
 end
 local ready = false
-Polestar = { Dungeons = {
-    ForMap = function(map) if ready and map == 2974 then return "blackmaw-hold" end end,
-    Get = function()
-        return { map = 2974, name = "Blackmaw Hold", entrance = { map = 1447, x = 35, y = 23.5, z = 166 } }
-    end,
-} }
+Polestar = {
+    Dungeons = {
+        ForMap = function(map) if ready and map == 2974 then return "blackmaw-hold" end end,
+        Get = function()
+            return { map = 2974, name = "Blackmaw Hold", entrance = { map = 1447, x = 35, y = 23.5, z = 166 } }
+        end,
+    }
+}
 assert(route(2974).entrance.mapID == 11, "Polestar replaced an available Farstrider entrance")
 FarstriderLibData_API.GetInstanceEntrance = function() end
 assert(not route(2974), "Unloaded Codex supplied an entrance")
 ready = true
 local blackmaw = assert(route(2974))
-assert(blackmaw.entrance.x == .39 and blackmaw.entrance.y == .337)
-assert(blackmaw.portal.x == .35 and blackmaw.portal.y == .235 and blackmaw.portal.navigationHeight == 166)
+assert(blackmaw.entrance.mapID == 1447 and blackmaw.entrance.x == .35 and blackmaw.entrance.y == .235
+    and blackmaw.entrance.navigationHeight == 166 and not blackmaw.portal,
+    "Polestar's single entrance gained an extra point or lost its height")
 assert(blackmaw.final.mapID == 2974 and blackmaw.final.x == .4)
 
 assert(loadfile("integrations/guides/source_runtime.lua"))()
 assert(loadfile("integrations/guides/apr/navigation.lua"))()
 local aprLookups, access, registered = 0, false, false
 local confirmed = {
-    instanceID = 555, kind = "delve", reviewStatus = "confirmed",
-    position = {space="map", uiMapID=10, x=.5, y=.6, z=42},
-    approach = {{space="map", uiMapID=10, x=.48, y=.59}},
+    instanceID = 555,
+    kind = "delve",
+    reviewStatus = "confirmed",
+    position = { space = "map", uiMapID = 10, x = .5, y = .6, z = 42 },
+    approach = { { space = "map", uiMapID = 10, x = .48, y = .59 } },
 }
-APR = {NavigationData = {
-    waypointOptions = {guideProviderID="apr", finalDestination=true}, env = {},
-    GetEntranceForMap = function(_, map)
-        aprLookups=aprLookups+1
-        if registered and access and map==92 then return confirmed end
-    end,
-    GetEntranceForInstance = function(_, instanceID)
-        assert(instanceID==555)
-        if access then return confirmed end
-    end,
-    ResolvePosition = function(_, point) return point end,
-}}
-assert(route(2974).entrance.mapID==1447 and aprLookups==0, "APR displaced an existing Polestar entrance")
+APR = {
+    NavigationData = {
+        waypointOptions = { guideProviderID = "apr", finalDestination = true },
+        env = {},
+        GetEntranceForMap = function(_, map)
+            aprLookups = aprLookups + 1
+            if registered and access and map == 92 then return confirmed end
+        end,
+        GetEntranceForInstance = function(_, instanceID)
+            assert(instanceID == 555)
+            if access then return confirmed end
+        end,
+        ResolvePosition = function(_, point) return point end,
+    }
+}
+assert(route(2974).entrance.mapID == 1447 and aprLookups == 0, "APR displaced an existing Polestar entrance")
 assert(not route(92), "APR offered a locked entrance")
-access=true
-result=assert(route(92))
-assert(result.travelType=="delve" and result.entrance.x==.48 and result.portal.x==.5
-    and result.portal.navigationHeight==42 and result.final.mapID==92)
-registered=true
-confirmed.instanceID=556
+access = true
+result = assert(route(92))
+assert(result.travelType == "delve" and result.entrance.x == .48 and result.portal.x == .5
+    and result.portal.navigationHeight == 42 and result.final.mapID == 92)
+registered = true
+confirmed.instanceID = 556
 assert(not route(92), "APR accepted a different game instance")
-confirmed.instanceID, confirmed.reviewStatus=555, "candidate"
+confirmed.instanceID, confirmed.reviewStatus = 555, "candidate"
 assert(not route(92), "APR accepted an unconfirmed catalogue entry")
-confirmed.reviewStatus="confirmed"
-local alternate = { id="alternate", instanceID=555, kind="delve", reviewStatus="confirmed",
-    position={space="map",uiMapID=11,x=.5,y=.6} }
+confirmed.reviewStatus = "confirmed"
+local alternate = {
+    id = "alternate",
+    instanceID = 555,
+    kind = "delve",
+    reviewStatus = "confirmed",
+    position = { space = "map", uiMapID = 11, x = .5, y = .6 }
+}
 local data = APR.NavigationData
 data.GetEntrancesForMap = function() return { confirmed, alternate } end
-confirmed.position.uiMapID=92
-assert(route(92).entrance.mapID==11, "An unprojectable APR entrance blocked another confirmed entrance")
-confirmed.position.uiMapID=10
-wrongMap=true
+confirmed.position.uiMapID = 92
+assert(route(92).entrance.mapID == 11, "An unprojectable APR entrance blocked another confirmed entrance")
+confirmed.position.uiMapID = 10
+wrongMap = true
 assert(not route(92), "APR accepted an exterior that could not round trip")
-wrongMap=false
+wrongMap = false
 assert(route(92), "An unavailable map lookup was cached permanently")
 print("Verified instance entrance fallback, provider precedence, faction, map identity and separated approach passed")

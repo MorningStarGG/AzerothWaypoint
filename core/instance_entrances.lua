@@ -379,8 +379,6 @@ local function FindFarstriderInstanceEntrance(lookup, gameMap, name)
     return { mapID = exterior, x = px, y = py, name = name }
 end
 
--- Polestar 0.4.4 documents the cave mouth as a separate point from
--- Blackmaw Hold's portal. Keep this approach for planners without a cave walk.
 local function PolestarEntrance(instanceMap, gameMap)
     local runtime = NS.IsWoWForever() and rawget(_G, "Polestar")
     local dungeons = runtime and runtime.Dungeons
@@ -400,7 +398,7 @@ local function PolestarEntrance(instanceMap, gameMap)
     local x, y = point.x / 100, point.y / 100
     local exterior = VerifiedWorldPosition(point.map, x, y)
     if not exterior or exterior == gameMap then return end
-    local portal = {
+    return {
         mapID = point.map,
         x = x,
         y = y,
@@ -408,14 +406,6 @@ local function PolestarEntrance(instanceMap, gameMap)
         raid = dungeon.kind == "raid",
         navigationHeight = FiniteNumber(point.z) and point.z or nil
     }
-    if instanceMap == 2974 and point.map == 1447
-        and math.abs(x - .35) <= AREA_POI_COORD_EPSILON and math.abs(y - .235) <= AREA_POI_COORD_EPSILON then
-        local mouthMap = VerifiedWorldPosition(point.map, .39, .337)
-        if mouthMap == exterior then
-            return { mapID = point.map, x = .39, y = .337, name = dungeon.name }, portal
-        end
-    end
-    return portal
 end
 
 local function FindExternalInstanceEntrance(instanceInfo, mapID, x, y)
@@ -449,8 +439,8 @@ local function FindExternalInstanceEntrance(instanceInfo, mapID, x, y)
         if entrance then return entrance end
     end
     if usePolestar then
-        local entrance, portal = PolestarEntrance(mapID, gameMap)
-        if entrance then return entrance, portal end
+        local entrance = PolestarEntrance(mapID, gameMap)
+        if entrance then return entrance end
     end
     if useMapzeroth then
         local ok, entrance = pcall(data.FindInstanceEntrance, gameMap, journalID)

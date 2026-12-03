@@ -1,13 +1,13 @@
 local snapshot, routeReads, listener
 local speedReads, recordReads, perkReads = 0, 0, 0
 local forever = true
-local hopsBySlot = { [2] = {{1, 2}}, [3] = {{1, 2}, {2, 3}} }
+local hopsBySlot = { [2] = { { 1, 2 } }, [3] = { { 1, 2 }, { 2, 3 } } }
 local function OpenWindow(source, stop, destination)
     routeReads = 0
     speedReads, recordReads, perkReads = 0, 0, 0
     snapshot = {
         sourceNodeID = source or 10,
-        bySlot = { {nodeID = source or 10}, {nodeID = stop or 20}, {nodeID = destination or 30} },
+        bySlot = { { nodeID = source or 10 }, { nodeID = stop or 20 }, { nodeID = destination or 30 } },
     }
 end
 
@@ -41,28 +41,33 @@ local function ExpectTime(slot, seconds, provider, estimated)
     return result
 end
 
-local timings = { [10] = {[20] = 90}, [20] = {[30] = 110} }
-InFlight = { db = { global = { Alliance = timings } }, SpeedFactor = function() return .5 end }
+local timings = { [10] = { [20] = 90 }, [20] = { [30] = 110 } }
+local inFlight = { db = { global = { Alliance = timings } }, SpeedFactor = function() return .5 end }
+InFlight = inFlight
 local recorded = { ["10>20"] = 71, ["10>30"] = 181 }
 DaylightUIDB = { flightTimes = recorded }
 local guesses = { ["10>20"] = 85, ["20>30"] = 135 }
 local daylightGuessThrows = false
-local flight = { Guess = function(_, _, hops)
-    if daylightGuessThrows then error("incompatible Daylight module") end
-    local seconds = 0
-    for _, hop in ipairs(hops) do
-        local segment = guesses[hop[1] .. ">" .. hop[2]]
-        if not segment then return nil end
-        seconds = seconds + segment
+local flight = {
+    Guess = function(_, _, hops)
+        if daylightGuessThrows then error("incompatible Daylight module") end
+        local seconds = 0
+        for _, hop in ipairs(hops) do
+            local segment = guesses[hop[1] .. ">" .. hop[2]]
+            if not segment then return nil end
+            seconds = seconds + segment
+        end
+        return seconds
     end
-    return seconds
-end }
-DaylightUI = { GetModule = function(_, name)
-    assert(name == "QoL")
-    return { ns = { Flight = flight } }
-end }
+}
+DaylightUI = {
+    GetModule = function(_, name)
+        assert(name == "QoL")
+        return { ns = { Flight = flight } }
+    end
+}
 local distances = { [100020] = 3040, [200030] = 6080 }
-local speed, activeRank
+local speed, activeRank = 30.4, 1
 local ellesmereRecorded = { ["10:20"] = 120, ["10:20:30"] = 144 }
 local function ReadSetting(key)
     if key == "times" then
@@ -75,7 +80,9 @@ local function ReadSetting(key)
 end
 EllesmereUI = { _FlightTimerRoutes = distances, _FlightTimer = { Get = ReadSetting } }
 C_Traits = {
-    GetConfigIDByTreeID = function(tree) assert(tree == 1188); return 42 end,
+    GetConfigIDByTreeID = function(tree)
+        assert(tree == 1188); return 42
+    end,
     GetNodeInfo = function(config, node)
         assert(config == 42 and node == 110300)
         perkReads = perkReads + 1
@@ -87,21 +94,22 @@ OpenWindow()
 ExpectTime(2, 45, "InFlight", false)
 assert(routeReads == 0, "An existing time scanned route hops")
 ExpectTime(3, 100, "InFlight", true)
-assert(routeReads == 1 and recordReads == 0)
+assert(routeReads == 1 and recordReads == 0 and perkReads == 0, "InFlight must own its adjustment")
 
 -- InFlight can be installed without a usable time for the current trip.
 timings[10][20] = nil
 OpenWindow()
 ExpectTime(2, 71, "DaylightUI", false)
 ExpectTime(3, 181, "DaylightUI", false)
-assert(recordReads == 0)
+assert(recordReads == 0 and perkReads == 0, "Daylight recordings must remain as flown")
 assert(not NS.GetFlightMapTaxiTime(2, 30), "A stale slot was paired with another destination")
 
 InFlight = nil
+activeRank = 0
 recorded["10>20"], recorded["10>30"] = nil, nil
 ellesmereRecorded = {}
 local daylight = DaylightUI
-local farstriderPaths = { {10, 20, 80}, {20, 30, 121}, {30, 20, 96} }
+local farstriderPaths = { { 10, 20, 80 }, { 20, 30, 121 }, { 30, 20, 96 } }
 FarstriderLibData = { TaxiPaths = farstriderPaths }
 OpenWindow()
 ExpectTime(3, 220, "DaylightUI", true)
@@ -109,7 +117,7 @@ DaylightUI = nil
 OpenWindow()
 ExpectTime(2, 80, "FarstriderLib", true)
 ExpectTime(3, 201, "FarstriderLib", true)
-FarstriderLibData.TaxiPaths = {{10, 20, 80}, {30, 20, 96}}
+FarstriderLibData.TaxiPaths = { { 10, 20, 80 }, { 30, 20, 96 } }
 OpenWindow()
 ExpectTime(2, 80, "FarstriderLib", true)
 local estimate = ExpectTime(3, 300, "EllesmereUI", true)
@@ -118,28 +126,50 @@ assert(NS.GetFlightMapTaxiTime(3, 30) == estimate and routeReads == 2, "Repeated
 assert(speedReads == 1, "Ellesmere speed was reread within the same window")
 activeRank = 1
 OpenWindow()
+ExpectTime(2, 67, "FarstriderLib", true)
 ExpectTime(3, 250, "EllesmereUI", true)
+assert(perkReads == 1, "Two providers refreshed the same window's perk")
 speed = 38
+FarstriderLibData = nil
 OpenWindow()
 ExpectTime(3, 200, "EllesmereUI", true)
-
--- Daylight remains ahead of fallback estimates when its full route is known.
-DaylightUI = daylight
-distances[200030] = nil
+speed = nil
 OpenWindow()
-ExpectTime(3, 220, "DaylightUI", true)
-assert(routeReads == 1, "Providers did not share the captured hops")
+assert(not NS.GetFlightMapTaxiTime(3), "An absent Ellesmere base speed was replaced with a guessed speed")
+
 EllesmereUI = nil
+FarstriderLibData = { TaxiPaths = farstriderPaths }
+OpenWindow()
+ExpectTime(3, 168, "FarstriderLib", true)
+
+-- A complete Daylight estimate keeps priority over a complete Farstrider estimate.
+DaylightUI = daylight
+OpenWindow()
+ExpectTime(3, 183, "DaylightUI", true)
+assert(routeReads == 1, "Providers did not share the captured hops")
+FarstriderLibData = nil
+activeRank = 0
+ExpectTime(2, 71, "DaylightUI", true)
+assert(perkReads == 1, "Another slot reread the perk while the window stayed open")
 OpenWindow()
 ExpectTime(2, 85, "DaylightUI", true)
+activeRank = 1
+OpenWindow()
+ExpectTime(2, 71, "DaylightUI", true)
+local traits = C_Traits
+C_Traits = nil
+OpenWindow()
+ExpectTime(2, 85, "DaylightUI", true)
+assert(perkReads == 0)
+C_Traits = traits
 
 -- Incomplete or mismatched paths cannot produce a partial estimate.
-for _, badHops in ipairs({ {{1, 2}, {2, 4}}, {{1, 2}, {1, 3}}, {{1, 2}} }) do
+for _, badHops in ipairs({ { { 1, 2 }, { 2, 4 } }, { { 1, 2 }, { 1, 3 } }, { { 1, 2 } } }) do
     hopsBySlot[3] = badHops
     OpenWindow()
     assert(not NS.GetFlightMapTaxiTime(3), "Accepted incomplete or mismatched hops")
 end
-hopsBySlot[3] = {{1, 2}, {2, 3}}
+hopsBySlot[3] = { { 1, 2 }, { 2, 3 } }
 
 recorded["30>10"], recorded["10>30"] = 50, math.huge
 daylightGuessThrows = true
@@ -161,10 +191,10 @@ ExpectTime(3, 132, "DaylightUI", false)
 EllesmereUI = { _FlightTimer = { Get = ReadSetting } }
 recorded["10>30"] = nil
 daylightGuessThrows = false
-FarstriderLibData.TaxiPaths = farstriderPaths
+FarstriderLibData = { TaxiPaths = farstriderPaths }
 ellesmereRecorded = { ["10:20"] = 120, ["10:20:30"] = 144, ["10:30"] = 168 }
 OpenWindow()
-snapshot.bySlot[4], hopsBySlot[4] = { nodeID = 30 }, { {1, 4} }
+snapshot.bySlot[4], hopsBySlot[4] = { nodeID = 30 }, { { 1, 4 } }
 ExpectTime(2, 100, "EllesmereUI", false)
 local learned = ExpectTime(3, 120, "EllesmereUI", false)
 ExpectTime(4, 140, "EllesmereUI", false)
@@ -195,5 +225,11 @@ LoadTimes()
 OpenWindow()
 assert(not NS.GetFlightMapTaxiTime(3), "Forever-only timing source used on Retail")
 assert(recordReads == 0 and perkReads == 0)
+InFlight = inFlight
+timings[10][20] = 90
+OpenWindow()
+ExpectTime(2, 45, "InFlight", false)
+ExpectTime(3, 100, "InFlight", true)
+assert(perkReads == 0, "Retail consulted a Forever perk")
 
 print("Flight time precedence, route validation, bonuses, fallbacks and snapshot caching passed")

@@ -14,7 +14,6 @@ state.flightMapTimes = state.flightMapTimes or {}
 
 local times = state.flightMapTimes
 local isForever = NS.IsWoWForever()
-local ELLESMERE_BASE_SPEED = 30.4
 local ADVENTURE_LEGACY_TREE_ID = 1188
 local FREQUENT_FLIER_NODE_ID = 110300
 
@@ -158,19 +157,6 @@ local function GetEllesmereFlightData()
     end
 end
 
-local function GetFrequentFlierMultiplier()
-    if not times.ellesmereMultiplier then
-        local multiplier = 1
-        if C_Traits and C_Traits.GetConfigIDByTreeID and C_Traits.GetNodeInfo then
-            local configID = PositiveNumber(C_Traits.GetConfigIDByTreeID(ADVENTURE_LEGACY_TREE_ID))
-            local node = configID and C_Traits.GetNodeInfo(configID, FREQUENT_FLIER_NODE_ID)
-            if node and PositiveNumber(node.activeRank) then multiplier = 1.2 end
-        end
-        times.ellesmereMultiplier = multiplier
-    end
-    return times.ellesmereMultiplier
-end
-
 local function GetEllesmereRecordedTime(getSetting, path)
     local records = times.ellesmereRecords
     if records == nil then
@@ -179,15 +165,7 @@ local function GetEllesmereRecordedTime(getSetting, path)
         times.ellesmereRecords = records
     end
     -- Ellesmere records the entire directed route at the speed without the perk.
-    local seconds = records and PositiveNumber(records[table.concat(path, ":")])
-    return seconds and PositiveNumber(seconds / GetFrequentFlierMultiplier()) or nil
-end
-
-local function ReadEllesmereSpeed(getSetting)
-    local ok, value = pcall(getSetting, "speed")
-    if not ok then return nil end
-    local baseSpeed = PositiveNumber(value == nil and ELLESMERE_BASE_SPEED or value)
-    return baseSpeed and PositiveNumber(baseSpeed * GetFrequentFlierMultiplier()) or nil
+    return records and PositiveNumber(records[table.concat(path, ":")]) or nil
 end
 
 -- ============================================================
@@ -203,10 +181,27 @@ local function EstimateEllesmereTime(routes, getSetting, path)
     end
     local speed = times.ellesmereSpeed
     if speed == nil then
-        speed = ReadEllesmereSpeed(getSetting) or false
+        local ok, value = pcall(getSetting, "speed")
+        speed = ok and PositiveNumber(value) or false
         times.ellesmereSpeed = speed
     end
     return speed and PositiveNumber(yards / speed) or nil
+end
+
+-- These sources supply times at base speed. Cache the character's perk
+-- for the same taxi snapshot as the displayed times.
+local function AdjustBaseFlightTime(seconds)
+    local multiplier = times.frequentFlierMultiplier
+    if not multiplier then
+        multiplier = 1
+        if C_Traits and C_Traits.GetConfigIDByTreeID and C_Traits.GetNodeInfo then
+            local configID = PositiveNumber(C_Traits.GetConfigIDByTreeID(ADVENTURE_LEGACY_TREE_ID))
+            local node = configID and C_Traits.GetNodeInfo(configID, FREQUENT_FLIER_NODE_ID)
+            if node and PositiveNumber(node.activeRank) then multiplier = 1.2 end
+        end
+        times.frequentFlierMultiplier = multiplier
+    end
+    return seconds / multiplier
 end
 
 local function ResolveTaxiTime(window, slotIndex, sourceNodeID, destinationNodeID)
@@ -236,26 +231,26 @@ local function ResolveTaxiTime(window, slotIndex, sourceNodeID, destinationNodeI
     if not path then return nil end
     if getSetting then
         seconds = GetEllesmereRecordedTime(getSetting, path)
-        if seconds then return seconds, "EllesmereUI", false end
+        if seconds then return AdjustBaseFlightTime(seconds), "EllesmereUI", false end
     end
 
     if daylightGuess then
         seconds = EstimateDaylightTime(daylightGuess, path)
-        if seconds then return seconds, "DaylightUI", true end
+        if seconds then return AdjustBaseFlightTime(seconds), "DaylightUI", true end
     end
     if hasFarstriderTimes and farstrider then
         seconds = farstrider.GetTaxiTime(path)
-        if seconds then return seconds, "FarstriderLib", true end
+        if seconds then return AdjustBaseFlightTime(seconds), "FarstriderLib", true end
     end
     if routes then
         seconds = EstimateEllesmereTime(routes, getSetting, path)
-        if seconds then return seconds, "EllesmereUI", true end
+        if seconds then return AdjustBaseFlightTime(seconds), "EllesmereUI", true end
     end
 end
 
 local function ResetWindow(window)
     times.window, times.cache = window, window and {} or nil
-    times.ellesmereRecords, times.ellesmereMultiplier, times.ellesmereSpeed = nil, nil, nil
+    times.ellesmereRecords, times.ellesmereSpeed, times.frequentFlierMultiplier = nil, nil, nil
 end
 
 function NS.GetFlightMapTaxiTime(slotIndex, destinationNodeID)

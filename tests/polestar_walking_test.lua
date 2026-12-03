@@ -10,7 +10,7 @@ InCombatLockdown = function() return combat end
 r.Compat.GetPlayerWorldPosition = function() return 1, x, y end
 r.Compat.GetPlayerUnitPosition = function() return x, y, z, 1 end
 NS.GetPlayerMapID = function() return playerMap end
-NS.GetPlayerWaypointDistance = function(_, px, py) return math.sqrt((px * 1000 - x)^2 + (py * 1000 - y)^2) end
+NS.GetPlayerWaypointDistance = function(_, px, py) return math.sqrt((px * 1000 - x) ^ 2 + (py * 1000 - y) ^ 2) end
 local pathPoints, searches, plans, pending, pathReason = {}, 0, 0, nil, nil
 local asynchronous = false
 Polestar_NavEngine.Find = function(_, _, _, callback)
@@ -41,9 +41,12 @@ local function plan(points, tx, ty)
     return record
 end
 do
-    local road = plan({{x=0,y=0,z=0},{x=40,y=0,z=0},{x=40,y=65,z=0},{x=90,y=65,z=0}}, 90, 65)
+    local road = plan({ { x = 0, y = 0, z = 0 }, { x = 40, y = 0, z = 0 }, { x = 40, y = 65, z = 0 }, { x = 90, y = 65, z = 0 } },
+        90, 65)
     local beforePlans, beforeSearches = plans, searches
-    dofile("tests/walking_corner_replay.lua")(function(px,py) x,y=px,py; tick() end, road)
+    dofile("tests/walking_corner_replay.lua")(function(px, py)
+        x, y = px, py; tick()
+    end, road)
     assert(plans == beforePlans and searches == beforeSearches, "Polestar searched a road it had already accepted")
     x, y = 0, 0
 end
@@ -51,10 +54,14 @@ local record = plan({ { x = 0, y = 0, z = 0 }, { x = 100, y = 0, z = 0 },
     { x = 100, y = 100, z = 0 }, { x = 500, y = 100, z = 0 } }, 500, 100)
 assert(#record.legs == 3 and record.currentLeg.x == .1 and record.currentLeg.y == 0, "Corners did not become fixed legs")
 assert(record.legs[3].x == .5 and record.legs[3].routeLegKind == "destination", "Exact final destination was replaced")
-assert(routing.carrierState.x == .1 and routing.presentationState.iconHintKind == "travel", "Normal carrier/marker did not use current walking leg")
-local leg, uid, generation, count, planCount = record.currentLeg, routing.carrierState.uid, record._routeAcceptedPlanGeneration, searches, plans
+assert(routing.carrierState.x == .1 and routing.presentationState.iconHintKind == "travel",
+    "Normal carrier/marker did not use current walking leg")
+local leg, uid, generation, count, planCount = record.currentLeg, routing.carrierState.uid,
+    record._routeAcceptedPlanGeneration, searches, plans
 for i = 1, 100 do tick(.21) end
-assert(searches == count and plans == planCount and record.currentLeg == leg and record._routeAcceptedPlanGeneration == generation,
+assert(
+    searches == count and plans == planCount and record.currentLeg == leg and
+    record._routeAcceptedPlanGeneration == generation,
     "Idle fixed path searched, replanned, or moved")
 assert(routing.carrierState.uid == uid, "Idle fixed path replaced carrier")
 -- Replanning the same itinerary must not publish a coarse final destination
@@ -79,16 +86,19 @@ record._coreResetLegOnNextPlan = true
 backend.PlanRoute(record, 1, .5, .1, record.title)
 assert(record.currentLeg == leg and routing.carrierState.x == .1, "Environment refresh published a coarse destination")
 tick(); fixture.fixture.drain()
-assert(record.currentLeg.polestarPath and routing.carrierState.x == .1, "Refreshed geometry did not retain its travel point")
+assert(record.currentLeg.polestarPath and routing.carrierState.x == .1,
+    "Refreshed geometry did not retain its travel point")
 leg, generation, count = record.currentLeg, record._routeAcceptedPlanGeneration, searches
 planCount = plans
 x = 30; tick()
 assert(record.currentLeg == leg and routing.carrierState.x == .1, "Waypoint moved while approaching the corner")
 x = 100; tick(); fixture.fixture.drain()
-assert(record.currentLegIndex == 2 and record.currentLeg.x == .1 and record.currentLeg.y == .1, "Arrival did not advance to next fixed corner")
+assert(record.currentLegIndex == 2 and record.currentLeg.x == .1 and record.currentLeg.y == .1,
+    "Arrival did not advance to next fixed corner")
 assert(plans == planCount and searches == count, "Walking-point arrival restarted planning")
 y = 100; tick(); fixture.fixture.drain()
-assert(record.currentLegIndex == 3 and routing.presentationState.iconHintKind == "quest", "Final leg did not restore quest presentation")
+assert(record.currentLegIndex == 3 and routing.presentationState.iconHintKind == "quest",
+    "Final leg did not restore quest presentation")
 assert(record.mapID == 1 and record.x == .5 and record.y == .1, "Destination authority changed")
 
 -- Duplicate/collinear samples are removed without skipping actual turns.
@@ -114,7 +124,8 @@ x, y = 0, 0
 record = plan({ { x = 0, y = 0 }, { x = 100, y = 0 }, { x = 200, y = 1 }, { x = 500, y = 100 } }, 500, 100)
 x = 90; tick()
 x, y = 110, .1; tick()
-assert(record.currentLegIndex == 2 and record._coreLastAdvanceReason == "walking_swept_arrival", "Fast crossing missed arrival circle")
+assert(record.currentLegIndex == 2 and record._coreLastAdvanceReason == "walking_swept_arrival",
+    "Fast crossing missed arrival circle")
 
 -- Merely being on a nearby later segment, or moving backwards along the
 -- outgoing segment, does not establish passage through this corner.
@@ -159,7 +170,8 @@ x, y = 0, 0
 record = plan(corners, 500, 100)
 x = 90; tick()
 x, y = 100, 8; tick()
-assert(record.currentLegIndex == 1 and record.currentLeg.polestarRequired, "Required passage used ordinary passing corridor")
+assert(record.currentLegIndex == 1 and record.currentLeg.polestarRequired,
+    "Required passage used ordinary passing corridor")
 y = 0; tick()
 assert(record.currentLegIndex == 2, "Required passage no longer accepted actual arrival")
 PolestarNavChokepoints = nil
@@ -185,24 +197,29 @@ assert(record.currentLegIndex == 2, "Normal post-combat arrival broke")
 x, y = 0, 0
 record = plan({ { x = 0, y = 0 }, { x = 20, y = 0 }, { x = 20, y = 0 },
     { x = 50, y = 0 }, { x = 100, y = 0 }, { x = 100, y = 100 } }, 100, 100)
-assert(#record.legs == 2 and record.legs[1].x == .1 and record.legs[1].y == 0, "Redundant points survived or corner was dropped")
+assert(#record.legs == 2 and record.legs[1].x == .1 and record.legs[1].y == 0,
+    "Redundant points survived or corner was dropped")
 
 -- Passage points remain explicit stops even on a straight polyline.
 PolestarNavChokepoints = { [1] = { { wx = 100, wy = 0, kind = "tunnel", name = "Test Tunnel", z = 0, r = 15 } } }
 record = plan({ { x = 0, y = 0, z = 0 }, { x = 500, y = 0, z = 0 } }, 500, 0)
 assert(#record.legs == 2 and record.currentLeg.title == "Go through Test Tunnel", "Passage was not a fixed travel leg")
-assert(record.currentLeg.x == .1 and record.currentLeg.arrivalRadius <= 5, "Passage aim kept moving or used a large skip radius")
+assert(record.currentLeg.x == .1 and record.currentLeg.arrivalRadius <= 5,
+    "Passage aim kept moving or used a large skip radius")
 
 -- Lifts use real floor-gated movement legs, followed by destination semantics.
-PolestarNavChokepoints = { [1] = {
-    { wx = 100, wy = 0, z = 0, kind = "lift", name = "Lift", pair = 2, liftEnd = "bottom" },
-    { wx = 100, wy = 0, z = 100, kind = "lift", name = "Lift", pair = 1, liftEnd = "top" },
-} }
+PolestarNavChokepoints = {
+    [1] = {
+        { wx = 100, wy = 0, z = 0,   kind = "lift", name = "Lift", pair = 2, liftEnd = "bottom" },
+        { wx = 100, wy = 0, z = 100, kind = "lift", name = "Lift", pair = 1, liftEnd = "top" },
+    }
+}
 record = plan({ { x = 0, y = 0, z = 0 }, { x = 90, y = 0, z = 0 },
     { x = 100, y = 0, z = 0 }, { x = 100, y = 0, z = 100 }, { x = 500, y = 0, z = 100 } }, 500, 0)
 x = 100
 for i = 1, 3 do tick() end
-assert(record.currentLeg.polestarKind == "lift" and record.currentLeg.title == "Ride the elevator up", "Lift lost travel leg/caption")
+assert(record.currentLeg.polestarKind == "lift" and record.currentLeg.title == "Ride the elevator up",
+    "Lift lost travel leg/caption")
 assert(backend.CanAdvanceLeg(record, record.currentLeg) == false, "Lift advanced on wrong floor")
 z = 100; tick()
 assert(record.currentLeg.polestarKind == "lift", "Receiving deck was treated as walking away from the lift")
@@ -213,7 +230,8 @@ PolestarNavChokepoints = nil
 -- The native path's snapped endpoint must not replace the exact final target.
 x, y, z = 0, 0, 0
 record = plan({ { x = 0, y = 0 }, { x = 480, y = 0 } }, 500, 0)
-assert(#record.legs == 2 and record.legs[1].x == .48 and record.legs[2].x == .5, "Snapped endpoint lost its exact final leg")
+assert(#record.legs == 2 and record.legs[1].x == .48 and record.legs[2].x == .5,
+    "Snapped endpoint lost its exact final leg")
 
 -- Searches can finish late: join the appropriate fixed segment once, without
 -- adopting the current player position as the actual destination.
@@ -315,7 +333,8 @@ assert(searches == count + 1, "Moved deviation did not search after its throttle
 routing.manualAuthority, routing.guideRouteState = nil, nil
 NS.ClearCarrierWaypoint = function() routing.carrierState = nil end
 NS.RecomputeCarrier()
-assert(not NS.Internal.RouteProgress.frame.shown and NS.Internal.RouteProgress.frame.record == nil, "Inactive route left shared monitor running")
+assert(not NS.Internal.RouteProgress.frame.shown and NS.Internal.RouteProgress.frame.record == nil,
+    "Inactive route left shared monitor running")
 assert(NS.GetPublishedRouteNavigation == nil and backend.GetNavigationAim == nil, "Moving steering API survived cleanup")
 r.Compat.MapToWorld, r.Compat.WorldToMap = originalMapToWorld, originalWorldToMap
 -- The common cursor catches up through short terrain points in one sample.
@@ -366,18 +385,42 @@ assert(searches == count + 2, "Eligible movement did not retry the paused repair
 -- Arriving at the cave mouth can publish the interior approach only after
 -- the walking backend proves the portal's height and endpoint.
 local function CaveIntent()
-    return { entrance = { mapID = 1, x = .39, y = .337 },
+    return {
+        entrance = { mapID = 1, x = .39, y = .337 },
         portal = { mapID = 1, x = .35, y = .235, navigationHeight = 166 },
-        instanceName = "Blackmaw Hold", travelType = "dungeon" }
+        instanceName = "Blackmaw Hold",
+        travelType = "dungeon"
+    }
 end
 replaceMethod(r.Compat, "GetPlayerWorldPosition", function() return 1, 390, 337 end)
 replaceMethod(r.Compat, "GetPlayerUnitPosition", function() return 390, 337, 136, 1 end)
 local function CavePlan(p)
     return { { kind = "walk", from = { c = 1, map = 1, wx = 390, wy = 337, z = 136 }, to = p.target } }
 end
+do
+    local goal = fixture.target("Inside Blackmaw Hold")
+    goal.mapID, goal.x, goal.y = 2, .4, .5
+    local destination
+    Polestar_NavEngine.Find = function(_, _, to)
+        destination = to
+        return {}
+    end
+    local directEntrance = fixture.run(goal, CavePlan, {
+        entrance = { mapID = 1, x = .35, y = .235, navigationHeight = 166 },
+        instanceName = "Blackmaw Hold",
+        travelType = "dungeon",
+    })
+    backend.PollNavigationLeg(directEntrance)
+    assert(destination and destination.x == 350 and destination.y == 235 and destination.z == 166,
+        "The supplied entrance height did not reach the walking search")
+    assert(directEntrance.currentLeg.kind == "entrance" and directEntrance.legs[#directEntrance.legs].mapID == 2,
+        "Planning to one exterior point lost the interior destination")
+end
 local function CaveWalk(height)
     local job
-    Polestar_NavEngine.Find = function(_, _, _, callback) job = callback; return {} end
+    Polestar_NavEngine.Find = function(_, _, _, callback)
+        job = callback; return {}
+    end
     local goal = fixture.target("Inside Blackmaw Hold")
     goal.mapID, goal.x, goal.y = 2, .4, .5
     record = fixture.run(goal, CavePlan, CaveIntent())
@@ -391,4 +434,5 @@ assert(record.currentLeg.x == .39, "A cave route ending on the wrong floor repla
 CaveWalk(166)
 local legs = record.legs
 assert(legs[#legs - 1].x == .35 and legs[#legs - 1].polestarTo.z == 166 and legs[#legs].mapID == 2)
-print("Fixed Polestar corners, shared carrier presentation, passage/lift legs, async safety, combat and idle churn passed")
+print(
+"Fixed Polestar corners, shared carrier presentation, passage/lift legs, async safety, combat and idle churn passed")
