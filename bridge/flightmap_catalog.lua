@@ -1091,14 +1091,15 @@ local function EnsurePanel(frame)
         panel.searchHint:SetShown((self:GetText() or "") == "")
     end)
 
+    local scrollRightInset = 20
     panel.scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
     panel.scroll:SetPoint("TOPLEFT", panel, "TOPLEFT", 10, -62)
-    panel.scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -20, 10)
+    panel.scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -scrollRightInset, 10)
     panel.child = CreateFrame("Frame", nil, panel.scroll)
     panel.child:SetSize(PANEL_WIDTH - 32, 1)
     panel.scroll:SetScrollChild(panel.child)
 
-    panelUI.StyleAttachedListScrollBar(panel.scroll, panel)
+    panelUI.StyleAttachedListScrollBar(panel.scroll, scrollRightInset)
 
     local tab = CreateFrame("Button", "AWPFlightMapCatalogTab", frame)
     tab:SetSize(22, 70)

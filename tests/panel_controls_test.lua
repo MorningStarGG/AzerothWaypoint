@@ -6,6 +6,7 @@ for _, method in ipairs({ "EnableMouseWheel", "SetFrameStrata", "SetToplevel", "
     Frame[method] = noop
 end
 function Frame:RegisterForClicks(...) self.clicks = { ... } end
+
 function Frame:GetHighlightTexture()
     if type(self.highlight) == "string" then
         local texture = f.Frame(self)
@@ -14,11 +15,17 @@ function Frame:GetHighlightTexture()
     end
     return self.highlight
 end
+
 function Frame:SetScrollChild(child) self.child = child end
+
 function Frame:GetVerticalScrollRange() return math.max(0, self.child:GetHeight() - self:GetHeight()) end
+
 function Frame:GetVerticalScroll() return self.offset or 0 end
+
 function Frame:SetVerticalScroll(offset) self.offset = offset end
+
 function Frame:SetHideIfUnscrollable(enabled) self.hideIfFits = enabled end
+
 local create = CreateFrame
 CreateFrame = function(kind, name, parent, template)
     local frame = create(kind, name, parent, template)
@@ -50,8 +57,11 @@ M.CreateListPage(content)
 M.CreateDetailPage(content)
 local refreshes, toggles = 0, {}
 function M.Refresh() refreshes = refreshes + 1 end
-function M.SetSectionCollapsed(key, collapsed) toggles[#toggles + 1] = {key, collapsed} end
-function M.SetDetailSectionCollapsed(queue, key, collapsed) toggles[#toggles + 1] = {key, collapsed, queue} end
+
+function M.SetSectionCollapsed(key, collapsed) toggles[#toggles + 1] = { key, collapsed } end
+
+function M.SetDetailSectionCollapsed(queue, key, collapsed) toggles[#toggles + 1] = { key, collapsed, queue } end
+
 M.CountQueues = function() return 1 end
 M.IsQueueBulkSelectable = function() return false end
 M.BuildDetailHeaderTexts = noop
@@ -125,7 +135,7 @@ bar:GetScript("OnEnter")(bar)
 assert(visual.currentState.thumb.vertex[4] == 0.38)
 scroll:SetVerticalScroll(5)
 local frameCount = #f.frames
-FW.StyleAttachedListScrollBar(scroll, content.listPage)
+FW.StyleAttachedListScrollBar(scroll, 18)
 assert(#f.frames == frameCount and scroll:GetScript("OnScrollRangeChanged") == rangeChanged)
 assert(bar:GetThumbTexture() == thumb and scroll:GetScript("OnMouseWheel") == noop and scroll:GetVerticalScroll() == 5)
 scroll:SetHeight(500)
@@ -149,4 +159,5 @@ assert(disclosure.bg:GetAlpha() == 1 and thumb:GetAlpha() == 1 and track:GetAlph
 assert(select(2, AWPManualQueuePrompt.createButton.label:GetTextColor()) == 0.82)
 a.Select("daylight"); f.Flush()
 assert(a.visuals[bar] == visual and not visual.holder:IsShown())
-print("Panel controls: shared disclosure, pooled queue rows, scrollbar range and theme restoration, and prompt choices passed")
+print(
+"Panel controls: shared disclosure, pooled queue rows, scrollbar range and theme restoration, and prompt choices passed")

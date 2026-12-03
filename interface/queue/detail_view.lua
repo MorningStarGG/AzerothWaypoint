@@ -32,7 +32,7 @@ local function LayoutDetailSummary(content)
 
     local overhead = SUMMARY_TOP_PADDING + math.ceil(title:GetStringHeight()) + SUMMARY_TEXT_GAP + SUMMARY_BOTTOM_PADDING
     local availableHeight = page:GetHeight() - content.detailHeader:GetHeight() - ROUTE_TOP_GAP - ROUTE_SUMMARY_GAP -
-    ROUTE_MIN_HEIGHT
+        ROUTE_MIN_HEIGHT
     local maxTextHeight = math.max(1, math.floor(availableHeight - overhead))
     -- Measure at the available height so a previously short summary can grow.
     details:SetHeight(maxTextHeight)
@@ -128,9 +128,10 @@ function M.CreateDetailPage(content)
         if page:IsShown() then LayoutDetailSummary(content) end
     end)
 
+    local scrollRightInset = 18
     content.detailScroll = CreateFrame("ScrollFrame", nil, content.routePanel, "UIPanelScrollFrameTemplate")
     content.detailScroll:SetPoint("TOPLEFT", content.routePanel, "TOPLEFT", 8, -8)
-    content.detailScroll:SetPoint("BOTTOMRIGHT", content.routePanel, "BOTTOMRIGHT", -18, 8)
+    content.detailScroll:SetPoint("BOTTOMRIGHT", content.routePanel, "BOTTOMRIGHT", -scrollRightInset, 8)
 
     content.detailChild = CreateFrame("Frame", nil, content.detailScroll)
     content.detailChild:SetSize(1, 1)
@@ -144,7 +145,7 @@ function M.CreateDetailPage(content)
     content.detailEmptyText:SetText("")
     content.detailEmptyText:Hide()
 
-    FW.StyleAttachedListScrollBar(content.detailScroll, content.routePanel)
+    FW.StyleAttachedListScrollBar(content.detailScroll, scrollRightInset)
 
     content.backButton = CreateFrame("Button", nil, content.detailPage, "UIPanelButtonTemplate")
     content.backButton:SetSize(80, 24)
@@ -367,11 +368,15 @@ function M.RenderDetailPage(selectedQueue, queueType, detailRows)
             local pad = NS.Internal.Controller
             if pad then
                 local record = pad.RegisterControl(row,
-                    { id = "queue-detail:" ..
-                    tostring(rowData.queueKey) ..
-                    ":" .. tostring(rowData.sectionKey or rowData.queueDestinationIndex or index) })
-                if record then record.more = row.selectableDestination and
-                    function() row:GetScript("OnClick")(row, "RightButton") end or nil end
+                    {
+                        id = "queue-detail:" ..
+                            tostring(rowData.queueKey) ..
+                            ":" .. tostring(rowData.sectionKey or rowData.queueDestinationIndex or index)
+                    })
+                if record then
+                    record.more = row.selectableDestination and
+                        function() row:GetScript("OnClick")(row, "RightButton") end or nil
+                end
             end
             row.rowTitle = rowData.title
 
@@ -403,7 +408,7 @@ function M.RenderDetailPage(selectedQueue, queueType, detailRows)
                 row.check:SetShown(bulkSelectable)
                 row.check:SetEnabled(bulkSelectable)
                 row.check:SetChecked(bulkSelectable and
-                M.IsQueueItemSelected(rowData.queueKey, rowData.queueDestinationIndex) or false)
+                    M.IsQueueItemSelected(rowData.queueKey, rowData.queueDestinationIndex) or false)
                 row.bg:SetColorTexture(0.18, 0.22, 0.3, rowData.active and 0.24 or 0.08)
                 M.UpdateSectionAppearance(row)
                 row.deleteButton:SetShown(rowData.removableDestination == true)

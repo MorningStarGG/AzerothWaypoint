@@ -15,7 +15,11 @@ local methods = {
     SetAlpha = function(self, alpha) self.alpha = alpha end,
     GetParent = function(self) return self.parent end,
     SetParent = function(self, parent) self.parent = parent end,
-    SetPoint = function(self, _, anchor) self.anchor = anchor end,
+    SetPoint = function(self, point, anchor, relativePoint, x, y)
+        self.anchor = anchor
+        self.points[point] = { anchor, relativePoint, x, y }
+    end,
+    ClearAllPoints = function(self) self.points = {} end,
     GetRight = function() return 1280 end,
     GetLeft = function() return 580 end,
     GetTop = function() return 700 end,
@@ -51,7 +55,7 @@ local methods = {
 }
 local frameMT = { __index = function(_, key) return methods[key] or (key:match("^[A-Z]") and noop) end }
 local function newFrame(parent)
-    return setmetatable({ shown = true, parent = parent or false, scripts = {} }, frameMT)
+    return setmetatable({ shown = true, parent = parent or false, scripts = {}, points = {} }, frameMT)
 end
 methods.CreateTexture = newFrame
 methods.CreateFontString = newFrame
@@ -61,8 +65,13 @@ methods.CreateAnimationGroup = function()
     return animation
 end
 UIParent = newFrame()
-CreateFrame = function(_, name, parent)
+CreateFrame = function(_, name, parent, template)
     local frame = newFrame(parent)
+    if template == "UIPanelScrollFrameTemplate" then
+        local bar, thumb = newFrame(frame), newFrame(frame)
+        bar.GetThumbTexture = function() return thumb end
+        frame.ScrollBar = bar
+    end
     if name then frames[name] = frame end
     return frame
 end
@@ -76,14 +85,16 @@ local function event(name)
 end
 hooksecurefunc = function(frame, method, fn)
     local original = frame[method]
-    frame[method] = function(...) original(...); fn(...) end
+    frame[method] = function(...)
+        original(...); fn(...)
+    end
 end
 
 local nodes = {
-    { nodeID = 10, slotIndex = 1, state = 0, name = "Origin", position = { .1, .1 } },
+    { nodeID = 10, slotIndex = 1, state = 0, name = "Origin",        position = { .1, .1 } },
     { nodeID = 20, slotIndex = 2, state = 1, name = "Landing, Zone", position = { .6, .7 } },
-    { nodeID = 30, slotIndex = 3, state = 2, name = "Unreachable", position = { .8, .9 } },
-    { nodeID = 40, slotIndex = 4, state = 1, name = "Map Layer", isMapLayerTransition = true },
+    { nodeID = 30, slotIndex = 3, state = 2, name = "Unreachable",   position = { .8, .9 } },
+    { nodeID = 40, slotIndex = 4, state = 1, name = "Map Layer",     isMapLayerTransition = true },
 }
 Enum = { FlightPathState = { Current = 0, Reachable = 1, Unreachable = 2 } }
 local states = { [0] = "CURRENT", "REACHABLE", "UNREACHABLE" }
@@ -101,23 +112,32 @@ TaxiNodeCost = function(slot)
     return fare
 end
 C_CurrencyInfo = { GetCoinTextureString = function(copper) return "coins:" .. copper end }
-C_TaxiMap = { GetAllTaxiNodes = function(mapID)
-    assert(mapID == taxiMapID, "Snapshot read a map other than the open taxi map")
-    scans = scans + 1
-    return nodes
-end }
+C_TaxiMap = {
+    GetAllTaxiNodes = function(mapID)
+        assert(mapID == taxiMapID, "Snapshot read a map other than the open taxi map")
+        scans = scans + 1
+        return nodes
+    end
+}
 local takes = {}
 TakeTaxiNode = function(slot) takes[#takes + 1] = slot end
 InCombatLockdown = function() return combat end
 UnitFactionGroup = function() return "Alliance" end
-InFlight = { db = { global = { Alliance = { [10] = { [20] = 60 } } } },
-    SpeedFactor = function() return 1 end }
+InFlight = {
+    db = { global = { Alliance = { [10] = { [20] = 60 } } } },
+    SpeedFactor = function() return 1 end
+}
 local tooltipLines = {}
-GameTooltip = { SetOwner = function(self, owner) self.owner = owner; tooltipLines = {} end,
+GameTooltip = {
+    SetOwner = function(self, owner)
+        self.owner = owner; tooltipLines = {}
+    end,
     IsOwned = function(self, owner) return self.owner == owner end,
-    SetText = function(self, text) self.title = text end, Show = noop,
+    SetText = function(self, text) self.title = text end,
+    Show = noop,
     Hide = function(self) self.owner, self.title = nil, nil end,
-    AddLine = function(_, line) tooltipLines[#tooltipLines + 1] = line end }
+    AddLine = function(_, line) tooltipLines[#tooltipLines + 1] = line end
+}
 local catalogSettings = { enabled = true, side = "right", favorites = {}, recent = {}, recentMax = 12 }
 local selection = { legs = { { kind = "taxi", taxi = { nodeID = 20 } } } }
 local assistSettings = { marker = true }
@@ -182,6 +202,17 @@ assert(appearance.visuals[panel].surface == surface and #appearance.visuals[pane
 assert(appearance.visuals[tab].surface == surface and appearance.visuals[panel.search].kind == "input")
 assert(type(panel.collapse.SetCollapsed) == "function" and appearance.visuals[panel.collapse].surface == surface)
 assert(appearance.visuals[row].surface == surface and appearance.texts[row.fare].surface == surface)
+local bar = panel.scroll.ScrollBar
+local function VerifyScrollBarBounds()
+    local top, bottom = bar.points.TOPRIGHT, bar.points.BOTTOMRIGHT
+    assert(top[1] == panel.scroll and top[2] == "TOPRIGHT" and top[4] <= 0,
+        "Taxi scrollbar starts above the destinations and can cover the minimize button")
+    assert(bottom[1] == panel.scroll and bottom[2] == "BOTTOMRIGHT" and bottom[4] >= 0,
+        "Taxi scrollbar ends outside the destinations")
+    assert(panel.scroll.points.BOTTOMRIGHT[3] + top[3] == -7 and top[3] == bottom[3],
+        "Taxi scrollbar moved out of its right-side gutter")
+end
+VerifyScrollBarBounds()
 local style = { file = "themed", scale = 1, active = true }
 appearance.provider = {
     id = "fixture",
@@ -195,6 +226,8 @@ appearance.Refresh()
 appearance.Reflow(function(key) return key == surface end)
 assert(row.fare:GetFont() == "themed" and row.fareWidth > stockFareWidth and scans == 1 and fareReads == 1)
 assert(panel.bg:GetAlpha() == 0 and panel._awpSimpleBorder[1]:GetAlpha() == 0)
+assert(appearance.visuals[bar].applied)
+VerifyScrollBarBounds()
 appearance.provider = nil
 appearance.Refresh()
 appearance.Reflow(function(key) return key == surface end)
@@ -224,8 +257,11 @@ event("TAXIMAP_CLOSED")
 assert(not panel:IsShown() and not tab:IsShown() and not marker:IsShown()
     and not catalog.hoverMarker:IsShown() and not NS.GetFlightMapAssistMatch())
 TaxiFrame:Hide()
-selection.legs[1].taxi = { departure = { mapID = 12, x = .1, y = .1 },
-    destination = { mapID = 12, x = .6, y = .7 }, name = "Landing" }
+selection.legs[1].taxi = {
+    departure = { mapID = 12, x = .1, y = .1 },
+    destination = { mapID = 12, x = .6, y = .7 },
+    name = "Landing"
+}
 assistSettings.autoTakeMode = NS.Constants.FLIGHT_MAP_AUTO_TAKE_STRONG
 local inflight = InFlight
 InFlight, fare = nil, 0
@@ -285,13 +321,13 @@ flush()
 assert(not panel:IsShown() and not marker:IsShown() and scans == 5, "A queued refresh outlived the taxi window")
 
 -- A different flight master can reuse slot 2 for a different destination.
-for index, host in ipairs({TaxiFrame, FlightMapFrame}) do
+for index, host in ipairs({ TaxiFrame, FlightMapFrame }) do
     TaxiFrame:Hide()
     FlightMapFrame:Hide()
     taxiMapID = 20 + index
     local destinationID = 70 + index
     nodes = {
-        { nodeID = 50 + index, slotIndex = 1, state = 0, name = "New origin", position = { .2, .3 } },
+        { nodeID = 50 + index,    slotIndex = 1, state = 0, name = "New origin",  position = { .2, .3 } },
         { nodeID = destinationID, slotIndex = 2, state = 1, name = "New landing", position = { .3, .4 } },
     }
     fare = 300 + index
@@ -312,15 +348,15 @@ for index, host in ipairs({TaxiFrame, FlightMapFrame}) do
 end
 -- A route publication can arrive between the native open event and the next
 -- frame. The route may be replaced or cleared before the taxi list is ready.
-for _, host in ipairs({TaxiFrame, FlightMapFrame}) do
+for _, host in ipairs({ TaxiFrame, FlightMapFrame }) do
     TaxiFrame:Hide()
     FlightMapFrame:Hide()
-    nodes[3] = {nodeID=93, slotIndex=3, state=1, name="Other landing", position={.5,.6}}
+    nodes[3] = { nodeID = 93, slotIndex = 3, state = 1, name = "Other landing", position = { .5, .6 } }
     TaxiButton3 = newFrame(TaxiFrame)
     extraPin = newFrame(FlightMapFrame)
     extraPin.taxiNodeData = nodes[3]
     local function routeTo(id)
-        selection.legs = id and {{kind="taxi", taxi={sourceNodeID=nodes[1].nodeID, nodeID=id}}} or {}
+        selection.legs = id and { { kind = "taxi", taxi = { sourceNodeID = nodes[1].nodeID, nodeID = id } } } or {}
         NS.RefreshFlightMapAssist()
     end
     local before = #takes
@@ -330,7 +366,8 @@ for _, host in ipairs({TaxiFrame, FlightMapFrame}) do
     routeTo(93)
     routeTo(nil)
     flush()
-    assert(#takes == before and not marker:IsShown(), "Opening took a route that had been cleared before the window refresh")
+    assert(#takes == before and not marker:IsShown(),
+        "Opening took a route that had been cleared before the window refresh")
     event("TAXIMAP_CLOSED")
     host:Hide()
     event("TAXIMAP_OPENED")
@@ -338,7 +375,7 @@ for _, host in ipairs({TaxiFrame, FlightMapFrame}) do
     routeTo(nodes[2].nodeID)
     -- The router can retain the previous authority until its replacement has
     -- an accepted plan. A new flight must wait for that decision.
-    NS.State.routing.pendingManualAuthority = { title="Replacement", _coreRoutePending=true }
+    NS.State.routing.pendingManualAuthority = { title = "Replacement", _coreRoutePending = true }
     flush()
     assert(#takes == before and not marker:IsShown() and not NS.GetFlightMapAssistMatch(),
         "A pending destination took the previous route's flight")
@@ -375,8 +412,15 @@ do
     local snapshot = window.GetSnapshot(TaxiFrame)
     local firstSerial = window.GetOpenSerial(TaxiFrame)
     assert(firstSerial, "Live taxi window serial was not initialized")
-    local offered = { kind = "taxi", taxi = { nodeID = nodes[2].nodeID, offerSerial = firstSerial,
-        offerMap = snapshot.mapID, offerSource = snapshot.sourceNodeID } }
+    local offered = {
+        kind = "taxi",
+        taxi = {
+            nodeID = nodes[2].nodeID,
+            offerSerial = firstSerial,
+            offerMap = snapshot.mapID,
+            offerSource = snapshot.sourceNodeID
+        }
+    }
     selection.legs, selection.currentLeg = { offered }, offered
     NS.RefreshFlightMapAssist()
     assert(NS.GetFlightMapAssistMatch().confidence == "exact" and #takes == before + 1)

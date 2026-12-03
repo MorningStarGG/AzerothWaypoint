@@ -198,7 +198,7 @@ function M.CreatePanelShell(frame, opts)
     local pad = NS.Internal.Controller
     if pad and opts.controller ~= false then
         pad.RegisterWindow(frame,
-        { close = opts.onClose, manual = opts.controllerManual })
+            { close = opts.onClose, manual = opts.controllerManual })
     end
     local appearance = NS.Internal.Appearance
     if appearance and opts.surface then appearance.Tag(frame, opts.surface) end
@@ -688,12 +688,13 @@ function M.StyleScrollBar(scrollFrame, opts)
     return scrollBar
 end
 
-function M.StyleAttachedListScrollBar(scrollFrame, owner)
+function M.StyleAttachedListScrollBar(scrollFrame, rightInset)
+    -- The viewport excludes the panel's header and search controls.
     return M.StyleScrollBar(scrollFrame, {
-        anchorTo = owner,
-        offsetX = -7,
-        topOffsetY = -12,
-        bottomOffsetY = 12,
+        anchorTo = scrollFrame,
+        offsetX = rightInset - 7,
+        topOffsetY = -4,
+        bottomOffsetY = 4,
         thumbColor = { 0.85, 0.85, 0.85, 0.95 },
         trackColor = { 0, 0, 0, 0.45 }
     })

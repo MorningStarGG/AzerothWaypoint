@@ -23,9 +23,10 @@ function M.CreateListPage(content)
 
     content.listBorder = M.CreateInsetBorder(content.listPage)
 
+    local scrollRightInset = 18
     content.listScroll = CreateFrame("ScrollFrame", nil, content.listPage, "UIPanelScrollFrameTemplate")
     content.listScroll:SetPoint("TOPLEFT", content.listPage, "TOPLEFT", 8, -8)
-    content.listScroll:SetPoint("BOTTOMRIGHT", content.listPage, "BOTTOMRIGHT", -18, 8)
+    content.listScroll:SetPoint("BOTTOMRIGHT", content.listPage, "BOTTOMRIGHT", -scrollRightInset, 8)
 
     content.listChild = CreateFrame("Frame", nil, content.listScroll)
     content.listChild:SetSize(1, 1)
@@ -38,7 +39,7 @@ function M.CreateListPage(content)
     content.emptyText:SetText("")
     if NS.Internal.Appearance then NS.Internal.Appearance.Text(content.emptyText, "windows.queue", "OFF") end
 
-    FW.StyleAttachedListScrollBar(content.listScroll, content.listPage)
+    FW.StyleAttachedListScrollBar(content.listScroll, scrollRightInset)
 end
 
 -- ============================================================
@@ -170,8 +171,10 @@ function M.RenderListPage(snapshot, rows, selectedKey)
         local pad = NS.Internal.Controller
         if pad then
             local record = pad.RegisterControl(row, { id = "queue:" .. tostring(rowData.key or rowData.sectionKey) })
-            if record then record.more = row.rowType == "queue" and
-                function() row:GetScript("OnClick")(row, "RightButton") end or nil end
+            if record then
+                record.more = row.rowType == "queue" and
+                function() row:GetScript("OnClick")(row, "RightButton") end or nil
+            end
         end
 
         if rowData.rowType == "section" then
