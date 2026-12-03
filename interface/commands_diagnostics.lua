@@ -174,14 +174,22 @@ local function showPlaqueTest(variant, width)
         frame.ContextIcon:Show()
     end
     local pulseAlpha = getGlowingGemsGlowSpec(native).base or 0.15
-    if frame.GlowTL then frame.GlowTL:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
-            pulseAlpha) end
-    if frame.GlowTR then frame.GlowTR:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
-            pulseAlpha) end
-    if frame.GlowBL then frame.GlowBL:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
-            pulseAlpha) end
-    if frame.GlowBR then frame.GlowBR:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
-            pulseAlpha) end
+    if frame.GlowTL then
+        frame.GlowTL:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
+            pulseAlpha)
+    end
+    if frame.GlowTR then
+        frame.GlowTR:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
+            pulseAlpha)
+    end
+    if frame.GlowBL then
+        frame.GlowBL:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
+            pulseAlpha)
+    end
+    if frame.GlowBR then
+        frame.GlowBR:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
+            pulseAlpha)
+    end
 
     frame.Title:SetShown(true)
     frame.Subtext:SetShown(true)
@@ -536,17 +544,25 @@ local function showWaytypePreview(info)
     end
 
     local pulseAlpha = getGlowingGemsGlowSpec(native).base or 0.15
-    if frame.GlowTL then frame.GlowTL:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
-            pulseAlpha) end
-    if frame.GlowTR then frame.GlowTR:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
-            pulseAlpha) end
-    if frame.GlowBL then frame.GlowBL:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
-            pulseAlpha) end
-    if frame.GlowBR then frame.GlowBR:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
-            pulseAlpha) end
+    if frame.GlowTL then
+        frame.GlowTL:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
+            pulseAlpha)
+    end
+    if frame.GlowTR then
+        frame.GlowTR:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
+            pulseAlpha)
+    end
+    if frame.GlowBL then
+        frame.GlowBL:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
+            pulseAlpha)
+    end
+    if frame.GlowBR then
+        frame.GlowBR:SetVertexColor(animatedTint.r or 1, animatedTint.g or 1, animatedTint.b or 1,
+            pulseAlpha)
+    end
 
     local title = type(info.previewTitle) == "string" and info.previewTitle or
-    (type(info.label) == "string" and info.label or "Waytype Preview")
+        (type(info.label) == "string" and info.label or "Waytype Preview")
     local subtext = type(info.previewSubtext) == "string" and info.previewSubtext or ""
     frame.Title:SetShown(title ~= "")
     frame.Subtext:SetShown(subtext ~= "")
@@ -600,7 +616,7 @@ local function buildWaytypeInfoFromState(native, targetState)
         or nil
 
     local questDetails = hintedQuestID and native.ResolveQuestTypeDetails and
-    native.ResolveQuestTypeDetails(hintedQuestID) or nil
+        native.ResolveQuestTypeDetails(hintedQuestID) or nil
 
     return {
         backend = NS.GetWorldOverlayBackend(),
@@ -711,6 +727,12 @@ local function getCurrentWaytypeInfo()
         return nil
     end
 
+    local nativeState = state.WorldOverlay
+    local nativeTarget = nativeState and nativeState.target
+    if nativeState and nativeState.corpseOverlayVisible and nativeTarget and nativeTarget.active then
+        return buildWaytypeInfoFromState(native, nativeTarget)
+    end
+
     local worldOverlay = state.worldOverlay
     if type(worldOverlay) == "table"
         and worldOverlay.uid ~= nil
@@ -722,8 +744,6 @@ local function getCurrentWaytypeInfo()
         return buildWaytypeInfoFromState(native, worldOverlay)
     end
 
-    local nativeState = state.WorldOverlay
-    local nativeTarget = nativeState and nativeState.target or nil
     if type(nativeTarget) == "table" and nativeTarget.active then
         return buildWaytypeInfoFromState(native, nativeTarget)
     end
@@ -923,7 +943,7 @@ local function diagSnapshot()
     local wor = won.root and won.root.IsShown and won.root:IsShown() or false
     local wof = wod.navFrame and wod.navFrame.IsShown and wod.navFrame:IsShown() or false
     local wouw = type(C_Map) == "table" and type(C_Map.HasUserWaypoint) == "function" and C_Map.HasUserWaypoint() or
-    false
+        false
     local wostu = type(C_SuperTrack) == "table"
         and type(C_SuperTrack.IsSuperTrackingUserWaypoint) == "function"
         and C_SuperTrack.IsSuperTrackingUserWaypoint()
@@ -1522,7 +1542,7 @@ local function travelDiagSnapshot()
         parts[#parts + 1] = describeWaypoint("W1", type(P.waypoints) == "table" and P.waypoints[1] or nil)
     elseif P then
         parts[#parts + 1] = "ZYGOR_POINTER=inactive activeBackend=" ..
-        tostring((NS.GetActiveAuthorityRecord() or {}).backend or "-")
+            tostring((NS.GetActiveAuthorityRecord() or {}).backend or "-")
     else
         parts[#parts + 1] = "ZYGOR_POINTER=nil"
     end
@@ -1839,7 +1859,7 @@ local function handleTravelDiag()
 
     NS.Msg("[TRAVELDIAG] Monitor started. Tracking active route/backend travel semantics (poll 0.2s).")
     NS.Msg(
-    "[TRAVELDIAG] Fields: active provider/backend/action, core route, and active-backend pointer internals when applicable.")
+        "[TRAVELDIAG] Fields: active provider/backend/action, core route, and active-backend pointer internals when applicable.")
     NS.Msg("[TRAVELDIAG] " .. travelDiagSnapshot())
     commitFingerprint(travelDiagState)
 end
@@ -1872,7 +1892,7 @@ local function handleDiag()
 
     NS.Msg("[DIAG] Monitor started. Tracking state changes (poll 0.3s):")
     NS.Msg(
-    "[DIAG] IC=InCinematic ICS=IsInCinematicScene UIP=UIParent ZF=ZygorFrame AF=Arrow TT=TomTom CA=cinematicActive GVS=guideVisibilityState WO=worldOverlay WM=nativeMode WR=nativeRoot WNF=nativeNavFrame UW=userWaypoint STU=superTrackedUser RB=routingBackend RA=authority/activeBackend")
+        "[DIAG] IC=InCinematic ICS=IsInCinematicScene UIP=UIParent ZF=ZygorFrame AF=Arrow TT=TomTom CA=cinematicActive GVS=guideVisibilityState WO=worldOverlay WM=nativeMode WR=nativeRoot WNF=nativeNavFrame UW=userWaypoint STU=superTrackedUser RB=routingBackend RA=authority/activeBackend")
     diagTick()
 end
 
@@ -1921,7 +1941,7 @@ local function handleStepDebug()
         and NS.IsWoWForever() and farstrider
         and farstrider.GetFlightDataStatus(NS.GetPlayerMapID()) == false then
         NS.Msg(
-        "[STEPDEBUG] Farstrider has no flight data for this character on this continent. Open a flight master to scan it.")
+            "[STEPDEBUG] Farstrider has no flight data for this character on this continent. Open a flight master to scan it.")
     end
     local dugiBackend = NS.RoutingBackend_Dugi
     if NS.GetEffectiveBackendID and NS.GetEffectiveBackendID() == "dugi" and dugiBackend then

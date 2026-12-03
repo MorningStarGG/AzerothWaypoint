@@ -132,6 +132,10 @@ state.WorldOverlay = state.WorldOverlay or {
     instanceCapabilityAllowed = false,
     instanceCapabilityPending = false,
     instanceCapabilityLastProbeAt = 0,
+    -- Rendering for a game-owned corpse frame
+    usingCorpseFrame = false,
+    corpseOverlayVisible = false,
+    corpseFrameProof = nil,
     -- SuperTrackedFrame suppression
     suppressedSuperTrackedVisuals = nil,
     suppressedSuperTrackedVisualRootRef = nil,

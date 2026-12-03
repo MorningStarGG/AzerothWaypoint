@@ -1724,7 +1724,7 @@ local function GetTargetDistance()
         end
     end
 
-    if C_SuperTrack.IsSuperTrackingUserWaypoint() then
+    if overlay.usingCorpseFrame or C_SuperTrack.IsSuperTrackingUserWaypoint() then
         distance = C_Navigation.GetDistance()
         if type(distance) == "number" and distance > 0 then
             M.cachedDistance = distance

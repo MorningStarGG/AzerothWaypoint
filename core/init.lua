@@ -51,6 +51,7 @@ f:RegisterEvent("ZONE_CHANGED")
 f:RegisterEvent("ZONE_CHANGED_INDOORS")
 f:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 f:RegisterEvent("SUPER_TRACKING_CHANGED")
+f:RegisterEvent("SUPER_TRACKING_PATH_UPDATED")
 f:RegisterEvent("USER_WAYPOINT_UPDATED")
 f:RegisterEvent("NAVIGATION_FRAME_CREATED")
 f:RegisterEvent("NAVIGATION_FRAME_DESTROYED")
@@ -153,6 +154,8 @@ f:SetScript("OnEvent", function(_, ev, arg1, arg2)
     elseif ev == "PLAYER_LOGIN" then
         local started = GetTimePreciseSec and GetTimePreciseSec()
         state.init.playerLoggedIn = true
+        state.init.superTrackingType = C_SuperTrack and C_SuperTrack.GetHighestPrioritySuperTrackingType
+            and C_SuperTrack.GetHighestPrioritySuperTrackingType()
         SafeCall(NS.InitializeFlightMapAssist)
         SafeCall(NS.InitializeFlightMapTimes)
         SafeCall(NS.InitializeFlightMapCatalog)
@@ -218,11 +221,13 @@ f:SetScript("OnEvent", function(_, ev, arg1, arg2)
         SafeCall(NS.SetCinematicActive, false)
         if ev == "LOADING_SCREEN_DISABLED" then
             NS.After(0, function()
+                NS.Internal.WorldOverlay.InvalidateCorpseFrameProof()
                 SafeCall(NS.NoteRouteEnvironmentChanged, ev)
             end)
         end
     elseif ev == "PLAYER_DEAD" or ev == "PLAYER_ALIVE" or ev == "PLAYER_UNGHOST" then
         NS.After(0, function()
+            NS.Internal.WorldOverlay.InvalidateCorpseFrameProof()
             if ev ~= "PLAYER_DEAD" and not UnitIsDeadOrGhost("player") then SafeCall(NS.EndCorpseRoute) end
             SafeCall(NS.TickUpdate)
             local mapzeroth = NS.RoutingBackend_Mapzeroth
@@ -248,9 +253,17 @@ f:SetScript("OnEvent", function(_, ev, arg1, arg2)
         NS.After(0, function()
             SafeCall(NS.NoteRouteEnvironmentChanged, ev)
         end)
+    elseif ev == "SUPER_TRACKING_PATH_UPDATED" then
+        NS.Internal.WorldOverlay.InvalidateCorpseFrameProof()
     elseif ev == "SUPER_TRACKING_CHANGED" then
         local superType = C_SuperTrack.GetHighestPrioritySuperTrackingType and
             C_SuperTrack.GetHighestPrioritySuperTrackingType()
+        local corpseType = Enum.SuperTrackingType.Corpse
+        local wasCorpse = corpseType ~= nil and state.init.superTrackingType == corpseType
+        state.init.superTrackingType = superType
+        if corpseType ~= nil and (wasCorpse or superType == corpseType) then
+            NS.Internal.WorldOverlay.InvalidateCorpseFrameProof()
+        end
         NS.LogSuperTrackTrace("SUPER_TRACKING_CHANGED", tostring(superType))
         SafeCall(NS.RefreshSuperTrackedFrameSuppression)
         if superType ~= Enum.SuperTrackingType.UserWaypoint then
@@ -258,6 +271,8 @@ f:SetScript("OnEvent", function(_, ev, arg1, arg2)
                 SafeCall(NS.RefreshWorldOverlay)
                 SafeCall(NS.TickUpdate)
             end)
+        elseif wasCorpse then
+            NS.After(0, NS.RefreshWorldOverlay)
         end
     elseif ev == "USER_WAYPOINT_UPDATED" then
         local churn = state.churn

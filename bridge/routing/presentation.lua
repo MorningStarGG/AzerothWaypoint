@@ -290,6 +290,43 @@ local function FillMapPinFields(snapshot, mapPinInfo)
         or nil
 end
 
+---@type AWPCorpseOverlayDestination?
+local corpseDestination
+
+local function ResolveCorpseDestination(carrier, authority, sourceAddon)
+    local identity = NS.GetCorpseRouteIdentity and NS.GetCorpseRouteIdentity(authority)
+    if not identity then return end
+
+    local mapID, x, y = carrier.finalMapID, carrier.finalX, carrier.finalY
+    if not (type(mapID) == "number" and type(x) == "number" and type(y) == "number") then
+        mapID, x, y = identity.mapID, identity.x, identity.y
+    end
+    if not (type(mapID) == "number" and type(x) == "number" and type(y) == "number") then return end
+    local title = TrimString(carrier.finalTitle) or TrimString(authority.title) or "My Corpse"
+    if corpseDestination and corpseDestination.mapID == mapID and corpseDestination.x == x
+        and corpseDestination.y == y and corpseDestination.title == title
+        and corpseDestination.sourceAddon == sourceAddon then
+        return corpseDestination
+    end
+
+    corpseDestination = {
+        mapID = mapID,
+        x = x,
+        y = y,
+        title = title,
+        routeGoalMapID = mapID,
+        routeLegKind = "destination",
+        sourceAddon = sourceAddon,
+        mirrorTitle = title,
+        semanticKind = "corpse",
+        iconHintKind = "corpse",
+        iconHint = "corpse",
+        overlaySig = table.concat({ mapID, x, y, title, sourceAddon or "" }, "\031"),
+    }
+    corpseDestination.contentSig = ResolveSnapshotContentSig(corpseDestination)
+    return corpseDestination
+end
+
 local function ComputeOverlaySig(carrierSig, snapshot)
     local baseSig = carrierSig
     if type(baseSig) ~= "string" then
@@ -300,7 +337,8 @@ local function ComputeOverlaySig(carrierSig, snapshot)
         snapshot.contentSig,
         tostring(snapshot.mirrorTitle or snapshot.overlayTitle or ""),
         tostring(snapshot.overlaySubtext or ""),
-    }, "\031", 1, 4)
+        snapshot.corpseDestination and snapshot.corpseDestination.overlaySig or "",
+    }, "\031")
 end
 
 local function ResolveGuideRouteSnapshot(authority, carrier, targetKind, routeLegKind, routeTravelType, rawArrowTitle)
@@ -469,6 +507,7 @@ function NS.ResolvePresentation(carrier)
     snapshot.specialAction = action
     snapshot.carrierSig = carrier.sig
     snapshot.sourceAddon = NormalizeSourceAddon(authority.sourceAddon)
+    snapshot.corpseDestination = ResolveCorpseDestination(carrier, authority, snapshot.sourceAddon)
     snapshot.sourceAddonIconKey = TrimString(authority.sourceAddonIconKey)
     snapshot.guideProvider = carrier.source == "guide" and ResolveGuideProvider(authority) or nil
     snapshot.searchKind = type(searchKind) == "string" and searchKind or nil

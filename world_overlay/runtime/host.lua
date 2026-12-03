@@ -48,6 +48,8 @@ local SPECIAL_TRAVEL_SUPPRESS_HYSTERESIS = 2.0
 local SAME_MAP_ROUTE_MATCH_TOLERANCE = 0.01
 local ROUTE_MISMATCH_BLOCK_SECONDS = 1.0
 local FRESH_HOST_ROUTE_SETTLE_SECONDS = 0.35
+local CORPSE_FRAME_RETRY_SECONDS = 0.5
+local CORPSE_MATCH_YARDS = 5
 
 local FRESH_HOST_SETTLE_FAILURE_REASON = {
     same_map_missing_next_waypoint = true,
@@ -1237,6 +1239,62 @@ local function YieldToCorpseNavigation()
     return true
 end
 
+local function MatchesCorpsePosition(mapID, x, y, expectedX, expectedY)
+    if type(x) ~= "number" or type(y) ~= "number" or (x == 0 and y == 0)
+        or type(expectedX) ~= "number" or type(expectedY) ~= "number" then
+        return false
+    end
+    if IsSameWaypoint(mapID, x, y, mapID, expectedX, expectedY) then return true end
+    local worldID, wx, wy = NS.GetWorldPositionFromMapCoords(mapID, x, y)
+    local expectedID, ex, ey = NS.GetWorldPositionFromMapCoords(mapID, expectedX, expectedY)
+    if not worldID or worldID ~= expectedID then return false end
+    local dx, dy = wx - ex, wy - ey
+    return dx * dx + dy * dy <= CORPSE_MATCH_YARDS * CORPSE_MATCH_YARDS
+end
+
+local function VerifyCorpsePosition(playerMapID)
+    local getCorpse = C_DeathInfo and C_DeathInfo.GetCorpseMapPosition
+    if type(getCorpse) ~= "function" then return false end
+    local ok, position = pcall(getCorpse, target.mapID)
+    if not ok then return false end
+    local x, y = NS.Internal.ReadMapPositionCoords(position)
+    if not MatchesCorpsePosition(target.mapID, x, y, target.x, target.y) then return false end
+
+    -- Some clients return no next map point for the corpse. A point they do
+    -- report must still lead to the body before we can label the frame.
+    local getNextWaypoint = C_Navigation.GetNextWaypointForMap
+    if playerMapID and type(getNextWaypoint) == "function" then
+        local nextX, nextY = getNextWaypoint(playerMapID)
+        if type(nextX) == "number" and type(nextY) == "number" and (nextX ~= 0 or nextY ~= 0) then
+            if playerMapID ~= target.mapID then
+                x, y = NS.ProjectWaypointOntoMap(target.mapID, x, y, playerMapID)
+            end
+            return MatchesCorpsePosition(playerMapID, nextX, nextY, x, y)
+        end
+    end
+    return true
+end
+
+local function IsCorpseFrameVerified()
+    if not (UnitIsDeadOrGhost and UnitIsDeadOrGhost("player")) or not HasUsableCachedNavTarget() then
+        return false
+    end
+    local playerMapID = GetPlayerMapID()
+    local proof = overlay.corpseFrameProof
+    if not proof or proof.destination ~= target.contentSnapshot or proof.frame ~= overlay.cachedNavFrame
+        or proof.playerMapID ~= playerMapID then
+        proof = { destination = target.contentSnapshot, frame = overlay.cachedNavFrame, playerMapID = playerMapID }
+        overlay.corpseFrameProof = proof
+    end
+    if proof.verified then return true end
+    local now = GetTime()
+    if not proof.retryAt or now >= proof.retryAt then
+        proof.verified = VerifyCorpsePosition(playerMapID)
+        proof.retryAt = now + CORPSE_FRAME_RETRY_SECONDS
+    end
+    return proof.verified == true
+end
+
 local function EnsureNativeNavigationHost()
     local churn = NS.State.churn
     if churn and churn.active then
@@ -1245,7 +1303,7 @@ local function EnsureNativeNavigationHost()
     if not target.active then
         return false
     end
-    if YieldToCorpseNavigation() then return false end
+    if YieldToCorpseNavigation() or overlay.usingCorpseFrame then return false end
     if IsNativeSpecialTravelSuppressed() then
         ClearNativeNavigationHost()
         return false
@@ -1366,10 +1424,11 @@ end
 -- Called by NAVIGATION_FRAME_CREATED event: WoW has a routable path to target.
 function NS.OnNativeNavFrameCreated()
     overlay.cachedNavFrame = C_Navigation.GetFrame()
+    overlay.corpseFrameProof = nil
     overlay.routeProbeSig = nil
     overlay.routeProbePlayerMapID = nil
     overlay.routeProbeValid = nil
-    if M.CorpseOwnsNavigationFrame() then
+    if M.CorpseOwnsNavigationFrame() or overlay.usingCorpseFrame then
         NS.UpdateNativeWorldOverlay()
         return
     end
@@ -1390,9 +1449,10 @@ end
 -- Called by NAVIGATION_FRAME_DESTROYED event: no routable path, hide everything.
 function NS.OnNativeNavFrameDestroyed()
     overlay.cachedNavFrame = nil
+    overlay.corpseFrameProof = nil
     -- On resurrection the priority can change before the corpse frame is
     -- destroyed. Its disappearance says nothing about the next user waypoint.
-    if not overlay.hostMapID or M.CorpseOwnsNavigationFrame() then
+    if not overlay.hostMapID or M.CorpseOwnsNavigationFrame() or overlay.usingCorpseFrame then
         NS.UpdateNativeWorldOverlay()
         return
     end
@@ -1434,22 +1494,7 @@ local function ExitHidden(reason, ...)
     return "hidden"
 end
 
-local function ResolveMode()
-    if YieldToCorpseNavigation() then
-        return ExitHidden("blizzard_corpse")
-    end
-    derived.distance = GetTargetDistance()
-    UpdateArrivalState(derived.distance)
-
-    if not target.active or not UIParent:IsShown() then
-        return ExitHidden(not target.active and "inactive_target" or "ui_hidden")
-    end
-
-    if IsNativeSpecialTravelSuppressed() then
-        ClearNativeNavigationHost()
-        return ExitHidden("special_travel")
-    end
-
+local function ConfirmUserWaypointHost()
     local hostReady = IsNativeNavigationHostReady()
     local shouldReevaluateHost = not IsNativeHostRouteProbeBlocked()
         and ShouldReevaluateNativeHost(hostReady, derived.distance)
@@ -1462,12 +1507,12 @@ local function ResolveMode()
         if churn and churn.active then
             churn.hostNotReady = churn.hostNotReady + 1
         end
-        return ExitHidden("host_not_ready", overlay.hostMapID, overlay.hostX, overlay.hostY)
+        return nil, ExitHidden("host_not_ready", overlay.hostMapID, overlay.hostX, overlay.hostY)
     end
 
     -- No nav frame means WoW cannot route to this target — stay hidden.
     if not overlay.cachedNavFrame then
-        return ExitHidden("no_nav_frame", target.mapID, target.x, target.y)
+        return nil, ExitHidden("no_nav_frame", target.mapID, target.x, target.y)
     end
 
     local routeValid, routeReason, playerMapID, nextX, nextY, waypointDescription = GetNativeHostRouteValidation()
@@ -1479,12 +1524,40 @@ local function ResolveMode()
         if routeReason == "same_map_next_waypoint_mismatch" then
             MarkNativeRouteMismatchBlock(routeReason, playerMapID)
         end
-        return ExitHidden("route_invalid", routeReason, playerMapID, nextX, nextY, waypointDescription,
+        return nil, ExitHidden("route_invalid", routeReason, playerMapID, nextX, nextY, waypointDescription,
             target.mapID, target.x, target.y)
     end
     ClearNativeRouteMismatchBlock()
+    return true
+end
+
+local function ResolveMode()
+    local corpseOwnsFrame = YieldToCorpseNavigation()
+    if not target.active or not UIParent:IsShown() then
+        return ExitHidden(not target.active and "inactive_target" or "ui_hidden")
+    end
+    if corpseOwnsFrame then
+        if not overlay.usingCorpseFrame then return ExitHidden("corpse_owns_frame") end
+        if not IsCorpseFrameVerified() then return ExitHidden("corpse_frame_unverified") end
+    elseif overlay.usingCorpseFrame then
+        return ExitHidden("corpse_tracking_ended")
+    end
+
+    derived.distance = GetTargetDistance()
+    UpdateArrivalState(derived.distance)
+
+    if IsNativeSpecialTravelSuppressed() then
+        ClearNativeNavigationHost()
+        return ExitHidden("special_travel")
+    end
+
+    if not corpseOwnsFrame then
+        local ready, mode = ConfirmUserWaypointHost()
+        if not ready then return mode end
+    end
 
     local navFrame, anchorFrame, anchorX, anchorY = ResolvePlacementAnchor()
+    if corpseOwnsFrame and (not anchorX or not anchorY) then return ExitHidden("corpse_anchor_unavailable") end
     derived.navFrame = navFrame
     derived.anchorFrame = anchorFrame
 

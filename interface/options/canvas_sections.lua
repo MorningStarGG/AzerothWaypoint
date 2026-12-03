@@ -686,6 +686,12 @@ local function RenderOverlay()
         function(v)
             NS.SetWorldOverlaySetting("worldOverlayEnabled", v); opts.RefreshWorldOverlay()
         end, Default("worldOverlayEnabled"))
+    AddToggle("Show Corpse Marker on Walking Path",
+        OptionPreview["Show Corpse Marker on Walking Path"].desc,
+        function() return NS.GetWorldOverlaySetting("worldOverlayShowCorpseDuringWalking") end,
+        function(v)
+            NS.SetWorldOverlaySetting("worldOverlayShowCorpseDuringWalking", v); opts.RefreshWorldOverlay()
+        end, Default("worldOverlayShowCorpseDuringWalking"))
     AddToggle("Fade on Hover",
         OptionPreview["Fade on Hover"].desc,
         function() return NS.GetWorldOverlaySetting("worldOverlayFadeOnHover") end,

@@ -1247,6 +1247,9 @@ function NS.InstallCarrierTomTomHooks()
     if NS.State.routing._carrierHooksInstalled then return end
 
     if type(tomtom.RegisterCallback) == "function" then
+        tomtom.RegisterCallback(tomTomCallbackOwner, "ArrowTargetChanged", function(_, uid)
+            NS.State.routing.tomTomArrowTarget = uid
+        end)
         tomtom.RegisterCallback(tomTomCallbackOwner, "WaypointRemoved", function(_, uid)
             if NS.ObserveGuideTomTomWaypoint then
                 NS.ObserveGuideTomTomWaypoint(ResolveExternalTomTomSourceAddon(nil, uid, false), "removed", uid)

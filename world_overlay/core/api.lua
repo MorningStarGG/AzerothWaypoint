@@ -134,6 +134,9 @@ function NS.InvalidateNativeOverlayQuestCaches(questID)
 end
 
 function NS.ClearNativeWorldOverlay()
+    overlay.usingCorpseFrame = false
+    overlay.corpseOverlayVisible = false
+    overlay.corpseFrameProof = nil
     ClearNativeNavigationHost()
     ClearResolvedHostTarget()
     ResetModeTransition("hidden")
@@ -185,7 +188,7 @@ function NS.ClearNativeWorldOverlay()
     ApplySuperTrackedFrameVisibility()
 end
 
-function NS.SyncNativeWorldOverlay(uid, mapID, x, y, title, source, kind, contentSnapshot)
+function NS.SyncNativeWorldOverlay(uid, mapID, x, y, title, source, kind, contentSnapshot, useCorpseFrame)
     local phase = StartChurnPhase()
     EnsureDriverRoot()
     ApplyOverlayAdornmentStyleToAll()
@@ -194,7 +197,9 @@ function NS.SyncNativeWorldOverlay(uid, mapID, x, y, title, source, kind, conten
     local sigChanged = nextSig ~= target.sig
     local normalizedTitle = NormalizeText(title) or title
     local nextContentSig = type(contentSnapshot) == "table" and contentSnapshot.contentSig or nil
-    local targetChanged = sigChanged
+    useCorpseFrame = useCorpseFrame == true
+    local anchorChanged = useCorpseFrame ~= overlay.usingCorpseFrame
+    local targetChanged = sigChanged or anchorChanged
         or normalizedTitle ~= target.title
         or source ~= target.source
         or kind ~= target.kind
@@ -224,8 +229,10 @@ function NS.SyncNativeWorldOverlay(uid, mapID, x, y, title, source, kind, conten
         M.frameCacheDirty = true
         M.cachedDistance = nil
         M.cachedDistanceTime = 0
-        if sigChanged then
+        if sigChanged or anchorChanged then
             derived.mode = "hidden"
+            overlay.corpseOverlayVisible = false
+            if anchorChanged or useCorpseFrame then ResetArrivalState() end
         end
         ResetFrameTextCaches()
     end
@@ -234,6 +241,7 @@ function NS.SyncNativeWorldOverlay(uid, mapID, x, y, title, source, kind, conten
         M.frameCacheDirty = true
         ResetFrameTextCaches()
     end
+    overlay.usingCorpseFrame = useCorpseFrame
     target.active = uid ~= nil and type(mapID) == "number" and type(x) == "number" and type(y) == "number"
     target.uid = uid
     target.mapID = mapID
@@ -246,7 +254,7 @@ function NS.SyncNativeWorldOverlay(uid, mapID, x, y, title, source, kind, conten
     target.contentSig = nextContentSig
     target.contentSnapshot = contentSnapshot
     overlay.contentSnapshot = contentSnapshot
-    if target.active then
+    if target.active and not useCorpseFrame then
         if sigChanged or overlay.resolvedHostTargetSig ~= target.sig then
             RefreshResolvedHostTarget(true)
         end
@@ -289,6 +297,10 @@ function NS.RefreshNativeWorldOverlay()
     end
     NS.UpdateNativeWorldOverlay()
     EndChurnPhase("phaseNativeSyncKB", phase)
+end
+
+function M.InvalidateCorpseFrameProof()
+    overlay.corpseFrameProof = nil
 end
 
 -- The slower driver tick positions and populates the active frames. Drawing
@@ -339,6 +351,7 @@ function NS.UpdateNativeWorldOverlay()
     local prevMode = derived.mode
     local mode = ConfirmOverlayMode(prevMode, ResolveMode())
     derived.mode = mode
+    overlay.corpseOverlayVisible = overlay.usingCorpseFrame and mode ~= "hidden"
     if mode ~= prevMode then
         local isNavWaypoint = (prevMode == "navigator" and mode == "waypoint")
             or (prevMode == "waypoint" and mode == "navigator")

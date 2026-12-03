@@ -712,8 +712,19 @@ local function SuppressSuperTrackedVisuals(superTrackedFrame)
 end
 
 local function ShouldSuppressSuperTrackedVisuals()
-    local init = NS.State and NS.State.init or nil
-    return init and init.playerLoggedIn == true and not M.CorpseOwnsNavigationFrame() or false
+    if not (NS.State.init and NS.State.init.playerLoggedIn) then return false end
+    if not M.CorpseOwnsNavigationFrame() then return true end
+    if overlay.corpseOverlayVisible then return true end
+
+    local snapshot = target.active and target.contentSnapshot
+    if not (snapshot and snapshot.corpseDestination and snapshot.routeLegKind == "carrier"
+            and not _settings.worldOverlayShowCorpseDuringWalking and UIParent:IsShown()) then
+        return false
+    end
+    local routing = NS.State.routing
+    if not routing or routing.tomTomArrowTarget ~= target.uid then return false end
+    local arrow = NS.GetTomTomArrow()
+    return arrow and not arrow.hijacked and arrow:IsVisible() or false
 end
 
 local function ApplySuperTrackedFrameVisibility(useCachedRegions)

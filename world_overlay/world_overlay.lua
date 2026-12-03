@@ -1,6 +1,26 @@
 local NS = _G.AzerothWaypointNS
 local C = NS.Constants
 local state = NS.State
+local native = NS.Internal.WorldOverlay
+
+---@class AWPCorpseOverlayDestination
+---@field mapID number
+---@field x number
+---@field y number
+---@field title string
+---@field routeGoalMapID number
+---@field routeLegKind "destination"
+---@field sourceAddon string?
+---@field mirrorTitle string
+---@field semanticKind "corpse"
+---@field iconHintKind "corpse"
+---@field iconHint "corpse"
+---@field contentSig string?
+---@field overlaySig string
+
+---@class AWPWorldOverlaySnapshot
+---@field routeLegKind string?
+---@field corpseDestination AWPCorpseOverlayDestination?
 
 ---@class AWPWorldOverlayState
 ---@field backend string
@@ -11,7 +31,7 @@ local state = NS.State
 ---@field title string?
 ---@field source string?
 ---@field kind string?
----@field contentSnapshot table?
+---@field contentSnapshot AWPWorldOverlaySnapshot?
 
 -- ============================================================
 -- State initialization
@@ -29,6 +49,7 @@ state.worldOverlay = state.worldOverlay or {
     contentSnapshot = nil,
 }
 
+---@type AWPWorldOverlayState
 local overlay = state.worldOverlay
 
 local function StartChurnPhase()
@@ -87,7 +108,12 @@ local function ApplyCurrentTarget()
         return
     end
 
-    if type(C_Map) == "table" and type(C_Map.CanSetUserWaypointOnMap) == "function"
+    local snapshot = overlay.contentSnapshot
+    local corpseOwnsFrame = snapshot and snapshot.corpseDestination and native.CorpseOwnsNavigationFrame()
+    local corpse = snapshot and corpseOwnsFrame and (snapshot.routeLegKind == "destination"
+        or NS.GetWorldOverlaySetting("worldOverlayShowCorpseDuringWalking")) and snapshot.corpseDestination or nil
+
+    if not corpseOwnsFrame and type(C_Map) == "table" and type(C_Map.CanSetUserWaypointOnMap) == "function"
         and not C_Map.CanSetUserWaypointOnMap(overlay.mapID)
     then
         ClearNativeBackend()
@@ -101,8 +127,9 @@ local function ApplyCurrentTarget()
     -- nav geometry outdoors but the destination is inside, so the overlay fires
     -- incorrectly. Suppress it whenever the leg map is continent-or-higher AND
     -- the player is currently indoors.
+    local mapID = corpse and corpse.mapID or overlay.mapID
     if type(NS.IsMapContinentOrHigher) == "function"
-        and NS.IsMapContinentOrHigher(overlay.mapID)
+        and NS.IsMapContinentOrHigher(mapID)
         and type(IsIndoors) == "function" and IsIndoors()
     then
         ClearNativeBackend()
@@ -112,16 +139,13 @@ local function ApplyCurrentTarget()
 
     if backend == C.WORLD_OVERLAY_BACKEND_NATIVE then
         NS.InitializeNativeWorldOverlay()
-        NS.SyncNativeWorldOverlay(
-            overlay.uid,
-            overlay.mapID,
-            overlay.x,
-            overlay.y,
-            overlay.title,
-            overlay.source,
-            overlay.kind,
-            overlay.contentSnapshot
-        )
+        if corpse then
+            NS.SyncNativeWorldOverlay(corpse, mapID, corpse.x, corpse.y, corpse.title, overlay.source, "corpse", corpse,
+                true)
+        else
+            NS.SyncNativeWorldOverlay(overlay.uid, mapID, overlay.x, overlay.y, overlay.title, overlay.source,
+                overlay.kind, snapshot)
+        end
     end
     EndChurnPhase("phaseWorldOverlayKB", phase)
 end

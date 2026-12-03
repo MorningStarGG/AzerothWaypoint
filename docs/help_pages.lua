@@ -223,6 +223,8 @@ NS.HELP_PAGES = {
             Heading("Corpse navigation"),
             Text({
                 "TomTom corpse waypoints can temporarily guide you to your body. Your saved queues remain available. If you clear the corpse waypoint while dead, the arrow clears, the interrupted route can resume on resurrection. You can also choose a new manual destination while ghosted.",
+                "",
+                "TomTom follows the walking points (if used by your travel planner) on the way back. The World Overlay points to your corpse when it becomes the active destination. Turn on World Overlay > Show Corpse Marker on Walking Path to always show it while TomTom guides you along the route.",
             }),
         },
     },

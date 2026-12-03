@@ -129,6 +129,7 @@ end
 
 local OVERLAY_SETTING_DEFS = {
     worldOverlayEnabled = { default = true, kind = "boolean" },
+    worldOverlayShowCorpseDuringWalking = { default = false, kind = "boolean" },
     worldOverlayFadeOnHover = { default = true, kind = "boolean" },
     worldOverlayContextDisplayMode = {
         default = C.WORLD_OVERLAY_CONTEXT_DISPLAY_DIAMOND_ICON,
