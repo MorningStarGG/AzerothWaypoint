@@ -137,6 +137,41 @@ local thumb = create("Frame", nil, bar)
 thumb:SetHeight(20)
 thumb:SetScript("OnMouseDown", function() end)
 thumb:SetScript("OnMouseUp", function() end)
+local visibilityWrites, thumbHeightWrites, thumbClears, thumbAnchors = 0, 0, 0, 0
+function bar:Show()
+    visibilityWrites = visibilityWrites + 1
+    Frame.Show(self)
+end
+
+function bar:Hide()
+    visibilityWrites = visibilityWrites + 1
+    Frame.Hide(self)
+end
+
+function thumb:SetHeight(height)
+    thumbHeightWrites = thumbHeightWrites + 1
+    Frame.SetHeight(self, height)
+end
+
+function thumb:ClearAllPoints()
+    thumbClears = thumbClears + 1
+    Frame.ClearAllPoints(self)
+end
+
+function thumb:SetPoint(...)
+    thumbAnchors = thumbAnchors + 1
+    Frame.SetPoint(self, ...)
+end
+
+local function expectThumb(message)
+    local viewport, content = scroll:GetHeight(), scroll:GetScrollChild():GetHeight()
+    local height = math.min(viewport, math.max(20, viewport * viewport / content))
+    local offset = -(viewport - height) * scroll:GetVerticalScroll() / (content - viewport)
+    local point, relative, relativePoint, x, y = thumb:GetPoint(1)
+    expect(thumb:GetHeight() == height and thumb:GetNumPoints() == 1
+        and point == "TOP" and relative == bar and relativePoint == "TOP" and x == 0 and y == offset, message)
+end
+
 local interactionRefreshes, renders = 0, 0
 local function nativeWheel(_, delta)
     -- These are intentionally quest-only calculations. The host must preserve
@@ -203,6 +238,7 @@ expect(scroll:GetScrollChild():GetHeight() == 212 and root:GetHeight() == 160, "
 expect(a:GetPoint(1) == "TOPLEFT" and b.points[1][5] == -76, "Provider order/placement incorrect")
 expect(quest.points[1][5] == -132, "Quest rows were not offset below the guides")
 expect(bar:IsShown(), "Combined content did not get a scrollbar")
+expectThumb("Initial attachment did not paint the thumb")
 local oldRenders, oldUpdates = renders, a.updates + b.updates
 scroll:GetScript("OnMouseWheel")(scroll, -2)
 local custom = AzerothWaypointNS.Internal.GuideTrackerViewer.CustomHost
@@ -232,15 +268,25 @@ function combinedContent:SetHeight(height)
 end
 
 local beforeInteractions = interactionRefreshes
+local beforeVisibility, beforeHeight = visibilityWrites, thumbHeightWrites
+local beforeClear, beforeAnchor = thumbClears, thumbAnchors
 for index = 1, 100 do nativeRefresh(80) end
 expect(heightWrites == 0 and #pending == 0, "Same-height quest renders touched combined geometry")
+expect(visibilityWrites == beforeVisibility and thumbHeightWrites == beforeHeight and thumbClears == beforeClear
+    and thumbAnchors == beforeAnchor, "Same-height quest renders repainted unchanged scrollbar geometry")
 expect(interactionRefreshes == beforeInteractions + 100, "Quest renders skipped native interaction updates")
 expect(a.updates + b.updates == oldUpdates, "Unchanged native refresh rebuilt guide rows")
 expect(scroll:GetVerticalScroll() == 80, "Native refresh reset combined scroll position")
+custom.SetScrollOffset(scroll, 70)
+expect(thumbHeightWrites == beforeHeight and thumbClears == beforeClear + 1 and thumbAnchors == beforeAnchor + 1,
+    "Changing the scroll offset did not move only the thumb")
+expectThumb("Scrolling positioned the thumb incorrectly")
+custom.SetScrollOffset(scroll, 80)
 nativeRefresh(0)
 expect(heightWrites == 1 and #pending == 0, "A quest-only height change queued a guide layout")
 expect(scroll:GetScrollChild():GetHeight() == 132 and scroll:GetVerticalScroll() == 4,
     "Empty quest list broke guide content or clamping")
+expectThumb("Content resize left the thumb geometry stale")
 quest:SetWidth(230)
 expect(#pending == 1, "A real native width change did not request layout")
 flush()
@@ -259,8 +305,12 @@ config.customScrollbar = "hidden"; root:GetScript("OnEnter")(root)
 expect(not bar:IsShown(), "Ignored Ellesmere hidden-scrollbar setting")
 config.customScrollbar = "hover"; root.hovered = true; root:GetScript("OnEnter")(root)
 expect(bar:IsShown(), "Hover scrollbar did not appear")
+expectThumb("Showing the bar left the thumb geometry stale")
 root.hovered = false; root:GetScript("OnLeave")(root)
 expect(not bar:IsShown(), "Hover scrollbar did not disappear")
+beforeVisibility = visibilityWrites
+root:GetScript("OnLeave")(root)
+expect(visibilityWrites == beforeVisibility, "An already-hidden hover bar hid again")
 root:Hide(); expect(not target:IsVisible(), "Guide region ignored tracker visibility")
 root:Show()
 root:SetHeight(113); expect(root:GetHeight() == 113, "Intermediate fold height was overwritten")
@@ -279,8 +329,13 @@ expect(bar.SetShown == originalBarShown and thumb.SetPoint == originalThumbPoint
     "Did not restore native scrollbar methods")
 expect(scroll:GetScript("OnMouseWheel") == nativeWheel, "Did not restore original wheel callback")
 expect(not target:IsShown() and host:GetContainerForModule(b) == nil, "Last detach retained visible guide content")
+thumb:SetHeight(7)
+thumb:ClearAllPoints()
+thumb:SetPoint("BOTTOM", bar, "BOTTOM", 0, 12)
+config.customScrollbar = "always"
 expect(host:SetModuleContainer(a, target), "Reattachment failed"); flush()
 expect(hooks == hooked and target:GetParent():IsShown(), "Reattachment duplicated hooks or left content hidden")
+expectThumb("Reattachment retained native track geometry")
 -- Detach with a pending callback and immediately reattach: old work is stale.
 a.isDirty = true; target:MarkDirty(); host.RemoveModule(a)
 host:SetModuleContainer(b, target); flush()
@@ -525,6 +580,7 @@ if file then
         assert(motion.Fold(root, 140, 160, foldDone))
         assert(complete)()
         expect(scroll:GetVerticalScroll() == custom.GetScrollRange(scroll), "Fold did not clamp to the combined range")
+        expectThumb("Fold completion did not repaint the resized thumb")
         scroll:SetVerticalScroll(55)
         expect(scroll:GetVerticalScroll() == 55, "Fold completion swallowed a subsequent explicit scroll")
 

@@ -58,15 +58,24 @@ local function PaintScroll(s)
     end
     local mode = Config(s, "customScrollbar", "always")
     local shown = range > 0 and mode ~= "hidden"
-        and (mode ~= "hover" or s.root:IsMouseOver() or s.dragging)
-    if shown then s.originalBarShow(s.bar) else s.originalBarHide(s.bar) end
+        and (mode ~= "hover" or s.root:IsMouseOver() or s.dragging == true)
+    if shown ~= s.bar:IsShown() then
+        if shown then s.originalBarShow(s.bar) else s.originalBarHide(s.bar) end
+    end
     if not shown then return end
+
     local view = s.scroll:GetHeight()
     local height = math.min(view, math.max(20, view * view / math.max(s.content:GetHeight(), 1)))
-    s.originalThumbHeight(s.thumb, height)
-    s.originalThumbClear(s.thumb)
-    s.originalThumbPoint(s.thumb, "TOP", s.bar, "TOP", 0,
-        range > 0 and -(view - height) * s.position / range or 0)
+    local offset = -(view - height) * s.position / range
+    if height ~= s.thumbHeight then
+        s.originalThumbHeight(s.thumb, height)
+        s.thumbHeight = height
+    end
+    if offset ~= s.thumbOffset then
+        s.originalThumbClear(s.thumb)
+        s.originalThumbPoint(s.thumb, "TOP", s.bar, "TOP", 0, offset)
+        s.thumbOffset = offset
+    end
 end
 
 -- ============================================================

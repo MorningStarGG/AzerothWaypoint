@@ -16,8 +16,6 @@
 
 **TomTom is the only required addon.** Everything else is optional, so you can build the navigation experience that works best for you.
 
-**Support development:** [Donate via PayPal](https://paypal.me/TheThinkCritic)
-
 ---
 
 ## Feature Highlights

@@ -7,7 +7,8 @@ end
 local pending, db, routed = {}, {}, {}
 local target
 local NS = {
-    Internal = {}, State = { routing = {} },
+    Internal = {},
+    State = { routing = {} },
     GetDB = function() return db end,
     After = function(_, callback) pending[#pending + 1] = callback end,
     SetActiveRouteSource = function(source) db.activeRouteSource = source end,
@@ -113,8 +114,10 @@ local z = Styles.GetTrackerColorStyle("incomplete", "goal", { action = "accept" 
 expect(a == z and a.reverse.reverse == a, "Providers do not share cached hover styles")
 _G.CreateFrame = function()
     return {
-        SetSize = function() end, SetFrameLevel = function() end,
-        SetPoint = function() end, ClearAllPoints = function() end,
+        SetSize = function() end,
+        SetFrameLevel = function() end,
+        SetPoint = function() end,
+        ClearAllPoints = function() end,
         SetScript = function(self, event, handler)
             self.scripts = self.scripts or {}; self.scripts[event] = handler
         end,
@@ -172,17 +175,26 @@ print("Guide authority and shared Viewer fixtures passed")
 local usingKT = false
 local function region()
     return {
-        SetSize = function() end, SetTexture = function() end, SetTexCoord = function() end,
-        SetPoint = function() end, ClearAllPoints = function() end, SetFontObject = function() end,
+        SetSize = function() end,
+        SetTexture = function() end,
+        SetTexCoord = function() end,
+        SetPoint = function() end,
+        ClearAllPoints = function() end,
+        SetFontObject = function() end,
         SetText = function(self, text) self.text = text end,
     }
 end
 replaceMethod(_G, "CreateFrame", function()
     return {
-        Hide = function() end, SetSize = function() end, SetPoint = function() end,
-        SetWidth = function() end, EnableMouse = function() end, SetScript = function() end,
+        Hide = function() end,
+        SetSize = function() end,
+        SetPoint = function() end,
+        SetWidth = function() end,
+        EnableMouse = function() end,
+        SetScript = function() end,
         GetHeight = function() return 10 end,
-        CreateFontString = region, CreateTexture = region,
+        CreateFontString = region,
+        CreateTexture = region,
     }
 end)
 _G.Mixin = function(frame, source) for k, v in pairs(source) do frame[k] = v end end
@@ -192,10 +204,12 @@ _G.KT_ObjectiveTrackerModuleHeaderMixin = {
 local host = {
     IsKTLoaded = function() return usingKT end,
     GetTrackerFrame = function() return {} end,
-    GetModuleMixin = function() return {
-        hasDisplayPriority = false,
-        Update = function(self, height) self.receivedHeight = height end,
-    } end,
+    GetModuleMixin = function()
+        return {
+            hasDisplayPriority = false,
+            Update = function(self, height) self.receivedHeight = height end,
+        }
+    end,
     GetHeaderTemplate = function() return "Header" end,
     GetBlockTemplate = function() return "Block" end,
     GetLineTemplate = function() return "Line" end,
@@ -216,33 +230,73 @@ module = factory.Create({ host = host, name = "TestKT", headerText = "Guide" })
 expect(module.hasDisplayPriority == false and module.Header.Icon, "KT construction contract changed")
 
 assert(loadfile("integrations/guides/viewer_render.lua"))()
-local block = { AddObjective = function(self, _, text, _, _, _, style)
-    self.style = style
-    return { Text = { SetTextColor = function() end } }
-end }
+local block = {
+    AddObjective = function(self, _, text, _, _, _, style)
+        self.style = style
+        return { Text = { SetTextColor = function() end } }
+    end
+}
 NS.Internal.GuideTrackerViewer.Render.AddObjective(block, 1, {
     text = "Accept quest", action = "accept", status = "incomplete", kind = "goal",
 })
 expect(block.style == a, "Shared row renderer lost semantic color")
 local tipScripts, tooltipLines = {}, {}
 local tipLine = { SetScript = function(_, event, callback) tipScripts[event] = callback end }
-local tooltipShown = false
-_G.GameTooltip = {
-    SetOwner = function(_, owner) expect(owner == tipLine, "Tip tooltip used another pooled row") end,
-    SetText = function() end,
-    AddLine = function(_, text) tooltipLines[#tooltipLines + 1] = text end,
-    Show = function() tooltipShown = true end,
-    Hide = function() tooltipShown = false end,
-}
+local tooltip = {}
+function tooltip:IsForbidden() return self.forbidden == true end
+
+function tooltip:IsOwned(owner)
+    expect(not self.forbidden, "Inspected a forbidden tooltip's owner")
+    return self.owner == owner
+end
+
+function tooltip:SetOwner(owner)
+    expect(not self.forbidden and owner == tipLine, "Invalid guide tooltip owner")
+    self.owner = owner
+    tooltipLines = {}
+end
+
+function tooltip:SetText(text) self.text = text end
+
+function tooltip:AddLine(text) tooltipLines[#tooltipLines + 1] = text end
+
+function tooltip:SetItemByID(id) self.item = id end
+
+function tooltip:SetSpellByID(id) self.spell = id end
+
+function tooltip:Show() self.shown = true end
+
+function tooltip:Hide() self.shown = false end
+
+_G.GameTooltip = tooltip
 local render = NS.Internal.GuideTrackerViewer.Render
 render.WireTipTooltip(tipLine, "Instructions", {
     { text = "First tip", kind = "tip" }, { text = "Second tip", kind = "tip" },
     { text = "Third tip", kind = "tip" },
 })
 tipScripts.OnEnter(tipLine)
-expect(tooltipShown and #tooltipLines == 3, "Grouped instructions were not rendered in the shared tooltip")
-tipScripts.OnLeave()
-expect(not tooltipShown, "Grouped tip tooltip remained open after leaving its row")
+expect(tooltip.shown and #tooltipLines == 3, "Grouped instructions were not rendered in the shared tooltip")
+tipScripts.OnLeave(tipLine)
+expect(not tooltip.shown, "Grouped tip tooltip remained open after leaving its row")
+local oldLeave = tipScripts.OnLeave
+render.WireTipTooltip(tipLine, "Item", { { text = "Item note", kind = "tip" } }, "item", 42)
+tipScripts.OnEnter(tipLine)
+expect(tooltip.shown and tooltip.item == 42 and tooltipLines[1] == "Item note", "Native item data or notes were lost")
+local other = {}
+tooltip.owner = other
+oldLeave(tipLine)
+expect(tooltip.shown and tooltip.owner == other, "A recycled row hid another frame's tooltip")
+render.WireTipTooltip(tipLine, "Spell", nil, "spell", 17)
+tipScripts.OnEnter(tipLine)
+expect(tooltip.shown and tooltip.spell == 17 and tooltip.owner == tipLine, "Native spell tooltip was lost")
+tooltip.forbidden = true
+tipScripts.OnEnter(tipLine)
+tipScripts.OnLeave(tipLine)
+render.ShowTipGroupTooltip(tipLine, "Forbidden", { { text = "Note", kind = "tip" } })
+expect(tooltip.shown, "A forbidden tooltip was dismissed")
+tooltip.forbidden = false
+tipScripts.OnLeave(tipLine)
+expect(not tooltip.shown, "Spell tooltip remained open after leaving its row")
 render.WireTipTooltip(tipLine, nil, nil)
 expect(tipScripts.OnEnter == nil and tipScripts.OnLeave == nil, "Reused row retained another step's tooltip")
 print("Shared module construction, collapse, KT header and rendering fixtures passed")
@@ -255,8 +309,11 @@ _G.hooksecurefunc = function(object, method, callback)
     hooks[object][method] = callback
 end
 local Z = {
-    CurrentGuide = { title = "Original Zygor Guide" }, CurrentStep = {},
-    SetCurrentStep = function() end, FocusStep = function() end, GoalProgress = function() end,
+    CurrentGuide = { title = "Original Zygor Guide" },
+    CurrentStep = {},
+    SetCurrentStep = function() end,
+    FocusStep = function() end,
+    GoalProgress = function() end,
     Tabs = { LoadGuideToTab = function() end, HandleClick = function() end },
     GuideMenu = { ActivateGuide = function() end },
     Frame = {

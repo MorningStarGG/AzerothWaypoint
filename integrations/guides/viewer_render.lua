@@ -37,32 +37,46 @@ function Render.ReleaseModuleDecoration(frame)
     frame._awpPositioning = nil
 end
 
+local function AccessibleTooltip()
+    local tooltip = _G.GameTooltip
+    if tooltip and not tooltip:IsForbidden() then return tooltip end
+end
+
 function Render.ShowTipGroupTooltip(anchor, title, tips)
-    if not _G.GameTooltip or type(tips) ~= "table" or #tips == 0 then return end
-    _G.GameTooltip:SetOwner(anchor, "ANCHOR_RIGHT")
-    _G.GameTooltip:SetText(title or "Guide notes", 1, 0.82, 0.2)
+    if type(tips) ~= "table" or #tips == 0 then return end
+    local tooltip = AccessibleTooltip()
+    if not tooltip then return end
+    tooltip:SetOwner(anchor, "ANCHOR_RIGHT")
+    tooltip:SetText(title or "Guide notes", 1, 0.82, 0.2)
     for _, tip in ipairs(tips) do
         local r, g, b = Styles.StatusToRGB(tip.status, tip.kind, tip.goal or tip.action, Styles.GetProviderKey(anchor),
             tip.colorRole)
-        _G.GameTooltip:AddLine(tip.text, r, g, b, true)
+        tooltip:AddLine(tip.text, r, g, b, true)
     end
-    _G.GameTooltip:Show()
+    tooltip:Show()
 end
 
 local tooltipSetters = { item = "SetItemByID", spell = "SetSpellByID" }
 local function OnTipEnter(line)
-    local tip = _G.GameTooltip
     local method = tooltipSetters[line._awpTipKind]
-    if tip and method and type(tip[method]) == "function" then
-        tip:SetOwner(line, "ANCHOR_RIGHT")
-        tip[method](tip, line._awpTipID)
-        for _, note in ipairs(line._awpTips or {}) do tip:AddLine(note.text, 1, 1, 1, true) end
-        tip:Show()
-    else
-        Render.ShowTipGroupTooltip(line, line._awpTipTitle, line._awpTips)
+    if method then
+        local tooltip = AccessibleTooltip()
+        if not tooltip then return end
+        if type(tooltip[method]) == "function" then
+            tooltip:SetOwner(line, "ANCHOR_RIGHT")
+            tooltip[method](tooltip, line._awpTipID)
+            for _, note in ipairs(line._awpTips or {}) do tooltip:AddLine(note.text, 1, 1, 1, true) end
+            tooltip:Show()
+            return
+        end
     end
+    Render.ShowTipGroupTooltip(line, line._awpTipTitle, line._awpTips)
 end
-local function OnTipLeave() if _G.GameTooltip then _G.GameTooltip:Hide() end end
+
+local function OnTipLeave(line)
+    local tooltip = AccessibleTooltip()
+    if tooltip and tooltip:IsOwned(line) then tooltip:Hide() end
+end
 
 function Render.WireTipTooltip(line, title, tips, kind, id)
     if not line or type(line.SetScript) ~= "function" then return end
