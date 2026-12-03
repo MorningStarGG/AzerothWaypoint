@@ -82,7 +82,9 @@ Want to display guides in your objective tracker? Open the guide's AWP settings 
 
 Want to plan several destinations? Open the **Waypoint Queues** tab on the world map or type `/awp queue`.
 
-The AWP minimap button gives you quick access to settings, help, queues, Search Nearby, and supported guide controls. You can keep it attached to the minimap, move it elsewhere, or hide it and use Blizzard's addon compartment instead.
+The AWP minimap button gives you quick access to settings. Left-clicking the AWP minimap button opens settings. Right-clicking shows the quick menu with help, queues, Search Nearby, and supported guide controls. 
+
+You can keep the button attached to the minimap, move it elsewhere, or hide it in Blizzard's addon compartment.
 
 ## Installation
 
@@ -162,7 +164,7 @@ Supported guide integrations provide convenient searches for nearby services suc
 
 `/awp search` tries ready Zygor, Dugi and Polestar integrations in **General > Guide Viewer Order**. The guide does not need to be active or have its Viewer enabled. The first matching result uses your selected AWP travel planner.
 
-Open the minimap icon's **Search Nearby** submenu to browse the combined services your available providers support. Vendors, professions, classes, weapon masters and workshops have their own submenus where available. Each entry uses the same fallback as the command. Class choices include every class a provider can explicitly search, providers restricted to your own class are skipped for other classes. Use `/awp search help` for the current list.
+Right-click the AWP minimap button and open **Search Nearby** to browse the combined services your available providers support. Vendors, professions, classes, weapon masters and workshops have their own submenus where available. Each entry uses the same fallback as the command. Class choices include every class a provider can explicitly search, providers restricted to your own class are skipped for other classes. Use `/awp search help` for the current list.
 
 On Forever, Mapzeroth adds **Next Profession Rank** to Search Nearby. Pick a profession you know to find the trainer, book vendor or quest giver for your next rank. You can also use `/awp search next rank first aid`.
 
@@ -520,7 +522,7 @@ See the in-game **Integrations** page for detected addon status and available li
 
 ## Options and Profiles
 
-Open settings with `/awp options`, `/awp config`, or `/awp settings`. You can also use **Game Menu > Options > AddOns > AzerothWaypoint**, the minimap menu, or the supported UI addon's AWP settings shortcut.
+Left-click the AWP minimap button or type `/awp options`, `/awp config`, or `/awp settings`. You can also use **Game Menu > Options > AddOns > AzerothWaypoint** or the supported UI addon's AWP settings shortcut.
 
 ### Settings Overview
 

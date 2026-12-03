@@ -1,5 +1,47 @@
 # Changelog
 
+## 5.1.1
+
+This update restores the corpse marker which was mistakenly blocked, updates RestedXP integration, and improves the Tracker Viewer, Taxi List, and minimap shortcuts.
+
+### Corpse Navigation
+
+- The World Overlay once again shows your corpse as soon as it becomes the active destination. Direct routes show it from the start. On routes with walking legs, TomTom guides you through each stop first.
+- Turn on **World Overlay > Show Corpse Marker on Walking Path** to see where your body is while TomTom guides you along the route. The option is off by default.
+
+### RestedXP 4.11.41
+
+- Guide links appear as separate rows in the Tracker Viewer. Select **Copy Link** from the row menu to copy the URL.
+- AWP can find the intended Hearthstone destination when a RestedXP step depends on several completed guide steps.
+- **Navigation Compatibility** lets you turn off RestedXP's **Flight Path automation** when it overlaps with AWP's automatic flights. Changes to RestedXP's arrow visibility apply immediately from the same window.
+
+### Questie (WoW Forever)
+
+- Fixed the Questie fallback for followed quests so AWP can find a nearby quest destination when Blizzard does not provide one.
+
+### Travel on WoW Forever
+
+- Taxi List estimates from DaylightUI's bundled flight times and Farstrider now account for your character's Frequent Flier perk.
+- Blackmaw Hold guidance now uses the entrance data available from your installed addons. With Polestar walking enabled, it can use the portal's floor when the entrance source supplies it.
+
+### DaylightUI 2.6.1 (WoW Forever)
+
+- **Navigate AWP Guides** moves directly to your guide when DaylightUI's quest tracker already has controller focus. You can keep moving between quests and guide rows in the same tracker.
+- When DaylightUI shows **Select** and **Back**, AWP shows only the commands for the selected guide row, such as **More actions**.
+
+### Interface and Client Support
+
+- Swapped AWP's minimap click functions: Left-click the AWP minimap button to open settings. Right-click to open the quick menu.
+- The Taxi List scrollbar starts below the search box, leaving the minimize button clear across UI styles.
+- The Ellesmere custom tracker was optimized and now does less work updating its scrollbar when the thumb's size and position stay the same.
+- Tracker Viewer notes, items, and spells now respects Blizzard's tooltip restrictions. Moving off a row only dismisses the tooltip it opened.
+- Updated Retail compatibility to WoW 12.1.7.
+
+### Internal Tooling
+
+- Updated the in-game changelog generator to output cleaner layout and new flags to filter versions with or without the `--count` flag.
+- Added Github action to package AWP cleanly for new releases.
+
 ## 5.1.0
 
 This update adds Navigation Compatibility, Ellesmere UI 10 support, and improves guide tracking, quest waypoints, and travel on Retail and WoW Forever.
