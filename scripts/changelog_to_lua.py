@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Convert the recent version entries from CHANGELOG.md into docs/changelog_data.lua format.
+Convert CHANGELOG.md version entries into formatted docs/changelog_data.lua data.
 
 Markdown accepts headings or standalone bold bullets for section titles:
 
@@ -12,9 +12,10 @@ Markdown accepts headings or standalone bold bullets for section titles:
   - Entry line
 
 Usage examples:
+    python scripts/changelog_to_lua.py
     python scripts/changelog_to_lua.py --count 3
-    python scripts/changelog_to_lua.py --count 5 --output docs/changelog_data.lua
-    python scripts/changelog_to_lua.py --count 2 --stdout
+    python scripts/changelog_to_lua.py --from-version 4.2.0 --count 3 --stdout
+    python scripts/changelog_to_lua.py --through-version 5.0.0 --stdout
 """
 
 from __future__ import annotations
@@ -149,10 +150,24 @@ def parse_changelog(markdown: str) -> list[VersionEntry]:
     return [entry for entry in entries if entry.sections]
 
 
-def take_recent(entries: list[VersionEntry], count: int) -> list[VersionEntry]:
-    if count <= 0:
-        return []
-    return entries[:count]
+def select_versions(
+    entries: list[VersionEntry],
+    from_version: str | None,
+    through_version: str | None,
+    count: int | None,
+) -> list[VersionEntry]:
+    positions = {entry.version: index for index, entry in enumerate(entries)}
+    for option, version in (("--from-version", from_version), ("--through-version", through_version)):
+        if version is not None and version not in positions:
+            raise ValueError(f"{option}: version {version!r} was not found in the changelog")
+
+    start = positions[from_version] if from_version is not None else 0
+    stop = positions[through_version] + 1 if through_version is not None else len(entries)
+    if stop <= start:
+        raise ValueError("--through-version must come at or after --from-version in the changelog")
+    if count is not None:
+        stop = min(stop, start + count)
+    return entries[start:stop]
 
 
 def render_lua(entries: Iterable[VersionEntry]) -> str:
@@ -168,15 +183,18 @@ def render_lua(entries: Iterable[VersionEntry]) -> str:
         lines.append("        sections = {")
 
         for section in version.sections:
-            lines.append(f'            {{ title = "{escape_lua_string(section.title)}", entries = {{')
-            for entry in section.entries:
-                lines.append(
-                    "                { "
-                    f'text = "{escape_lua_string(entry.text)}", '
-                    f"level = {entry.level} "
-                    "},"
-                )
-            lines.append("            }},")
+            lines.append("            {")
+            lines.append(f'                title = "{escape_lua_string(section.title)}",')
+            lines.append("                entries = {")
+            prefixes = [
+                f'                    {{ text = "{escape_lua_string(entry.text)}",'
+                for entry in section.entries
+            ]
+            width = max(map(len, prefixes), default=0)
+            for prefix, entry in zip(prefixes, section.entries):
+                lines.append(f"{prefix.ljust(width)} level = {entry.level} }},")
+            lines.append("                }")
+            lines.append("            },")
 
         lines.append("        },")
         lines.append("    },")
@@ -188,7 +206,7 @@ def render_lua(entries: Iterable[VersionEntry]) -> str:
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Convert recent CHANGELOG.md entries into docs/changelog_data.lua format."
+        description="Convert CHANGELOG.md entries into formatted docs/changelog_data.lua data."
     )
     parser.add_argument(
         "--input",
@@ -205,8 +223,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--count",
         type=int,
-        required=True,
-        help="Number of recent versions to include.",
+        help="Maximum number of versions to include. Default: all versions in the selected range.",
+    )
+    parser.add_argument(
+        "--from-version",
+        metavar="VERSION",
+        help="Start at this version and continue toward older versions. Default: the newest version.",
+    )
+    parser.add_argument(
+        "--through-version",
+        metavar="VERSION",
+        help="End the range at this version, inclusive. Default: the oldest version.",
     )
     parser.add_argument(
         "--stdout",
@@ -220,7 +247,7 @@ def main() -> int:
     parser = build_arg_parser()
     args = parser.parse_args()
 
-    if args.count <= 0:
+    if args.count is not None and args.count <= 0:
         parser.error("--count must be greater than 0")
 
     if not args.input.is_file():
@@ -228,10 +255,12 @@ def main() -> int:
 
     markdown = args.input.read_text(encoding="utf-8", errors="replace")
     parsed = parse_changelog(markdown)
-    selected = take_recent(parsed, args.count)
-
-    if not selected:
+    if not parsed:
         parser.error("no changelog entries were parsed from the input file")
+    try:
+        selected = select_versions(parsed, args.from_version, args.through_version, args.count)
+    except ValueError as error:
+        parser.error(str(error))
 
     lua_text = render_lua(selected)
 
