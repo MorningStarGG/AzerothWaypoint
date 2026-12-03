@@ -107,10 +107,8 @@ end
 local ktInitObserved = false
 local ktReadyCallbacks = {}
 
--- The INIT signal is the primary readiness boundary. This structural check is
--- only for late-loaded AWP copies that missed the one-shot signal: KT assigns
--- its scroll child in the deferred tail of Init(), after SetHooks() has already
--- installed and propagated all of its replacement mixin methods.
+-- Kaliel assigns its scroll child immediately before completing initialization.
+-- A late-loaded AWP can use that attachment if the completion signal has passed.
 local function IsKTLateInitComplete()
     local tracker = rawget(_G, "!KalielsTrackerFrame")
     local scroll = tracker and tracker.Scroll
@@ -127,13 +125,7 @@ end
 -- ============================================================
 
 local function IsKTReady()
-    if not IsKTLoaded() then return true end
-    if ktInitObserved then return true end
-    if IsKTLateInitComplete() then
-        ktInitObserved = true
-        return true
-    end
-    return false
+    return not IsKTLoaded() or ktInitObserved or IsKTLateInitComplete()
 end
 
 local function MarkKTReady()
@@ -155,16 +147,6 @@ local function RegisterKTReadyCallback(callback)
     end
     ktReadyCallbacks[#ktReadyCallbacks + 1] = callback
     return false
-end
-
-do
-    local registry = rawget(_G, "EventRegistry")
-    if IsKTLoaded() and registry and type(registry.RegisterCallback) == "function" then
-        local owner = {}
-        pcall(registry.RegisterCallback, registry, "!KalielsTracker.INIT", function()
-            MarkKTReady()
-        end, owner)
-    end
 end
 
 local function GetTrackerFrame()
@@ -276,6 +258,43 @@ end
 local ktModuleToContainer = {}
 local KTManagerAdapter = { moduleToContainerMap = ktModuleToContainer }
 
+local function ApplyGuideRank(module, manager, order)
+    local getRank = NS.GetGuideTrackerViewerSortOrder
+    local rank = getRank and module._awpGuideProvider and getRank(module._awpGuideProvider, order)
+    if not rank then return false end
+    -- Kaliel's native ranks are integers. Place guides immediately after rank two.
+    if manager == KTManagerAdapter then rank = rank + 0.01 end
+    if module.uiOrder == rank then return false end
+    module.uiOrder = rank
+    return true
+end
+
+local function RestoreKTModuleOrder()
+    local container = GetKalielsTrackerFrame()
+    if not container or not container.modules or not next(ktModuleToContainer) then return end
+    local getDatabase = NS.Internal.GetKalielTrackerDB
+    local database = getDatabase and getDatabase()
+    local nativeOrder = database and database.profile and database.profile.modulesOrder
+    if type(nativeOrder) ~= "table" then return end
+
+    -- The native move has applied saved list indices to the live list, which
+    -- also contains our guides. Restore ranks before Kaliel queues its layout.
+    local rankByFrame = {}
+    for rank, name in ipairs(nativeOrder) do
+        local frame = rawget(_G, name)
+        if frame then rankByFrame[frame] = rank end
+    end
+    local guideOrder = NS.GetGuideTrackerViewerOrder()
+    for _, module in ipairs(container.modules) do
+        local rank = rankByFrame[module]
+        if rank then
+            if module.uiOrder ~= rank then module.uiOrder = rank end
+        elseif ktModuleToContainer[module] == container then
+            ApplyGuideRank(module, KTManagerAdapter, guideOrder)
+        end
+    end
+end
+
 local function ContainerHasModule(container, frame)
     if not container or not frame then return false end
     local modules = container.modules
@@ -358,8 +377,7 @@ end
 local function TryRegisterOnce(mgr, frame, container)
     if IsActuallyRegistered(mgr, frame, container) then return true end
     if type(mgr.SetModuleContainer) ~= "function" then return false end
-    local order = NS.GetGuideTrackerViewerSortOrder and NS.GetGuideTrackerViewerSortOrder(frame._awpGuideProvider)
-    if order then frame.uiOrder = order end
+    ApplyGuideRank(frame, mgr)
     local ok, result, reason = pcall(mgr.SetModuleContainer, mgr, frame, container)
     if not ok then
         if mgr == Ellesmere or mgr == Daylight or mgr == Questie or mgr == GW2UI then mgr.NoteAttachmentFailure(result) end
@@ -392,10 +410,7 @@ function Host.RefreshGuideOrder()
 
     local order, changed = NS.GetGuideTrackerViewerOrder(), false
     for _, module in ipairs(container.modules) do
-        local rank = module._awpGuideProvider and NS.GetGuideTrackerViewerSortOrder(module._awpGuideProvider, order)
-        if rank and module.uiOrder ~= rank then
-            module.uiOrder, changed = rank, true
-        end
+        if ApplyGuideRank(module, manager, order) then changed = true end
     end
     if not changed then return end
     if IsKTLoaded() or IsBlizzardHost() then container.needsSorting = true end
@@ -429,6 +444,22 @@ function Host.RegisterReadyCallback(callback)
     if Questie and Questie.RegisterReadyCallback then Questie.RegisterReadyCallback(callback) end
     if GW2UI then GW2UI.RegisterReadyCallback(callback) end
     return RegisterKTReadyCallback(callback)
+end
+
+do
+    local registry = rawget(_G, "EventRegistry")
+    if IsKTLoaded() and registry and type(registry.RegisterCallback) == "function" then
+        local initialized = "!KalielsTracker.TRACKER_INITIALIZED"
+        if IsKTLateInitComplete() then
+            MarkKTReady()
+        else
+            registry:RegisterCallback(initialized, function()
+                registry:UnregisterCallback(initialized, Host)
+                MarkKTReady()
+            end, Host)
+        end
+        registry:RegisterCallback("!KalielsTracker.MODULES_ORDER_CHANGED", RestoreKTModuleOrder, Host)
+    end
 end
 
 Host.GetHostID = GetHostID

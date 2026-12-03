@@ -750,6 +750,8 @@ NS.HELP_PAGES = {
             Text({
                 "Type /awp compatibility or select Navigation Compatibility at the bottom of AWP Settings. Use it to choose which guide arrows and world markers to show. On Forever, you can also review Ellesmere's custom tracker, which hides docked Guide Viewers when the tracker is empty.",
                 "",
+                "Turn off Kaliel's TomTom integration to let AWP handle navigation while your Guide Viewers stay docked in Kaliel's Tracker.",
+                "",
                 "Choose the changes you want, then select Apply. The review shows which settings need a reload. Expand Previously reviewed or No overlap sections to revisit an earlier choice.",
             }),
             Capture("Compatibility", 720, 608, "Guide arrow and world marker choices in AWP Navigation Compatibility."),

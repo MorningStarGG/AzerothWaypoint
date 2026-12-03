@@ -38,6 +38,26 @@ function NS.GetTomTom()
     return _G["TomTom"]
 end
 
+local kalielDatabase
+
+function NS.Internal.GetKalielTrackerDB()
+    local saved = rawget(_G, "KalielsTrackerDB")
+    if type(saved) ~= "table" then return end
+    if kalielDatabase and kalielDatabase.sv == saved then return kalielDatabase end
+
+    -- Kaliel removes its addon object from AceAddon. Match the live AceDB
+    -- instance to its SavedVariables so AceDB resolves the current profile.
+    local aceDB = LibStub and LibStub("AceDB-3.0", true)
+    local registry = aceDB and aceDB.db_registry
+    if type(registry) ~= "table" then return end
+    for database in pairs(registry) do
+        if database.sv == saved and not database.parent and type(database.GetCurrentProfile) == "function" then
+            kalielDatabase = database
+            return database
+        end
+    end
+end
+
 function NS.GetTomTomArrow()
     return _G["TomTomCrazyArrow"]
 end

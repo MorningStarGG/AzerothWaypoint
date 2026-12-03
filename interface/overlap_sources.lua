@@ -286,6 +286,43 @@ SnapshotArrow("polestar", I.PolestarProvider, "Polestar", "Polestar", "polestarA
 -- Waypoint displays and tracker availability
 -- ============================================================
 
+local kalielAddon = "!KalielsTracker"
+
+Review.Register({
+    id = "kalielTomTom",
+    title = "Kaliel's Tracker TomTom integration",
+    settingsAddon = kalielAddon,
+    addons = { [kalielAddon] = true, TomTom = true },
+    action = "Turn off Kaliel's TomTom integration",
+    restore = "Turn on Kaliel's TomTom integration",
+    keep = "Keep Kaliel's TomTom integration",
+    reload = true,
+    detail =
+    "Kaliel's TomTom integration can clear Blizzard tracking when AWP's arrow changes targets. Turn it off to give AWP control and keep using Kaliel's Tracker. This changes the current Kaliel profile.",
+    read = function()
+        if not NS.IsAddonLoaded(kalielAddon) then return end
+        local tomtom = NS.GetTomTom()
+        if not tomtom or type(tomtom.IsFeatureSuppressed) ~= "function" then return end
+        local database = I.GetKalielTrackerDB()
+        local profile = database and database.profile
+        local title = C_AddOns.GetAddOnMetadata(kalielAddon, "Title")
+        if not profile or type(profile.addonTomTom) ~= "boolean" or type(title) ~= "string" or title == "" then return end
+        local _, owners = tomtom:IsFeatureSuppressed("poi")
+        if type(owners) ~= "table" then return end
+        local running = not not tContains(owners, title)
+        return profile, profile.addonTomTom, NS.IsRoutingEnabled(), database:GetCurrentProfile(), running
+    end,
+    set = function(profile, enabled)
+        local database = I.GetKalielTrackerDB()
+        if not database or database.profile ~= profile then return false end
+        profile.addonTomTom = enabled
+        local waypoint = not enabled and database.char and database.char.waypoint
+        if type(waypoint) == "table" then
+            waypoint.stype, waypoint.id, waypoint.type, waypoint.mapID = nil, nil, nil, 0
+        end
+    end,
+})
+
 local function AddonChoice(id, name, detail, active, overlay, legacy, afterDisable)
     Review.Register({
         id = id,
