@@ -13,7 +13,6 @@ NS.Internal.Interface.options = NS.Internal.Interface.options or {}
 
 local M = NS.Internal.Interface.options
 
-local TWITCH_COPY_POPUP = "AWP_COPY_TWITCH_URL"
 local RELOAD_RECOMMENDED_POPUP = "AWP_RELOAD_RECOMMENDED"
 local NATIVE_TRACKER_WARNING_POPUP = "AWP_NATIVE_TRACKER_WARNING"
 local Notices = NS.Internal.StartupNotices
@@ -105,36 +104,7 @@ local function GetPreferredCustomSkin()
 end
 
 local function ShowCopyLinkPopup(url)
-    if not StaticPopupDialogs[TWITCH_COPY_POPUP] then
-        StaticPopupDialogs[TWITCH_COPY_POPUP] = {
-            text = "Copy URL (Ctrl+C):",
-            button1 = OKAY,
-            hasEditBox = 1,
-            editBoxWidth = 320,
-            timeout = 0,
-            whileDead = 1,
-            hideOnEscape = 1,
-            preferredIndex = GetStaticPopupPreferredIndex(),
-            OnShow = function(self, data)
-                local editBox = self.EditBox or self.editBox
-                if not editBox then return end
-                editBox:SetText(data or "")
-                editBox:HighlightText()
-                editBox:SetFocus()
-            end,
-            OnAccept = function(self)
-                self:Hide()
-            end,
-            EditBoxOnEnterPressed = function(self)
-                self:HighlightText()
-            end,
-            EditBoxOnEscapePressed = function(self)
-                self:GetParent():Hide()
-            end,
-        }
-    end
-
-    NS.Internal.Dialogs.Show(TWITCH_COPY_POPUP, nil, nil, url)
+    return NS.Internal.Dialogs.ShowCopyLink(url)
 end
 
 -- ============================================================

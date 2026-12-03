@@ -4,7 +4,7 @@ local NativePath = dofile("tests/native_path.lua")
 local function expect(value, message) if not value then error(message, 2) end end
 local pending, events, sources, providers, messages = {}, {}, {}, {}, {}
 local selected, routed, runtime, combat = "dugi", 0, nil, false
-_G.AzerothWaypointNS = {IsWoWForever=function() return false end}
+_G.AzerothWaypointNS = { IsWoWForever = function() return false end }
 assert(loadfile("core/core.lua"))()
 local NS = AzerothWaypointNS
 assert(loadfile("core/routing_backends.lua"))()
@@ -13,6 +13,7 @@ assert(loadfile("core/db.lua"))()
 assert(loadfile("core/guide_settings.lua"))()
 assert(loadfile("core/travel_types.lua"))()
 assert(loadfile("integrations/guides/presentation.lua"))()
+assert(loadfile("integrations/guides/source_runtime.lua"))()
 NS.RegisterExternalWaypointSource = function(key, value) sources[key] = value end
 NS.RegisterGuideTargetProvider = function(key, value) providers[key] = value end
 NS.SelectGuideProvider = function(key) selected = key end
@@ -24,22 +25,31 @@ _G.C_Timer = { After = function(_, callback) pending[#pending + 1] = callback en
 _G.CreateFrame = function()
     local frame = { RegisterEvent = function() end }
     function frame:SetScript(_, callback) self.callback = callback end
+
     events[#events + 1] = frame
     return frame
 end
 _G.InCombatLockdown = function() return combat end
 _G.hooksecurefunc = function(object, method, callback)
     local original = assert(object[method], method)
-    object[method] = function(...) original(...); callback(...) end
+    object[method] = function(...)
+        original(...); callback(...)
+    end
 end
-local hbd = { GetPlayerZone = function() return 627 end,
-    GetZoneCoordinatesFromWorld = function(_, x, y) return x / 1000, y / 1000 end }
+local hbd = {
+    GetPlayerZone = function() return 627 end,
+    GetZoneCoordinatesFromWorld = function(_, x, y) return x / 1000, y / 1000 end
+}
 _G.LibStub = function(name)
     if name == "HereBeDragons-2.0" then return hbd end
-    if name == "AceAddon-3.0" then return { GetAddon = function(_, name)
-        expect(name == "RXPGuides", "Looked up the public facade instead of the AceAddon runtime")
-        return runtime
-    end } end
+    if name == "AceAddon-3.0" then
+        return {
+            GetAddon = function(_, name)
+                expect(name == "RXPGuides", "Looked up the public facade instead of the AceAddon runtime")
+                return runtime
+            end
+        }
+    end
 end
 _G.C_Map = { GetMapInfo = function() return { name = "The Ridge" } end }
 -- These deliberately exist but are not the runtime engine.
@@ -62,12 +72,23 @@ local menuArguments
 local guide = { group = "Test Group", name = "Test Guide", key = "Test Group|Test Guide", steps = {} }
 local step = { index = 1, stepId = 123, active = true, elements = {} }
 local waypoint = { tag = "goto", zone = 2405, x = 0, y = 0.5, arrow = true, textOnly = true, step = step }
-local objective = { tag = "collect", id = 100, questId = 9, text = "Collect Journal",
-    rawtext = "Collect Journal in The Ridge", step = step }
+local objective = {
+    tag = "collect",
+    id = 100,
+    questId = 9,
+    text = "Collect Journal",
+    rawtext = "Collect Journal in The Ridge",
+    step = step
+}
 step.elements = { waypoint, objective }; guide.steps = { step }
-runtime = { settings = { profile = { showEnabled = true }, ReplaceColors = function(text) return text end },
-    player = { name = "LocalPlayer" }, RXPFrame = { activeSteps = { step }, DropDownMenu = function() chooser = chooser + 1 end },
-    currentGuide = guide, arrowFrame = { element = waypoint }, activeWaypoints = { waypoint }, addonLoaded = true,
+runtime = {
+    settings = { profile = { showEnabled = true }, ReplaceColors = function(text) return text end },
+    player = { name = "LocalPlayer" },
+    RXPFrame = { activeSteps = { step }, DropDownMenu = function() chooser = chooser + 1 end },
+    currentGuide = guide,
+    arrowFrame = { element = waypoint },
+    activeWaypoints = { waypoint },
+    addonLoaded = true,
     RegisterMessage = function(_, message, callback) messages[message] = callback end,
     GetGuideProgress = function() return progress end,
     GetGuideName = function(value) return value.name end,
@@ -78,8 +99,11 @@ runtime = { settings = { profile = { showEnabled = true }, ReplaceColors = funct
     GetItemName = function(id) return id == 100 and "Journal" or nil end,
     GetNpcName = function(id) return id == 200 and "Leona" or nil end,
     GetSpellInfo = function() return "Arcane spell" end,
-    UpdateMap = function() end, UpdateGotoSteps = function() end,
-    SetStep = function(index) progress = index; setSteps = setSteps + 1 end,
+    UpdateMap = function() end,
+    UpdateGotoSteps = function() end,
+    SetStep = function(index)
+        progress = index; setSteps = setSteps + 1
+    end,
     SetElementIncomplete = function(frame) frame.element.completed = false end,
     ReloadGuide = function(_, keep) reloadKeep = keep end,
     LoadGuide = function(self, value) self.currentGuide = value end,
@@ -95,14 +119,19 @@ runtime.ActiveStepElementPostClick = function(button)
     if element.OnComplete then element.OnComplete(element) end
     element.skip = button:GetChecked(); skips = skips + 1
 end
-local v2Choices = { { text = "Test Guide", callback = function() runtime.currentGuide = guide; return "native_choice" end } }
+local v2Choices = { { text = "Test Guide", callback = function()
+    runtime.currentGuide = guide; return "native_choice"
+end } }
 runtime.ui = { v2 = { configurator = { GetGuideChoices = function() return v2Choices end } } }
 local originalLoad = runtime.LoadGuide
-providers.rxp.installHooks(function(_, opts) routed = routed + 1; if opts and opts.explicit then selected = "rxp" end end)
+providers.rxp.installHooks(function(_, opts)
+    routed = routed + 1; if opts and opts.explicit then selected = "rxp" end
+end)
 API.Schedule("initial"); drain()
 expect(runtime.LoadGuide == originalLoad, "RXP loader was wrapped to infer selection intent")
 local target = providers.rxp.extractTarget()
-expect(target and target.mapID == 2405 and target.x == 0 and target.y == 0.005, "Percentage or zero coordinate conversion failed")
+expect(target and target.mapID == 2405 and target.x == 0 and target.y == 0.005,
+    "Percentage or zero coordinate conversion failed")
 expect(target.title == "Collect Journal" and target.subtext == nil and target.semanticQuestID == 9,
     "Action/location repetition or ownership mismatch")
 expect(selected == "dugi", "A passive guide load stole authority")
@@ -184,42 +213,49 @@ local accept = { tag = "accept", questId = 9, text = "Accept *quest*", rawtext =
 local facts = resolve({ accept, { tag = "target", targets = { "200" }, parent = accept } })
 expect(facts.elements[1].title == "Accept 'A Journal'" and facts.elements[1].tips[1].text == "Talk to Leona",
     "Quest identity and linked NPC were not resolved together")
-for _, pair in ipairs({ {"turnin","turnin"}, {"complete","complete"}, {"collect","collect"}, {"buy","buy"},
-    {"use","use"}, {"cast","cast"}, {"mob","kill"}, {"gossip","talk"}, {"treasure","click"},
-    {"goto","goto"}, {"fly","fly"}, {"vehicle","goto"}, {"hs","hearth"}, {"home","home"},
-    {"train","train"}, {"fp","fpath"}, {"unknown","note"} }) do
+for _, pair in ipairs({ { "turnin", "turnin" }, { "complete", "complete" }, { "collect", "collect" }, { "buy", "buy" },
+    { "use",    "use" }, { "cast", "cast" }, { "mob", "kill" }, { "gossip", "talk" }, { "treasure", "click" },
+    { "goto",  "goto" }, { "fly", "fly" }, { "vehicle", "goto" }, { "hs", "hearth" }, { "home", "home" },
+    { "train", "train" }, { "fp", "fpath" }, { "unknown", "note" } }) do
     local result = resolve({ { tag = pair[1], text = "Meaningful (optional) instructions", rawtext = "Keep the alternative procedure" } })
     expect(result.elements[1].action == pair[2] and result.elements[1].tips[1].text == "Keep the alternative procedure",
         "Lost action or instructions: " .. pair[1])
 end
 facts = resolve({ { tag = "collect", id = 100, qty = 3, text = "Collect 3 Journal", rawtext = "Kill enemies for the Journal" } })
-expect(facts.elements[1].title == "Collect 3 Journal" and facts.rows[2].text == "Kill enemies for the Journal", "Lost quantity/drop source")
+expect(facts.elements[1].title == "Collect 3 Journal" and facts.rows[2].text == "Kill enemies for the Journal",
+    "Lost quantity/drop source")
 facts = resolve({ { tag = "collect", id = 100, rawtext = "First instruction\n\nSecond instruction\n\nThird instruction" } })
 expect(#facts.rows == 1 and #facts.rows[1].tips == 3, "Three authored tips did not use shared grouping")
 facts = resolve({ { tag = "collect", id = 100, rawtext = "A long paragraph\nthat wraps across lines" } })
 expect(#facts.rows == 2 and facts.rows[1].tips == nil, "Wrapping was counted as multiple tips")
-expect(P.Text(runtime, "|cffff0000Meaningful|r |Hitem:100|h[Journal]|h") == "Meaningful [Journal]", "Markup leaked into presentation")
+expect(P.Text(runtime, "|cffff0000Meaningful|r |Hitem:100|h[Journal]|h") == "Meaningful [Journal]",
+    "Markup leaked into presentation")
 expect(not P.Invalidate("ITEM_DATA_LOAD_RESULT", 999), "Unrelated data invalidated retained facts")
 expect(P.Invalidate("ITEM_DATA_LOAD_RESULT", 100), "Dependency data did not invalidate retained facts")
 local linkedPoint = { tag = "questgoto", questId = 99, objIndex = 2, zone = 2405, x = 10, y = 20, arrow = true }
 local multiple = { elements = { linkedPoint, { tag = "complete", questId = 9, obj = 1 }, { tag = "complete", questId = 99, obj = 2 } } }
-expect(P.OwnerOrdinal(multiple, linkedPoint, (P.ResolveStep(runtime, multiple))) == 3, "Waypoint objective identity borrowed a simultaneous unrelated quest")
+expect(P.OwnerOrdinal(multiple, linkedPoint, (P.ResolveStep(runtime, multiple))) == 3,
+    "Waypoint objective identity borrowed a simultaneous unrelated quest")
 linkedPoint.parent = multiple.elements[2]
-expect(P.OwnerOrdinal(multiple, linkedPoint, (P.ResolveStep(runtime, multiple))) == 2, "An explicit native parent relationship was ignored")
+expect(P.OwnerOrdinal(multiple, linkedPoint, (P.ResolveStep(runtime, multiple))) == 2,
+    "An explicit native parent relationship was ignored")
 local savedItemName = runtime.GetItemName
 runtime.GetItemName = function(id) return id == 100 and "Localized Journal" end
 step.elements = { waypoint, objective }; objective.skip = nil
 runtime.arrowFrame.element, runtime.activeWaypoints = waypoint, { waypoint }
 API.Schedule("data_owner"); drain()
-expect(providers.rxp.extractTarget().title == "Collect Localized Journal", "Available localized name did not reach the target")
+expect(providers.rxp.extractTarget().title == "Collect Localized Journal",
+    "Available localized name did not reach the target")
 replaceMethod(runtime, "GetItemName", function() return "Fresh Journal" end)
 messages.RXPGuidesV2_QuestDataLoaded("event", 9); drain()
-expect(providers.rxp.extractTarget().title == "Collect Fresh Journal", "V2 data-ready signal did not invalidate cached presentation")
+expect(providers.rxp.extractTarget().title == "Collect Fresh Journal",
+    "V2 data-ready signal did not invalidate cached presentation")
 runtime.GetItemName = savedItemName
 local invalid = { tag = "goto", step = step, arrow = true, zone = 2405, x = -10, y = 20 }
 runtime.arrowFrame.element, runtime.activeWaypoints = invalid, { invalid, waypoint }
 API.Schedule("coordinate_fallback"); drain()
-expect(providers.rxp.extractTarget().x == waypoint.x / 100, "An invalid selected waypoint blocked a valid active fallback")
+expect(providers.rxp.extractTarget().x == waypoint.x / 100,
+    "An invalid selected waypoint blocked a valid active fallback")
 runtime.arrowFrame.element = waypoint
 for _, text in ipairs({ "Enter the Sunkiller Sanctum Delve in Void Storm.", "Enter the Shadow Enclave Delve in Eversong Woods." }) do
     facts = resolve({ { tag = "enterScenario", text = text } })
@@ -239,8 +275,10 @@ for _, root in ipairs({ NativePath("retail", "RXPGuides/"), NativePath("forever"
         local native = source:match("(function addon%.ActiveStepElementPostClick%(button%).-\nend)")
         local fixture = { UpdateMap = function() end }
         assert(loadstring("local addon = ...\n" .. native))(fixture)
-        local e = {}; fixture.ActiveStepElementPostClick({ GetParent = function() return { element = e } end,
-            GetChecked = function() return true end })
+        local e = {}; fixture.ActiveStepElementPostClick({
+            GetParent = function() return { element = e } end,
+            GetChecked = function() return true end
+        })
         expect(e.skip and fixture.updateSteps, "Native objective skip contract differs from the fixture")
     end
 end
@@ -256,7 +294,12 @@ runtime.RXPFrame.DropDownMenu = function()
     standardCalls = standardCalls + 1
     runtime:ShowMenu(nativeMenu, menuFrame, "cursor", 2, 3, "MENU", 7)
 end
-runtime.v2 = { IsGuideWindowEnabled = function() return false end }
+runtime.v2 = {}
+local loadNative = dofile("tests/guide_parity/native_function.lua")
+local modeEnv = { addon = runtime }
+loadNative("forever", "RXPGuides/UI/V2/Core.lua", "addon.v2:IsEnabled", modeEnv)
+local oldBeta, oldV2 = runtime.settings.profile.enableBetaFeatures, runtime.settings.profile.enableV2Interface
+runtime.settings.profile.enableBetaFeatures, runtime.settings.profile.enableV2Interface = true, false
 selected = "dugi"
 expect(API.OpenViewerMenu(anchor), "Standard native Viewer menu failed")
 expect(standardCalls == 1 and menuArguments.anchor == anchor and menuArguments.x == 0 and menuArguments.y == 0
@@ -271,17 +314,29 @@ selected = "dugi"
 runtime:ShowMenu(nativeMenu, menuFrame, nativeAnchor, 5, 6)
 expect(menuArguments.anchor == nativeAnchor and menuArguments.x == 5 and menuArguments.y == 6,
     "Viewer anchor leaked into a later native menu")
-runtime.v2.IsGuideWindowEnabled = function() return true end
+expect(API.RunAction("chooser") and standardCalls == 2, "V1 chooser did not use the native selection menu")
+runtime.settings.profile.enableV2Interface = true
 runtime.v2.ShowSettingsMenu = function(self)
     expect(self == runtime.v2, "V2 menu lost its method receiver")
     v2Calls = v2Calls + 1
     runtime:ShowMenu(nativeMenu) -- Native V2 relies on ShowMenu defaults.
 end
-expect(API.OpenViewerMenu(anchor) and v2Calls == 1 and standardCalls == 1 and menuArguments.anchor == anchor,
+expect(API.OpenViewerMenu(anchor) and v2Calls == 1 and standardCalls == 2 and menuArguments.anchor == anchor,
     "V2 Viewer cog did not use native V2 settings menu")
+local chooserCalls = 0
+runtime.v2.ShowGuideSelectionMenu = function(self)
+    expect(self == runtime.v2, "V2 selection menu lost its method receiver")
+    chooserCalls = chooserCalls + 1
+    runtime:ShowMenu(nativeMenu)
+end
+expect(API.RunAction("chooser") and chooserCalls == 1 and v2Calls == 1 and standardCalls == 2,
+    "V2 chooser did not ask RestedXP for the native selection menu")
+expect(selected == "dugi", "Opening a chooser stole guide authority")
+runtime.v2.ShowGuideSelectionMenu = nil
+expect(not API.RunAction("chooser") and standardCalls == 2, "Incomplete V2 chooser fell back to V1")
 local showV2 = runtime.v2.ShowSettingsMenu
 runtime.v2.ShowSettingsMenu = nil
-expect(not API.OpenViewerMenu(anchor) and standardCalls == 1, "Incomplete V2 menu silently substituted the standard UI")
+expect(not API.OpenViewerMenu(anchor) and standardCalls == 2, "Incomplete V2 menu silently substituted the standard UI")
 local function brokenMenu() error("native menu failure") end
 runtime.v2.ShowSettingsMenu = brokenMenu
 expect(not API.OpenViewerMenu(anchor), "Foreign menu error escaped")
@@ -290,6 +345,7 @@ expect(menuArguments.anchor == nativeAnchor and menuArguments.x == 8, "Failed na
 runtime.v2.ShowSettingsMenu = showV2
 expect(API.OpenViewerMenu(anchor) and v2Calls == 2, "Late-ready native menu did not recover")
 runtime.v2, runtime.RXPFrame.DropDownMenu = savedV2, savedStandard
+runtime.settings.profile.enableBetaFeatures, runtime.settings.profile.enableV2Interface = oldBeta, oldV2
 print("RXP standard/V2 native menus, scoped anchors, copied authority callbacks and error recovery passed")
 
 return { drain = drain, provider = providers.rxp, runtime = runtime, messages = messages, watcher = events[1] }

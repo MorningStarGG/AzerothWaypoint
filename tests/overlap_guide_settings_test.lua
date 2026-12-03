@@ -7,13 +7,17 @@ local runtime = {
     polestar = {}
 }
 local ready, routed, character = true, "apr", {}
+local routingEnabled = true
+local assist = { marker = true, autoTakeMode = "disabled" }
 ---@type table<string, any>
 local I = { GetCharacterDB = function() return character end }
 local NS = {
     Internal = I,
     IsWoWForever = function() return true end,
     IsAddonInstalled = function() return false end,
-    IsRoutingEnabled = function() return true end,
+    IsRoutingEnabled = function() return routingEnabled end,
+    GetFlightMapAssistSettings = function() return assist end,
+    Constants = { FLIGHT_MAP_AUTO_TAKE_DISABLED = "disabled" },
     GetActiveGuideProvider = function() return routed end,
     GetGuideTrackerViewerProviderSettings = function() return { enabled = true } end
 }
@@ -40,10 +44,14 @@ runtime.polestar.Get = function(k) return p[k] end
 runtime.polestar.Set = function(k, v)
     assert(k == "nav.arrowToFollower"); p[k] = v
 end
-local draws, hides, fires, refreshes = 0, 0, 0, 0
-runtime.rxp.arrowFrame = { Hide = function() hides = hides + 1 end }
-runtime.rxp.DrawArrow = function(frame)
-    assert(frame == runtime.rxp.arrowFrame); draws = draws + 1
+local arrowUpdates, fires, refreshes = 0, 0, 0
+local rxp = runtime.rxp
+local profileName, hasWaypoint, paused = "Default", true, false
+rxp.settings.GetSettingsDB = function() return profileName end
+rxp.settings.profile.enableFPAutomation = true
+rxp.UpdateArrowData = function()
+    arrowUpdates = arrowUpdates + 1
+    rxp.arrowVisible = hasWaypoint and not paused and not rxp.settings.profile.disableArrow
 end
 runtime.apr.Arrow = { RefreshVisibility = function() refreshes = refreshes + 1 end }
 function runtime.questierouter:Fire(event)
@@ -89,7 +97,46 @@ for _, id in ipairs({ "zygor", "dugi", "apr", "rxp", "questierouter", "polestar"
 end
 assert(p["nav.arrow"] and not p["nav.useTomTomArrow"] and not p["nav.arrowToFollower"])
 assert(not d.chardb[10] and not d.chardb[11])
-assert(draws == 1 and hides == 1 and fires == 2 and refreshes == 2)
+assert(arrowUpdates == 2 and rxp.arrowVisible and fires == 2 and refreshes == 2)
+paused = true
+for _, enabled in ipairs({ false, true }) do
+    local arrow = assert(find("rxp"))
+    arrow.choice = "native"
+    assert(review.Apply({ arrow }) and rxp.settings.profile.disableArrow == not enabled)
+    assert(not rxp.arrowVisible, "Arrow setting bypassed native pause")
+end
+local updateArrow = rxp.UpdateArrowData
+rxp.UpdateArrowData = function() error("native rebuild failed") end
+local failedArrow = assert(find("rxp"))
+failedArrow.choice = "native"
+assert(not review.Apply({ failedArrow }) and not rxp.settings.profile.disableArrow,
+    "Failed visibility update left an unapplied preference saved")
+rxp.UpdateArrowData = updateArrow
+
+assert(not find("rxpFlight").active, "Native automation alone triggered an overlap")
+assist.autoTakeMode = "exact"
+assist.marker = false
+assert(not find("rxpFlight").active, "Auto-take offered a conflict with Flight Map Assist off")
+assist.marker, routingEnabled = true, false
+assert(not find("rxpFlight").active, "Auto-take offered a conflict with AWP routing off")
+routingEnabled = true
+local flight = assert(find("rxpFlight"))
+assert(flight.active and flight.choices[2].label == "Keep both settings")
+flight.choice = "keep"
+assert(review.Apply({ flight }) and rxp.settings.profile.enableFPAutomation and find("rxpFlight").reviewed)
+flight = find("rxpFlight")
+flight.choice = "native"
+profileName = "Other"
+assert(not find("rxpFlight").reviewed and not review.Apply({ flight }) and rxp.settings.profile.enableFPAutomation,
+    "A stale RestedXP profile selection changed flight automation")
+flight = find("rxpFlight")
+flight.choice = "native"
+assert(review.Apply({ flight }) and not rxp.settings.profile.enableFPAutomation
+    and assist.marker and assist.autoTakeMode == "exact" and not rxp.settings.profile.disableArrow,
+    "Only the native flight setting should change")
+flight = find("rxpFlight")
+flight.choice = "native"
+assert(review.Apply({ flight }) and rxp.settings.profile.enableFPAutomation)
 ready = false
 local idle = assert(find("apr"))
 assert(idle.enabled and not idle.active and #idle.choices == 1)

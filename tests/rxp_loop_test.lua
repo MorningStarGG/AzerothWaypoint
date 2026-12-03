@@ -26,8 +26,10 @@ NS.RegisterGuideTargetProvider("zygor", { isLoaded = function() return true end 
 NS.IsInstanceRouteTravelType = function() return false end
 assert(loadfile("core/travel_types.lua"))()
 assert(loadfile("bridge/routing/presentation.lua"))()
-NS.RouteQueueInternal = { TrimString = function(value) return type(value) == "string" and value ~= "" and value or nil end,
-    GetWaypointSig = function() return "loop_fixture" end }
+NS.RouteQueueInternal = {
+    TrimString = function(value) return type(value) == "string" and value ~= "" and value or nil end,
+    GetWaypointSig = function() return "loop_fixture" end
+}
 assert(loadfile("bridge/routing/queues/projection.lua"))()
 NS.SyncGuideQueueProjection = function() end
 local function checkOutput(target)
@@ -35,8 +37,16 @@ local function checkOutput(target)
     NS.UpdateGuideTarget("rxp", target, false)
     NS.State.routing.activeGuideProvider = "rxp"
     local record = assert(NS.GetActiveGuideRouteState())
-    NS.State.routing.carrierState = { source = "guide", kind = "guide", routeLegKind = "destination",
-        title = target.title, sig = "loop_fixture", finalMapID = target.mapID, finalX = target.x, finalY = target.y }
+    NS.State.routing.carrierState = {
+        source = "guide",
+        kind = "guide",
+        routeLegKind = "destination",
+        title = target.title,
+        sig = "loop_fixture",
+        finalMapID = target.mapID,
+        finalX = target.x,
+        finalY = target.y
+    }
     local output = NS.ResolvePresentation()
     expect(output.carrierTitle == target.title and output.overlayTitle == target.title
         and output.pinpointSubtext == target.subtext and output.semanticQuestID == 91145,
@@ -62,16 +72,24 @@ for _, root in ipairs(roots) do
     local mapSource, functions = read(root .. "map.lua"), read(root .. "functions.lua")
     expect(mapSource:find("if not af:IsShown() then", 1, true), "Native reset precondition changed; review fixture")
     local constructor = assert(functions:match('(addon%.functions%["goto"%] = function%(self, %.%.%.%).-\nend)'))
-    local nativeParser = { functions = {}, mapConversion = {}, icons = { ["goto"] = "" },
-        GetMapInfo = function(zone, x, y) return tonumber(zone), tonumber(x), tonumber(y) end }
+    local nativeParser = {
+        functions = {},
+        mapConversion = {},
+        icons = { ["goto"] = "" },
+        GetMapInfo = function(zone, x, y) return tonumber(zone), tonumber(x), tonumber(y) end
+    }
     assert(loadstring("local addon,HBD,L=...;local fmt=string.format;\n" .. constructor))(
         nativeParser, hbd, function(value) return value end)
-    local arrowSource = assert(mapSource:match("(local function updateArrowData%(%).-\nend)"))
+    local arrowSource = assert(mapSource:match("(function addon%.UpdateArrowData%(%).-\nend)")
+        or mapSource:match("(local function updateArrowData%(%).-\nend)"))
     local gotoSource = assert(mapSource:match("(function addon%.UpdateGotoSteps%(%).-\nend)"))
     local af = { shown = false }
     function af:IsShown() return self.shown end
+
     function af:SetShown(value) self.shown = value end
+
     function af:Hide() self.shown = false end
+
     rxp.arrowFrame = af
     rxp.linePoints = {}
     rxp.comms = { PrettyDebug = function() end }
@@ -87,7 +105,7 @@ for _, root in ipairs(roots) do
         local function IsInInstance() return false end
         local function IsDeathSkip() return false end
         local bit={band=function(a,b) return a%b end}
-    ]] .. arrowSource .. "\n" .. gotoSource .. "\nreturn addon.UpdateGotoSteps,updateArrowData"))(
+    ]] .. arrowSource .. "\n" .. gotoSource .. "\nreturn addon.UpdateGotoSteps, addon.UpdateArrowData or updateArrowData"))(
         rxp, hbd, af, nativeData, LibStub)
     -- The production hook calls this observer after the native routine.
     rxp.UpdateGotoSteps = observedGoto
@@ -125,8 +143,13 @@ for _, root in ipairs(roots) do
         end
         expect(#step.elements == 3 and step.elements[1].textOnly and step.elements[1].radius == 10,
             "Reported goto was not parsed through the installed native constructor")
-        step.elements[4] = { tag = "complete", questId = 91145, obj = 2,
-            text = "0/3 Bodies investigated", step = step }
+        step.elements[4] = {
+            tag = "complete",
+            questId = 91145,
+            obj = 2,
+            text = "0/3 Bodies investigated",
+            step = step
+        }
         rxp.currentGuide = { group = "RestedXP Midnight", name = root, key = root, steps = { step } }
         rxp.GetGuideProgress = function() return 1 end
         rxp.RXPFrame.activeSteps = { step }
@@ -189,7 +212,8 @@ for _, root in ipairs(roots) do
     expect(provider.extractTarget().rxpWaypoint == 3 and routed == routeCount + 1, "Arrival did not advance exactly once")
     distances[step.elements[2].wx], distances[step.elements[3].wx] = 30, 0
     tick(); tick()
-    expect(provider.extractTarget().rxpWaypoint == 1 and routed == routeCount + 2, "Finished cycle did not return to its first point")
+    expect(provider.extractTarget().rxpWaypoint == 1 and routed == routeCount + 2,
+        "Finished cycle did not return to its first point")
     distances[step.elements[1].wx], distances[step.elements[3].wx] = 0, 30
     tick(); tick()
     expect(provider.extractTarget().rxpWaypoint == 2, "A second cycle did not progress")
@@ -205,7 +229,9 @@ for _, root in ipairs(roots) do
     for _, point in ipairs(step.elements) do if point.wx then distances[point.wx] = 0 end end
     observedGoto(); fixture.drain(); observedGoto(); fixture.drain()
     held, routeCount, received = provider.extractTarget(), routed, API.counters.received
-    for _ = 1, 100 do observedGoto(); fixture.drain() end
+    for _ = 1, 100 do
+        observedGoto(); fixture.drain()
+    end
     expect(provider.extractTarget() == held and routed == routeCount and API.counters.received == received,
         "Coincident arrival circles spun the cursor at rest")
 
@@ -229,7 +255,8 @@ for _, root in ipairs(roots) do
     expect(provider.extractTarget() == nil, "Inactive step retained its cursor")
 
     setup(false); observing = true; tick(); tick()
-    expect(API.GetSnapshot().navigationReason == "waypoint" and af:IsShown(), "Enabled native arrow stopped owning progression")
+    expect(API.GetSnapshot().navigationReason == "waypoint" and af:IsShown(),
+        "Enabled native arrow stopped owning progression")
     setup(true); observing = true; tick()
     step.elements[2].activationRadius = 20
     observedGoto(); fixture.drain()
@@ -251,10 +278,12 @@ for _, root in ipairs(roots) do
     expect(provider.extractTarget() == nil and API.GetSnapshot().state == "paused", "Pause retained live loop navigation")
     rxp.settings.profile.showEnabled = true
     fixture.messages.RXP_GUIDE_LOADED(); fixture.drain()
-    expect(provider.extractTarget() and API.GetSnapshot().navigationReason == "loop_cursor", "Reload did not rebuild a scoped cursor")
+    expect(provider.extractTarget() and API.GetSnapshot().navigationReason == "loop_cursor",
+        "Reload did not rebuild a scoped cursor")
     rxp.settings.profile.disableArrow = false
     nativeArrow(); observedGoto(); fixture.drain()
-    expect(API.GetSnapshot().navigationReason == "waypoint" and af:IsShown(), "Arrow setting change did not restore native progression")
+    expect(API.GetSnapshot().navigationReason == "waypoint" and af:IsShown(),
+        "Arrow setting change did not restore native progression")
 
     setup(true); observing = true; tick()
     local originalRoutingEnabled = NS.IsRoutingEnabled
@@ -269,10 +298,13 @@ for _, root in ipairs(roots) do
     af.element, rxp.activeWaypoints = step.elements[1], { step.elements[1] }
     API.Schedule("one_point_loop"); fixture.drain(); observedGoto(); fixture.drain()
     held, routeCount, received = provider.extractTarget(), routed, API.counters.received
-    for _ = 1, 100 do observedGoto(); fixture.drain() end
+    for _ = 1, 100 do
+        observedGoto(); fixture.drain()
+    end
     expect(held and provider.extractTarget() == held and routed == routeCount and API.counters.received == received,
         "Single-point loop spun or manufactured repeated routing")
-    print(root .. " AWP loop cursor: stable ticks, ordered arrivals, cycles, ownership, native preference and fallbacks passed")
+    print(root ..
+    " AWP loop cursor: stable ticks, ordered arrivals, cycles, ownership, native preference and fallbacks passed")
 end
 
 _G.LibStub = originalLibStub

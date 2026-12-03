@@ -29,6 +29,10 @@ local function Frame(base)
 
     function frame:SetScript(event, callback) self.scripts[event] = callback end
 
+    function frame:GetScript(event) return self.scripts[event] end
+
+    function frame:IsVisible() return self.shown end
+
     function frame:Show() self.shown = true end
 
     function frame:Hide()
@@ -73,9 +77,10 @@ runtime.v2 = {
             LocalPlayer = { activeStepFrame = { frame = activeWindow } }, PartyPlayer = { activeStepFrame = { frame = partyWindow } },
         }
     },
-    IsGuideWindowEnabled = function() return true end
+    IsEnabled = function() return true end
 }
-runtime.arrowFrame.Hide = function() runtime.arrowHidden = true end
+runtime.settings.GetSettingsDB = function() return "Default" end
+runtime.UpdateArrowData = function() runtime.arrowHidden = runtime.settings.profile.disableArrow end
 local common = NS.Internal.GuideTrackerViewer
 local container = {}
 local manager = { GetContainerForModule = function() return attached and container or nil end }
@@ -123,7 +128,11 @@ common.Render = {
     AddObjective = function(block, index, row)
         block.lines[index] = row
         rendered[#rendered + 1] = row
-        return Frame()
+        block.lineFrames = block.lineFrames or {}
+        local line = block.lineFrames[index] or Frame()
+        block.lineFrames[index] = line
+        line._awpMoreMenu = nil
+        return line
     end,
     WireTipTooltip = function(line, title, tips) line.title, line.tips = title, tips end,
 }
@@ -192,8 +201,10 @@ for _, surface in ipairs({ native, guideWindow, activeWindow, tip }) do
     expect(surface.alpha == 0 and not surface.mouse and surface.shown and not surface.hideCalls,
         "Cloaking paused an engine surface or left it interactive")
 end
-for _, surface in ipairs({ partyWindow, itemWindow, targetWindow }) do expect(surface.alpha == 0.7,
-        "Unrelated native controls were cloaked") end
+for _, surface in ipairs({ partyWindow, itemWindow, targetWindow }) do
+    expect(surface.alpha == 0.7,
+        "Unrelated native controls were cloaked")
+end
 local writes = native.writes
 viewer.applySettings(); drain()
 expect(native.writes == writes, "Unchanged settings repeated native geometry writes")
@@ -225,6 +236,77 @@ NS.SetGuideTrackerViewerProviderSetting("rxp", "enabled", false); viewer.applySe
 expect(not NS.GetRXPTrackerViewerStatus().attached and not frame.shown, "Disabling RXP left the module attached")
 NS.SetGuideTrackerViewerProviderSetting("rxp", "enabled", true)
 local P = NS.Internal.RXPPresentation
+do
+    local guide, active = runtime.currentGuide, runtime.RXPFrame.activeSteps
+    local link = {
+        tag = "link",
+        text = "Watch the approach",
+        textOnly = true,
+        hideTooltip = true,
+        url = "https://example.com/approach"
+    }
+    local point = { tag = "goto", zone = 627, x = 12, y = 24, textOnly = true }
+    local note = { text = "Wait by the bridge.", textOnly = true }
+    local step = { index = 1, stepId = 1, active = true, sticky = true, elements = { point, link, note } }
+    for _, element in ipairs(step.elements) do element.step = step end
+    runtime.currentGuide = { group = "Fixture", name = "Link", steps = { step } }
+    runtime.RXPFrame.activeSteps = { step }
+    API.Schedule("guide_link"); drain(); frame:LayoutContents()
+    local sticky = frame.blocks.AwpRXPStep1
+    expect(
+        sticky.lines[1].linkURL == link.url and sticky.lines[1].hideActions and
+        sticky.lines[1].objectiveKey == "link:1:2",
+        "The sticky header consumed an actionable RestedXP link")
+    local line = sticky.lineFrames[1]
+    local usedURL, menu
+    local menus, dialogs = NS.Internal.Menus, NS.Internal.Dialogs
+    local originalMenu, originalCopy = menus.CreateContextMenu, dialogs.ShowCopyLink
+    menus.CreateContextMenu = function(owner, generator) menu = menus.Build(owner, generator) end
+    dialogs.ShowCopyLink = function(url) usedURL = url end
+    line:GetScript("OnMouseUp")(line, "LeftButton")
+    expect(menu.children[1].text == "Copy Link" and not usedURL, "The link bypassed explicit copy selection")
+    menu.children[1].callback()
+    expect(usedURL == link.url, "The mouse row action lost the authored link")
+    line._awpMoreMenu()
+    local stale = menu.children[1].callback
+    local snapshot = API.GetSnapshot()
+    local resolved = snapshot.steps[1]
+    local ordinal = P.OwnerOrdinal(step, point, resolved)
+    expect(resolved.elements[ordinal].tag ~= "link", "A link became a waypoint's display owner")
+
+    link.url = "https://example.com/alternate"
+    API.Schedule("guide_link_update"); drain(); frame:LayoutContents()
+    expect(sticky.lineFrames[1] == line and sticky.lines[1].linkURL == link.url and API.GetSnapshot() ~= snapshot,
+        "A URL-only change did not invalidate the displayed link")
+    usedURL = nil
+    stale()
+    expect(not usedURL, "A previously opened menu copied the old URL after row reuse")
+    line._awpMoreMenu()
+    menu.children[1].callback()
+    expect(usedURL == link.url, "Controller row action lost the updated URL")
+    link.url = "ftp://example.com/alternate"
+    step.title = "Approach"
+    API.Schedule("guide_link_invalid"); drain(); frame:LayoutContents()
+    expect(not line._awpMoreMenu and not line:GetScript("OnMouseUp"), "A recycled line kept its link handler")
+    menus.CreateContextMenu, dialogs.ShowCopyLink = originalMenu, originalCopy
+    local show = _G.StaticPopup_Show
+    local box = {
+        SetText = function(self, value) self.text = value end,
+        HighlightText = function(self) self.highlighted = true end,
+        SetFocus = function(self) self.focused = true end,
+    }
+    _G.StaticPopup_Show = function(name, _, _, url)
+        local popup = StaticPopupDialogs[name]
+        expect(popup.preferredIndex == NS.Internal.StartupNotices.PreferredIndex(),
+            "The shared copy popup did not use the existing popup position")
+        popup.OnShow({ EditBox = box }, url)
+    end
+    dialogs.ShowCopyLink(usedURL)
+    expect(box.text == usedURL and box.highlighted and box.focused, "The shared copy popup did not select the URL")
+    _G.StaticPopup_Show = show
+    runtime.currentGuide, runtime.RXPFrame.activeSteps = guide, active
+    API.Schedule("guide_link_reset"); drain()
+end
 NS.ResolveQuestTitle = function(id) return id == 91822 and "The Regent's Request" or nil end
 local file = assert(io.open(NativePath("retail", "RXPGuides/Guides/Retail/Endgame/Midnight/Storylines.lua"), "rb"))
 local guideSource = file:read("*a"); file:close()
@@ -292,7 +374,8 @@ for _, action in ipairs({ "accept", "turnin" }) do
     end
 end
 local current = runtime.currentGuide.steps[53]
-current.active, current.hidewindow, current.elements = true, false, { { text = "Continue the current step", textOnly = true } }
+current.active, current.hidewindow, current.elements = true, false,
+    { { text = "Continue the current step", textOnly = true } }
 runtime.RXPFrame.activeSteps = { talk, hearth, current }
 API.Schedule("current_step_active"); drain(); frame:LayoutContents()
 expect(frame.blocks.AwpRXPGuide.binding and frame.blocks.AwpRXPGuide.binding.step == 53
@@ -316,8 +399,12 @@ C_Timer.NewTicker = function(_, callback)
     return ticker
 end
 replaceMethod(NS, "Msg",
-    function(...) if table.concat({ ... }, " "):find("attachment timed out", 1, true) then timeoutCount = timeoutCount +
-            1 end end)
+    function(...)
+        if table.concat({ ... }, " "):find("attachment timed out", 1, true) then
+            timeoutCount = timeoutCount +
+                1
+        end
+    end)
 API.GetRuntime = function() return nil end
 API.Schedule("missing_addon_regression"); drain()
 expect(NS.GetGuideTrackerViewerProviderSettings("rxp").enabled and not viewer.isAttached() and tickerCount == 0,

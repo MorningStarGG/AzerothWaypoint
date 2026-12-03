@@ -12,7 +12,7 @@ NS.Internal.RXPPresentation = P
 local cache, cacheGuide = {}, nil
 local rawFields = { "tag", "text", "rawtext", "tooltipText", "title", "questId", "obj", "objIndex", "id", "qty",
     "completed", "skip", "hidden", "textOnly", "optional", "hideTooltip",
-    "requestFromServer", "zone", "arrowtext", "location" }
+    "requestFromServer", "zone", "arrowtext", "location", "url" }
 local actions = {
     daily = "accept", acceptmultiple = "accept", accept = "accept", turnin = "turnin", dailyturnin = "turnin",
     turninmultiple = "turnin", complete = "complete", scenario = "complete",
@@ -112,6 +112,12 @@ end
 local function VisibleSkill(element)
     return (element.tag == "skill" or element.tag == "maxskill") and element.skill
         and not element.hidden and not element.hideTooltip and not element.skipstep and element.text and element.text ~= ""
+end
+
+local function GuideLink(element)
+    if element.tag ~= "link" then return end
+    local url = NS.Internal.GuideSourceRuntime.Scalar(element.url)
+    if type(url) == "string" and url:match("^https?://[^/%?#%s]+") and not url:find("[%c%s|]") then return url end
 end
 
 local function SkillRank(rxp, element)
@@ -344,7 +350,11 @@ function P.ResolveStep(rxp, step)
         for _, id in ipairs({ questID or false, itemID or false, spellID or false, npcID or false }) do
             if id then record.dependencies[id] = true end
         end
-        if title and not element.hidden and not element.hideTooltip and not (element.tag == "target" and not text)
+        local link = GuideLink(element)
+        if link and title and not element.hidden then
+            groups[#groups + 1] = { text = title, kind = "goal", action = "note", fullHeight = true,
+                linkURL = link, hideActions = true, objectiveKey = "link:" .. index .. ":" .. ordinal }
+        elseif title and not element.hidden and not element.hideTooltip and element.tag ~= "link" and not (element.tag == "target" and not text)
             and not (action == "collect" and (element.hideText or element.numRequired == 0 and not element.text))
             and not ((element.tag == "skill" or element.tag == "maxskill") and not P.Text(rxp, element.text))
             and not (element.parent and not text and (raw.npcID or raw.npcName)) then
@@ -380,14 +390,16 @@ function P.ResolveStep(rxp, step)
                 row.tooltipKind, row.tooltipID = "item", itemID
             elseif spellID then row.tooltipKind, row.tooltipID = "spell", spellID
             elseif element.tag == "train" and tonumber(element.id) then row.tooltipKind, row.tooltipID = "spell", tonumber(element.id) end
-            if row.action == "note" and element.textOnly and #groups > 0 then
+            if row.action == "note" and element.textOnly and preceding and not preceding.linkURL then
                 local group = groups[#groups]; group.tips[#group.tips + 1] = { text = title, kind = "tip", status = "incomplete", fullHeight = true }
             else groups[#groups + 1] = row end
         end
     end
     result.rows = Common.GroupTipRows(groups)
     result.title = result.title or (groups[1] and groups[1].text) or "Guide step"
-    result.headerRows = result.sticky and Common.PromoteHeaderRow(result.rows, result.title) or result.rows
+    local first = result.rows[1]
+    result.headerRows = result.sticky and not (first and first.linkURL)
+        and Common.PromoteHeaderRow(result.rows, result.title) or result.rows
     record.result = result; cache[index] = record
     return result, true
 end
@@ -431,7 +443,7 @@ function P.ResolveTargetPresentation(rxp, step, waypoint, resolved, fact, waypoi
             local element = step.elements[index]
             local companion = element.textOnly and (element.tag == "use" or element.tag == "usespell")
             if support.role == "waypoint" or (support.role == "action" and support.action ~= "talk" and not companion) then break end
-            if not support.hidden and not support.skip and not support.completed then
+            if support.tag ~= "link" and not support.hidden and not support.skip and not support.completed then
                 consider(support.title, "preceding_instruction")
             end
         end
@@ -462,7 +474,7 @@ function P.ResolveTravelType(fact, mapID, x, y, title, context)
 end
 
 local function MatchesObjective(element, fact, questID, objectiveIndex)
-    return fact and (fact.title or fact.role == "action" and (fact.questID or fact.itemID or fact.spellID))
+    return fact and fact.tag ~= "link" and (fact.title or fact.role == "action" and (fact.questID or fact.itemID or fact.spellID))
         and not element.completed and not element.skip and not element.hidden
         and (not questID or tonumber(element.questId) == questID)
         and (not objectiveIndex or tonumber(element.obj or element.objIndex) == objectiveIndex)
@@ -489,7 +501,7 @@ function P.OwnerOrdinal(step, waypoint, resolved)
     local owner = type(waypoint.parent) == "table" and waypoint.parent or source.parent
     for index, element in ipairs(step.elements or {}) do
         if element == waypoint or element == source then at = index end
-        if element == owner then ownerIndex = index end
+        if element == owner and element.tag ~= "link" then ownerIndex = index end
     end
     if ownerIndex then return ownerIndex, "linked_objective", at end
     if not at then return nil, "unassociated_waypoint" end

@@ -160,6 +160,22 @@ local function Menu(anchor, titleOnly)
     end)
 end
 
+local function WireLink(line, url)
+    local function Click(_, button)
+        if button ~= "LeftButton" and button ~= "RightButton" then return end
+        NS.Internal.Menus.CreateContextMenu(line, function(_, root)
+            root:CreateButton("Copy Link", function()
+                if line:GetScript("OnMouseUp") == Click and line:IsVisible() then
+                    NS.Internal.Dialogs.ShowCopyLink(url)
+                end
+            end)
+        end)
+    end
+    line:EnableMouse(true)
+    line:SetScript("OnMouseUp", Click)
+    line._awpMoreMenu = function() Click(line, "RightButton") end
+end
+
 local function RenderRows(block, rows, offset)
     local index = offset or 0
     for _, row in ipairs(rows) do
@@ -168,7 +184,11 @@ local function RenderRows(block, rows, offset)
         if line then
             line:SetScript("OnMouseUp", nil)
             Render.WireTipTooltip(line, row.tooltipTitle, row.tips, row.tooltipKind, row.tooltipID)
-            if Common.QuestDetails then Common.QuestDetails.WireRow(line, function(anchor) Menu(anchor, false) end) end
+            if row.linkURL then
+                WireLink(line, row.linkURL)
+            elseif Common.QuestDetails then
+                Common.QuestDetails.WireRow(line, function(anchor) Menu(anchor, false) end)
+            end
         end
     end
     return index

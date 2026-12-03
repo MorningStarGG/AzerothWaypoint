@@ -132,3 +132,35 @@ function Dialogs.Show(name, text, text2, data)
     end
     return StaticPopup_Show(name, text, text2, data)
 end
+
+local COPY_LINK_POPUP = "AWP_COPY_LINK"
+
+function Dialogs.ShowCopyLink(url)
+    if not StaticPopupDialogs[COPY_LINK_POPUP] then
+        StaticPopupDialogs[COPY_LINK_POPUP] = {
+            text = "Press Ctrl+C to copy the link.",
+            button1 = OKAY,
+            hasEditBox = 1,
+            editBoxWidth = 320,
+            timeout = 0,
+            whileDead = 1,
+            hideOnEscape = 1,
+            preferredIndex = NS.Internal.StartupNotices.PreferredIndex(),
+            OnShow = function(self, data)
+                local editBox = self.EditBox or self.editBox
+                if not editBox then return end
+                editBox:SetText(data or "")
+                editBox:HighlightText()
+                editBox:SetFocus()
+            end,
+            EditBoxOnEnterPressed = function(self)
+                self:HighlightText()
+            end,
+            EditBoxOnEscapePressed = function()
+                Dialogs.Hide(COPY_LINK_POPUP)
+            end,
+        }
+    end
+
+    return Dialogs.Show(COPY_LINK_POPUP, nil, nil, url)
+end

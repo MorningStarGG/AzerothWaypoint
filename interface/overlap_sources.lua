@@ -117,6 +117,29 @@ local function Ready(key, snapshot)
     return snapshot.id ~= nil
 end
 
+-- Both RestedXP choices belong to the same native settings profile.
+local watchedRXP
+local function WatchRXPSettings()
+    local runtime = I.RXPProvider.GetRuntime()
+    local settings = runtime and runtime.settings
+    if not settings or watchedRXP == settings then return end
+    watchedRXP = settings
+    local function Changed()
+        Review.Invalidate("rxp")
+        Review.Invalidate("rxpFlight")
+    end
+    for _, method in ipairs({ "RefreshProfile", "CopyProfile", "ResetProfile" }) do
+        if type(settings[method]) == "function" then hooksecurefunc(settings, method, Changed) end
+    end
+    local registry = LibStub and LibStub("AceConfigRegistry-3.0", true)
+    if registry and runtime.title then
+        local receiver = {}
+        registry.RegisterCallback(receiver, "ConfigTableChange", function(_, name)
+            if name == runtime.title then Changed() end
+        end)
+    end
+end
+
 local function WatchGuideSettings(key, runtime)
     if key == "questierouter" and runtime.On then
         runtime:On("SETTINGS_CHANGED", function() Review.Invalidate(key) end)
@@ -127,10 +150,8 @@ local function WatchGuideSettings(key, runtime)
             end
         end)
     end
+    if key == "rxp" then WatchRXPSettings() end
     local settings = runtime.settings
-    if key == "rxp" and settings and type(settings.RefreshProfile) == "function" then
-        hooksecurefunc(settings, "RefreshProfile", function() Review.Invalidate(key) end)
-    end
     local db = key == "apr" and settings and settings.db
     if db and db.RegisterCallback then
         -- AceDB keys callbacks by receiver, never replace the guide's own.
@@ -203,15 +224,43 @@ SnapshotArrow("apr", I.APRProvider, "APR", "APR", "aprArrowPromptShown", functio
 
 SnapshotArrow("rxp", I.RXPProvider, "RestedXP", "RXPGuides", "rxpArrowPromptShown", function(r)
         local p = r.settings and r.settings.profile
-        if p then return p, not p.disableArrow, r.settings.GetSettingsDB and r.settings.GetSettingsDB() end
-    end, function(p, enabled)
-        p.disableArrow = not enabled
-        local runtime = I.RXPProvider.GetRuntime()
-        if runtime.arrowFrame then
-            if enabled then runtime.DrawArrow(runtime.arrowFrame) else runtime.arrowFrame:Hide() end
+        if p and type(r.UpdateArrowData) == "function" then
+            return p, not p.disableArrow, r.settings.GetSettingsDB()
         end
+    end, function(p, enabled)
+        local runtime = I.RXPProvider.GetRuntime()
+        local previous = p.disableArrow
+        p.disableArrow = not enabled
+        local ok = pcall(runtime.UpdateArrowData)
+        if not ok then p.disableArrow = previous end
+        return ok
     end,
     "RestedXP can show its own arrow alongside TomTom for the current guide step. Turning it off here selects Hide waypoint arrow in your RestedXP profile.")
+
+if I.RXPProvider then
+    Review.Register({
+        id = "rxpFlight",
+        title = "RestedXP Flight Path automation",
+        addons = { RXPGuides = true },
+        watch = WatchRXPSettings,
+        detail =
+        "RestedXP can board a flight for its current guide step, and AWP can board for your active route. This changes Flight Path automation in your RestedXP profile. You can still choose a flight yourself.",
+        action = "Turn off RestedXP Flight Path automation",
+        restore = "Turn on RestedXP Flight Path automation",
+        keep = "Keep both settings",
+        read = function()
+            local runtime = I.RXPProvider.GetRuntime()
+            local settings = runtime and runtime.settings
+            local profile = settings and settings.profile
+            if not profile or type(profile.enableFPAutomation) ~= "boolean" then return end
+            local flight = NS.GetFlightMapAssistSettings()
+            local eligible = NS.IsRoutingEnabled() and flight.marker
+                and flight.autoTakeMode ~= NS.Constants.FLIGHT_MAP_AUTO_TAKE_DISABLED
+            return profile, profile.enableFPAutomation, eligible, settings.GetSettingsDB()
+        end,
+        set = function(profile, enabled) profile.enableFPAutomation = enabled end,
+    })
+end
 
 SnapshotArrow("questierouter", I.QuestieRouterProvider, "QuestieRouter", "QuestieRouter",
     "questieRouterArrowPromptShown", function(q)

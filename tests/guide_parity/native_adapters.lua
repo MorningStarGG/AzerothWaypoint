@@ -24,11 +24,19 @@ function adapters.zygorGoalFacts(resolver, facts)
     local goals = {}
     for index, fact in ipairs(facts) do
         goals[index] = {
-            action = fact.action, map = fact.mapID, x = fact.x, y = fact.y,
-            questid = fact.questid, npcid = fact.npcid, orlogic = fact.orlogic,
-            quest = fact.questTitle and { title = fact.questTitle }, force_noway = fact.suppressed == true,
-            tooltip = fact.tooltip, GetText = function() return fact.text end,
-            IsVisible = function() return fact.visible end, GetStatus = function() return fact.status end,
+            action = fact.action,
+            map = fact.mapID,
+            x = fact.x,
+            y = fact.y,
+            questid = fact.questid,
+            npcid = fact.npcid,
+            orlogic = fact.orlogic,
+            quest = fact.questTitle and { title = fact.questTitle },
+            force_noway = fact.suppressed == true,
+            tooltip = fact.tooltip,
+            GetText = function() return fact.text end,
+            IsVisible = function() return fact.visible end,
+            GetStatus = function() return fact.status end,
         }
     end
     return resolver.Private.BuildFacts({ goals = goals })
@@ -41,13 +49,16 @@ function adapters.zygor(f, scenario)
         local kind = quest.kind or stop.kind
         local x, y, context = locals(f, stop, quest)
         if npcFor(stop, quest) and (i == 1 or npcFor(stop, stop.quests[i - 1]) ~= npcFor(stop, quest)) then
-            goals[#goals + 1] = { action = stop.helper or "talk", text = context,
-                npc = stop.structuredSubject and npcFor(stop,quest) or nil,
-                npcid = stop.structuredSubject and 101 or nil }
+            goals[#goals + 1] = {
+                action = stop.helper or "talk",
+                text = context,
+                npc = stop.structuredSubject and npcFor(stop, quest) or nil,
+                npcid = stop.structuredSubject and 101 or nil
+            }
             if i == 1 and stop.quests[2] and not npcFor(stop, stop.quests[2]) and not quest.offset then
                 goals[#goals + 1] = { action = "clicknpc", text = "Talk to Guardian Yrel" }
             end
-        elseif i > 1 and stop.quests[i-1].offset and npcFor(stop, stop.quests[i-1]) ~= npcFor(stop, quest) then
+        elseif i > 1 and stop.quests[i - 1].offset and npcFor(stop, stop.quests[i - 1]) ~= npcFor(stop, quest) then
             goals[#goals + 1] = { action = "text", text = "Wait for the caravan." }
         end
         if i == 1 and stop.instruction and not npcFor(stop, quest) then
@@ -59,10 +70,14 @@ function adapters.zygor(f, scenario)
         end
         goals[#goals + 1] = {
             action = objective and (objective.action == "kill" and "kill" or "q") or kind,
-            questid = quest.id, quest = { title = quest.name },
+            questid = quest.id,
+            quest = { title = quest.name },
             orlogic = stop.alternatives and i or nil,
             text = quest.text or objective and objective.text or selectTitle(kind, quest.name),
-            tooltip = objective and objective.text or nil, map = f.map, x = x, y = y,
+            tooltip = objective and objective.text or nil,
+            map = f.map,
+            x = x,
+            y = y,
             GetStatus = function()
                 return (quest.state == "rewarded" or kind == "accept" and quest.state == "active")
                     and "complete" or "incomplete"
@@ -76,12 +91,25 @@ function adapters.zygor(f, scenario)
         goal.GetText = function(self) return self.text end
         goal.IsVisible = function(self) return self.visible ~= false end
     end
-    local zygor = { CurrentStep = step, CurrentGuide = { title = "Parity fixture" },
-        Frame = { IsVisible = function() return true end } }
+    local zygor = {
+        CurrentStep = step,
+        CurrentGuide = { title = "Parity fixture" },
+        Frame = { IsVisible = function() return true end }
+    }
     f.NS.ZGV = function() return zygor end
     if stop.noAnchor then
-        local pointer = { ArrowFrame = { waypoint = { map = f.map, x = f.x, y = f.y,
-            type = "way", arrowtitle = "Turned in 'Quest A'", goal = goals[current] } } }
+        local pointer = {
+            ArrowFrame = {
+                waypoint = {
+                    map = f.map,
+                    x = f.x,
+                    y = f.y,
+                    type = "way",
+                    arrowtitle = "Turned in 'Quest A'",
+                    goal = goals[current]
+                }
+            }
+        }
         f.NS.GetZygorPointer = function() return zygor, pointer end
     end
     local root = "integrations/guides/zygor/"
@@ -116,9 +144,12 @@ function adapters.apr(f, scenario, client)
     _G.APRData = { player = { fixture = 1 } }
     local apr = { ActiveRoute = "fixture", PlayerID = "player" }
     local core = assert(loadfile(path(client, "APR/APR-Core/utils/StepUtils.lua")))
-    local env = setmetatable({ APR = apr, LibStub = function()
-        return { GetLocale = function() return {} end }
-    end }, { __index = _G })
+    local env = setmetatable({
+        APR = apr,
+        LibStub = function()
+            return { GetLocale = function() return {} end }
+        end
+    }, { __index = _G })
     setfenv(core, env)()
     apr.RouteQuestStepList = { fixture = { step } }
     if stop.noAnchor and stop.quests[2] then
@@ -165,25 +196,39 @@ function adapters.wowpro(f, scenario, client)
     _G.WoWProDB = { char = { currentguide = "fixture" } }
     _G.WoWProCharDB = { Guide = {} }
     local wowpro = {
-        ActiveStep = 1, GuideLoaded = true, stepcount = 1, Guides = { fixture = { zone = "Fixture zone" } },
-        QuestLog = questLog, DebugLevel = 0, Tags = {}, action = {}, step = {}, why = {},
+        ActiveStep = 1,
+        GuideLoaded = true,
+        stepcount = 1,
+        Guides = { fixture = { zone = "Fixture zone" } },
+        QuestLog = questLog,
+        DebugLevel = 0,
+        Tags = {},
+        action = {},
+        step = {},
+        why = {},
         Error = function(_, msg, ...) error(string.format(msg, ...)) end,
         Warning = function(_, msg, ...) error(string.format(msg, ...)) end,
         ValidZone = function() return "Fixture zone", f.map end,
         IntListVerify = function(value)
-            for _, id in ipairs({split(value:find("^", 1, true) and "^" or "&", value)}) do
+            for _, id in ipairs({ split(value:find("^", 1, true) and "^" or "&", value) }) do
                 if not id:match("^%d+$") then return false end
             end
             return true
         end,
         ValidateMapCoords = function(_, _, _, _, value) return value:match("^%d+%.%d+,%d+%.%d+$") ~= nil end,
         GrailLocalizeQuestName = function(_, _, _, authored) return authored end,
-        GrailCheckQuestName = noop, GrailIsQuestObsolete = noop, GrailQuestLevel = function() return nil end, ExpandMarkup = noop,
+        GrailCheckQuestName = noop,
+        GrailIsQuestObsolete = noop,
+        GrailQuestLevel = function() return nil end,
+        ExpandMarkup = noop,
     }
     _G.WoWPro = wowpro
     local parser = assert(loadfile(path(client, "WoWPro/WoWPro_Parser.lua")))
-    local env = setmetatable({ WoWPro_Locale = setmetatable({}, { __index = function(_, key) return key end }),
-        tinsert = table.insert, tremove = table.remove }, { __index = _G })
+    local env = setmetatable({
+        WoWPro_Locale = setmetatable({}, { __index = function(_, key) return key end }),
+        tinsert = table.insert,
+        tremove = table.remove
+    }, { __index = _G })
     setfenv(parser, env)()
     for _, tag in pairs(wowpro.TagTable) do
         if tag.key and wowpro[tag.key] == nil then wowpro[tag.key] = {} end
@@ -209,7 +254,7 @@ function adapters.wowpro(f, scenario, client)
     parseRow(1, row)
     if stop.noAnchor and stop.quests[2] then
         local q = stop.quests[2]
-        parseRow(2, string.format("A %s|QID|%d|M|%.4f,%.4f|", q.name, q.id, (f.x+q.offset)*100, f.y*100))
+        parseRow(2, string.format("A %s|QID|%d|M|%.4f,%.4f|", q.name, q.id, (f.x + q.offset) * 100, f.y * 100))
     end
     local provider = loadProvider(f, "wowpro", "wowpro")
     f.native = { runtime = wowpro, entry = "ParseQuestLine -> selected tagged row", parseRow = parseRow }
@@ -219,8 +264,17 @@ end
 
 function adapters.dugi(f, scenario, client)
     local stop, current = scenario.stop, scenario.current
-    local dugi = { actions = {}, quests1 = {}, quests1L = {}, quests2 = {}, tags = {}, qid = {}, states = {},
-        guides = {}, GuideMapID = f.map }
+    local dugi = {
+        actions = {},
+        quests1 = {},
+        quests1L = {},
+        quests2 = {},
+        tags = {},
+        qid = {},
+        states = {},
+        guides = {},
+        GuideMapID = f.map
+    }
     local rows = {}
     for index, quest in ipairs(stop.quests) do
         local x, y, note = locals(f, stop, quest)
@@ -239,15 +293,19 @@ function adapters.dugi(f, scenario, client)
     end
     if stop.structuredSubject then
         for index in ipairs(stop.quests) do dugi.tags[index] = dugi.tags[index] .. "NPC|101|" end
-        dugi.GetLocalizedNPC = function(_,id) if id==101 then return stop.npc end end
+        dugi.GetLocalizedNPC = function(_, id) if id == 101 then return stop.npc end end
     end
     _G.CurrentTitle = "Parity fixture"
     _G.DugisGuideUser = { CurrentQuestIndex = current }
     _G.DugisGuideViewer = dugi
     dugi.guides[CurrentTitle] = function() return table.concat(rows, "\n") end
     local native = dofile("tests/guide_parity/native_function.lua")
-    local env = { DGV = dugi, DGU = DugisGuideUser, lastUsedStepIndex = #stop.quests,
-        LuaUtils = { RestIfNeeded = noop } }
+    local env = {
+        DGV = dugi,
+        DGU = DugisGuideUser,
+        lastUsedStepIndex = #stop.quests,
+        LuaUtils = { RestIfNeeded = noop }
+    }
     dugi.ReturnTag_cache = {}
     native(client, "DugisGuideViewerZ/Guides.lua", "DGV:ReturnTag", env)
     dugi.GetQuestState = function(_, index) return dugi.states[index] end
@@ -260,10 +318,12 @@ function adapters.dugi(f, scenario, client)
     DugisGuideUser.CurrentQuestIndex = current
     f.native = { runtime = dugi, entry = "ReturnTag -> FindNextUnchecked", environment = env }
     local x, y = locals(f, stop, stop.quests[current])
-    dugi.DugisArrow = { getFinalWaypoint = function()
-        if stop.noAnchor then return end
-        return { map = f.map, x = x * 100, y = y * 100, guideIndex = DugisGuideUser.CurrentQuestIndex, isRouteDestination = true }
-    end }
+    dugi.DugisArrow = {
+        getFinalWaypoint = function()
+            if stop.noAnchor then return end
+            return { map = f.map, x = x * 100, y = y * 100, guideIndex = DugisGuideUser.CurrentQuestIndex, isRouteDestination = true }
+        end
+    }
     local provider = loadProvider(f, "dugi", "dugi")
     return provider.extractTarget()
 end
@@ -273,8 +333,13 @@ local function nativeRXP(client, kind)
     local source = file:read("*a"):gsub("\r\n", "\n")
     file:close()
     local addon = { functions = {}, InsertQuestGuide = noop, pickUpList = {}, turnInList = {} }
-    local env = setmetatable({ addon = addon, GetQuestId = tonumber, L = function(s) return s end,
-        bit = { band = function() return 0 end }, CheckNpcIds = noop }, { __index = _G })
+    local env = setmetatable({
+        addon = addon,
+        GetQuestId = tonumber,
+        L = function(s) return s end,
+        bit = { band = function() return 0 end },
+        CheckNpcIds = noop
+    }, { __index = _G })
     local code = assert(source:match("(function addon%.functions%." .. kind .. "%(.-\nend)"))
     local chunk = assert(loadstring(code, "@RXPGuides/functions.lua"))
     setfenv(chunk, env)()
@@ -294,7 +359,7 @@ function adapters.rxp(f, scenario, client)
         local objective = native("Parity fixture", authored, quest.id, stop.objective and 1 or nil)
         objective.tag, objective.step = tag, step
         if stop.structuredSubject then
-            local subject = nativeRXP(client,"target")("Parity fixture",nil,npcFor(stop,quest))
+            local subject = nativeRXP(client, "target")("Parity fixture", nil, npcFor(stop, quest))
             objective.targets = subject.targets
         end
         objective.completed = quest.state == "rewarded" or (tag == "accept" and quest.state == "active")
@@ -305,7 +370,7 @@ function adapters.rxp(f, scenario, client)
     if stop.alternatives then
         local step = steps[1]
         step.active, step.arrowtext = true, talk(stop.npc)
-        local ids = {}; for _, quest in ipairs(stop.quests) do ids[#ids+1] = quest.id end
+        local ids = {}; for _, quest in ipairs(stop.quests) do ids[#ids + 1] = quest.id end
         local tag = stop.kind == "accept" and "daily" or "dailyturnin"
         local objective = nativeRXP(client, tag)("Parity fixture", "Accept whichever variant is available", unpack(ids))
         objective.tag, objective.step = tag, step
@@ -322,16 +387,28 @@ function adapters.rxp(f, scenario, client)
         points[1].step = grouped
         steps, current = { grouped }, 1
     end
-    local rxp = { currentGuide = { group = "Parity", name = "Fixture", steps = steps },
-        RXPFrame = { activeSteps = { steps[current] } }, arrowFrame = { element = points[current] },
-        activeWaypoints = { points[current] }, settings = { profile = {}, ReplaceColors = function(text) return text end },
-        GetGuideProgress = function() return current end, SetStep = noop, RegisterMessage = noop, GetGuideTable = noop,
-        LoadGuide = noop, ReloadGuide = noop, ActiveStepElementPostClick = noop, UpdateMap = noop, UpdateGotoSteps = noop }
+    local rxp = {
+        currentGuide = { group = "Parity", name = "Fixture", steps = steps },
+        RXPFrame = { activeSteps = { steps[current] } },
+        arrowFrame = { element = points[current] },
+        activeWaypoints = { points[current] },
+        settings = { profile = {}, ReplaceColors = function(text) return text end },
+        GetGuideProgress = function() return current end,
+        SetStep = noop,
+        RegisterMessage = noop,
+        GetGuideTable = noop,
+        LoadGuide = noop,
+        ReloadGuide = noop,
+        ActiveStepElementPostClick = noop,
+        UpdateMap = noop,
+        UpdateGotoSteps = noop
+    }
     if stop.noAnchor then
         points[current].zone, points[current].x, points[current].y = nil, nil, nil
     end
     rxp.ScheduleTask, rxp.ProcessGeneratedSteps, rxp.QueueMessage, rxp.lastStepUpdate = noop, noop, noop, -2
-    rxp.v2 = { IsGuideWindowEnabled = function() return true end, events = { Trigger = noop } }
+    local function v2Enabled() return true end
+    rxp.v2 = { IsEnabled = v2Enabled, IsGuideWindowEnabled = v2Enabled, events = { Trigger = noop } }
     dofile("tests/guide_parity/native_function.lua")(client, "RXPGuides/GuideWindow.lua", "addon.UpdateStepCompletion",
         { addon = rxp, activeSteps = rxp.RXPFrame.activeSteps, RXPCData = { stepSkip = {} } })
     rxp.UpdateStepCompletion()
@@ -352,17 +429,34 @@ function adapters.polestar(f, scenario, client)
         local x, y = locals(f, stop, quest)
         local kind = quest.kind or stop.kind
         local complete = quest.state == "rewarded" or (kind == "accept" and quest.state == "active")
-        goals[i] = { index = i, t = stop.objective and stop.objective.action or kind, status = complete and "done" or "active",
-            quest = quest.id, npcName = npcFor(stop, quest), map = f.map, x = x * 100, y = y * 100,
+        goals[i] = {
+            index = i,
+            t = stop.objective and stop.objective.action or kind,
+            status = complete and "done" or "active",
+            quest = quest.id,
+            npcName = npcFor(stop, quest),
+            map = f.map,
+            x = x * 100,
+            y = y * 100,
             text = stop.objective and stop.objective.text or selectTitle(kind, quest.name),
-            note = stop.instruction or stop.objective and stop.objective.instruction or nil }
+            note = stop.instruction or stop.objective and stop.objective.instruction or nil
+        }
     end
     local authored = {}
     for i, goal in ipairs(goals) do
-        authored[i] = { t = goal.t, quest = goal.quest, title = stop.quests[i].name, either = stop.alternatives or nil,
+        authored[i] = {
+            t = goal.t,
+            quest = goal.quest,
+            title = stop.quests[i].name,
+            either = stop.alternatives or nil,
             npc = goal.npcName and 101 or nil,
-            target = stop.objective and stop.objective.subject or nil, npcName = goal.npcName,
-            map = goal.map, x = goal.x, y = goal.y, note = goal.note }
+            target = stop.objective and stop.objective.subject or nil,
+            npcName = goal.npcName,
+            map = goal.map,
+            x = goal.x,
+            y = goal.y,
+            note = goal.note
+        }
         if stop.noAnchor and i == scenario.current then authored[i].map, authored[i].x, authored[i].y = nil, nil, nil end
     end
     local g = { id = "parity/fixture", title = "Fixture", steps = { { goals = authored } } }
@@ -376,8 +470,13 @@ function adapters.polestar(f, scenario, client)
     for i = 1, 10 do
         local name = debug.getupvalue(native.Engine.GetWaypoint, i)
         if name == "waypoint" then
-            debug.setupvalue(native.Engine.GetWaypoint, i, goal and { map = goal.map, x = goal.x, y = goal.y,
-                stepIndex = 1, goalIndex = current } or nil)
+            debug.setupvalue(native.Engine.GetWaypoint, i, goal and {
+                map = goal.map,
+                x = goal.x,
+                y = goal.y,
+                stepIndex = 1,
+                goalIndex = current
+            } or nil)
             break
         end
     end
@@ -387,7 +486,9 @@ function adapters.polestar(f, scenario, client)
         -- choice. Both the view and selector remain the native functions.
         for i = 1, 10 do
             local name, value = debug.getupvalue(native.Engine.GetStepView, i)
-            if name == "generation" then debug.setupvalue(native.Engine.GetStepView, i, value + 1); break end
+            if name == "generation" then
+                debug.setupvalue(native.Engine.GetStepView, i, value + 1); break
+            end
         end
         local nextView = native.Engine.GetStepView(1)
         local selected = own.currentGoal(1, nextView.groups, nextView.focus)
@@ -395,8 +496,13 @@ function adapters.polestar(f, scenario, client)
         for i = 1, 10 do
             local name = debug.getupvalue(native.Engine.GetWaypoint, i)
             if name == "waypoint" then
-                debug.setupvalue(native.Engine.GetWaypoint, i, goal and { map = goal.map, x = goal.x, y = goal.y,
-                    stepIndex = 1, goalIndex = selected } or nil); break
+                debug.setupvalue(native.Engine.GetWaypoint, i, goal and {
+                    map = goal.map,
+                    x = goal.x,
+                    y = goal.y,
+                    stepIndex = 1,
+                    goalIndex = selected
+                } or nil); break
             end
         end
         f.NS.Internal.PolestarProvider.Schedule("WAYPOINT_CHANGED"); f.flush()

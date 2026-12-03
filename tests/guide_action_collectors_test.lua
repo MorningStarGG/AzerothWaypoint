@@ -13,9 +13,13 @@ local A = Common.GuideActions
 local function Button(attributes)
     local button = { attributes = attributes, scripts = {}, shown = true }
     function button:GetAttribute(key) return self.attributes[key] end
+
     function button:GetScript(key) return self.scripts[key] end
+
     function button:IsShown() return self.shown end
+
     function button:GetNormalTexture() return nil end
+
     return button
 end
 local function API(native, snapshot)
@@ -29,7 +33,9 @@ local function Art(file, coords)
 end
 _G.C_Item = { GetItemNameByID = function() return "Item" end, GetItemIconByID = function() return 123 end }
 local spellLookups = 0
-_G.C_Spell = { GetSpellInfo = function() spellLookups = spellLookups + 1; return { name = "Spell", iconID = 234 } end }
+_G.C_Spell = { GetSpellInfo = function()
+    spellLookups = spellLookups + 1; return { name = "Spell", iconID = 234 }
+end }
 local zButton = Button({ itemid = 42, macrotext1 = "#showtooltip Item\n/use item:42", type = "macro" })
 _G.ZGV = { CurrentGuide = { title = "z" }, CurrentStepNum = 5, ActionBar = { Buttons = { zButton } } }
 assert(loadfile("integrations/guides/zygor/actions.lua"))()
@@ -41,8 +47,11 @@ assert(model.actions[1].kind == "native", "Zygor alternate procedure was discard
 assert(model.actions[1].tooltipKind == "item" and model.actions[1].tooltipID == 42,
     "A native macro lost its explicit tooltip identity")
 local zTalk = Button({ type = "macro", macrotext1 = "/cleartarget\n/target Mull Thunderhorn\n/tm 1" })
-local zOverlay = { button = zTalk, icon = Art("zygor-sheet", { .1, .2, .1, .4, .3, .2, .3, .4 }),
-    tooltip = "Talk to Mull Thunderhorn" }
+local zOverlay = {
+    button = zTalk,
+    icon = Art("zygor-sheet", { .1, .2, .1, .4, .3, .2, .3, .4 }),
+    tooltip = "Talk to Mull Thunderhorn"
+}
 local zActive = { [zOverlay] = true }
 local talkGoal = { action = "talk", num = 2, npcid = 2981, npc = "Mull Thunderhorn" }
 ZGV.CurrentStep = { goals = { { action = "accept", num = 1, npc = "Mull Thunderhorn" }, talkGoal } }
@@ -70,33 +79,34 @@ assert(not released.icon and not released.framedIcon, "Released Zygor artwork wa
 do
     assert(loadfile("integrations/guides/zygor/professions.lua"))()
     local crafted
-    local goal = {action="create", num=1, spellid=2330, spell="Minor Healing Potion"}
-    ZGV.CurrentStep = {num=5, goals={goal}}
-    ZGV.Professions = {KnowsRecipe=function() return true end}
-    ZGV.GOALTYPES = {create={onclick=function(g) crafted=g end}}
-    local button = Button({type="macro", macrotext1="#showtooltip Minor Healing Potion\n/run ZGV.ActionBar:CreateGoaltype(1)"})
-    ZGV.ActionBar.Buttons = {button}
+    local goal = { action = "create", num = 1, spellid = 2330, spell = "Minor Healing Potion" }
+    ZGV.CurrentStep = { num = 5, goals = { goal } }
+    ZGV.Professions = { KnowsRecipe = function() return true end }
+    ZGV.GOALTYPES = { create = { onclick = function(g) crafted = g end } }
+    local button = Button({ type = "macro", macrotext1 =
+    "#showtooltip Minor Healing Potion\n/run ZGV.ActionBar:CreateGoaltype(1)" })
+    ZGV.ActionBar.Buttons = { button }
     local action = assert(A.providers.zygor.collect().actions[1])
-    assert(action.owner=="goal:5:1" and action.tooltipID==2330 and not A.IsSecureNative(action))
+    assert(action.owner == "goal:5:1" and action.tooltipID == 2330 and not A.IsSecureNative(action))
     assert(A.InvokeNative("zygor", action, "LeftButton", true) and not crafted)
-    assert(A.InvokeNative("zygor", action, "LeftButton", false) and crafted==goal)
-    local other = {action="create", num=1, spellid=2337}
-    ZGV.CurrentStickies = {{num=3, goals={other}}}
-    assert(#A.providers.zygor.collect().actions==0, "Ambiguous preexisting native slot acquired a recipe")
+    assert(A.InvokeNative("zygor", action, "LeftButton", false) and crafted == goal)
+    local other = { action = "create", num = 1, spellid = 2337 }
+    ZGV.CurrentStickies = { { num = 3, goals = { other } } }
+    assert(#A.providers.zygor.collect().actions == 0, "Ambiguous preexisting native slot acquired a recipe")
     ZGV.CurrentStep.goals[1], crafted = other, nil
     assert(not A.InvokeNative("zygor", action, "LeftButton", false) and not crafted)
-    ZGV.ActionBar.SetButton=function(_, kind, object, _, slot)
-        assert(kind=="create" and object==goal and slot==1)
+    ZGV.ActionBar.SetButton = function(_, kind, object, _, slot)
+        assert(kind == "create" and object == goal and slot == 1)
     end
-    ZGV.db={profile={enable_actionbar=true}}
+    ZGV.db = { profile = { enable_actionbar = true } }
     A.providers.zygor.install()
-    ZGV.ActionBar:SetButton("create",goal,nil,1)
-    assert(#A.providers.zygor.collect().actions==0, "A captured sticky recipe acquired the current step's slot")
-    ZGV.CurrentStep.goals[1]=goal
-    ZGV.ActionBar:SetButton("create",goal,nil,1)
-    action=assert(A.providers.zygor.collect().actions[1])
-    assert(A.InvokeNative("zygor",action,"RightButton",false) and not crafted)
-    assert(A.InvokeNative("zygor",action,"LeftButton",false) and crafted==goal)
+    ZGV.ActionBar:SetButton("create", goal, nil, 1)
+    assert(#A.providers.zygor.collect().actions == 0, "A captured sticky recipe acquired the current step's slot")
+    ZGV.CurrentStep.goals[1] = goal
+    ZGV.ActionBar:SetButton("create", goal, nil, 1)
+    action = assert(A.providers.zygor.collect().actions[1])
+    assert(A.InvokeNative("zygor", action, "RightButton", false) and not crafted)
+    assert(A.InvokeNative("zygor", action, "LeftButton", false) and crafted == goal)
 end
 local dItem = Button({ ["type*"] = "item", ["item*"] = "item:42", ["shift-type*"] = "dugisHandler" })
 local dTarget = Button({ type = "macro", macrotext = "/native target procedure" })
@@ -106,18 +116,65 @@ NS.IsDugiLoaded = function() return true end
 NS.Internal.DugiPresentation = { ResolveStep = function() return { action = "kill" } end }
 assert(loadfile("integrations/guides/dugi/actions.lua"))()
 model = A.providers.dugi.collect()
-assert(model.actions[1].category == "items" and model.actions[1].kind == "native", "Dugi wildcard/modifier binding was misclassified")
+assert(model.actions[1].category == "items" and model.actions[1].kind == "native",
+    "Dugi wildcard/modifier binding was misclassified")
 assert(model.actions[1].tooltipKind == "item" and model.actions[1].tooltipID == 42)
 assert(model.actions[2].category == "hostile" and model.actions[2].owner == 5)
 local rSpell = Button({ type1 = "spell", spell = "Spell" }); rSpell.itemId, rSpell.spell, rSpell.name = 17, true, "Spell"
-local rTarget = Button({ type = "macro", macrotext = "/cleartarget\n/targetexact Person" }); rTarget.targetData = { name = "Person" }
-local rEnemy = Button({ type = "macro", macrotext = "/cleartarget\n/targetexact Enemy\n/tm ~8" }); rEnemy.targetData = { name = "Enemy" }
+local rTarget = Button({ type = "macro", macrotext = "/cleartarget\n/targetexact Person" }); rTarget.targetData = { name =
+"Person" }
+local rEnemy = Button({ type = "macro", macrotext = "/cleartarget\n/targetexact Enemy\n/tm ~8" }); rEnemy.targetData = { name =
+"Enemy" }
 rTarget.icon = Art(345)
-local rxp = { currentGuide = { group = "g", name = "r" }, GetGuideProgress = function() return 5 end,
-    activeItemFrame = { buttonList = { rSpell } }, targeting = { activeTargetFrame = { friendlyTargetButtons = { rTarget }, enemyTargetButtons = { rEnemy } } } }
+local rxp = {
+    currentGuide = { group = "g", name = "r" },
+    GetGuideProgress = function() return 5 end,
+    enabledFrames = {},
+    settings = { profile = {} },
+    targeting = {}
+}
 NS.Internal.RXPProvider = API(rxp, { id = "g||r", current = 5, state = "ready" })
 NS.Internal.RXPPresentation = { Call = function(object, method) return object[method]() end }
 assert(loadfile("integrations/guides/rxp/actions.lua"))()
+assert(#A.providers.rxp.collect().actions == 0 and #A.providers.rxp.frames() == 0,
+    "Late native windows were advertised before being created")
+if os.getenv("AWP_TEST_SUITE") ~= "standalone" then
+    local loadNative = dofile("tests/guide_parity/native_function.lua")
+    local function noop() end
+    local env = { addon = rxp, _G = {}, L = function(label) return label end }
+    env.AceGUI = {
+        Create = function(_, widget)
+            assert(widget == "RXPV2MiniFrame")
+            return {
+                frame = { RegisterEvent = noop, SetScript = noop },
+                SetAutoAdjustHeight = noop,
+                SetPoint = noop,
+                UpdateTheme = noop,
+                SetTitle = noop,
+                SetScale = noop,
+                SetHeight = noop,
+                Hide = noop
+            }
+        end
+    }
+    loadNative("forever", "RXPGuides/ActiveItemFrame.lua", "addon:CreateActiveItemFrame", env)
+    loadNative("forever", "RXPGuides/Targeting.lua", "addon.targeting:CreateTargetFrame", env)
+    rxp:CreateActiveItemFrame()
+    rxp.targeting:CreateTargetFrame()
+else
+    rxp.activeItemWindow = { frame = {}, buttonList = {} }
+    rxp.targeting.activeTargetWindow = { frame = {}, friendlyTargetButtons = {}, enemyTargetButtons = {} }
+end
+local items, targets = rxp.activeItemWindow, rxp.targeting.activeTargetWindow
+items.buttonList[1], targets.friendlyTargetButtons[1], targets.enemyTargetButtons[1] = rSpell, rTarget, rEnemy
+function items.frame:GetChildren() return rSpell end
+
+function targets.frame:GetChildren() return rTarget, rEnemy end
+
+local cloaked = A.providers.rxp.frames()
+assert(cloaked[1] == items.frame and cloaked[2] == rSpell and cloaked[3] == targets.frame
+    and cloaked[4] == rTarget and cloaked[5] == rEnemy and #cloaked == 5,
+    "The action cloak did not find the native widget frames and their controls")
 model = A.providers.rxp.collect()
 local before = spellLookups
 A.models.rxp = model
@@ -127,15 +184,32 @@ assert(model.actions[1].kind == "spell" and model.actions[1].payload == 17)
 assert(model.actions[1].tooltipKind == "spell" and model.actions[1].tooltipID == 17)
 assert(model.actions[2].kind == "target" and model.actions[2].payload == "Person")
 assert(model.actions[2].icon == 345)
-assert(model.actions[3].kind == "native" and model.actions[3].category == "hostile" and model.actions[3].label == "Target Enemy",
+assert(
+    model.actions[3].kind == "native" and model.actions[3].category == "hostile" and
+    model.actions[3].label == "Target Enemy",
     "RXP marking was replaced by a plain target or lost its target name")
 rTarget.IsVisible = function() return false end
 assert(#A.providers.rxp.collect().actions == 2, "RXP exposed an individually shown button inside a hidden native frame")
+rTarget.IsVisible = nil
+rTarget.attributes.macrotext = "/cleartarget\n/target [@party1]\n/follow party1"
+local follow = A.providers.rxp.collect().actions[2]
+assert(
+    follow.native == rTarget and follow.kind == "native" and A.IsSecureNative(follow) and follow.label == "Follow Person",
+    "Follow Leader lost its native binding or was treated as a plain target")
+assert(not A.IsCurrent("rxp", model.actions[2]), "A reused button could still invoke its old action")
+local replacedFrame = {}
+rxp.targeting.activeTargetWindow = { frame = replacedFrame, friendlyTargetButtons = {}, enemyTargetButtons = {} }
+assert(#A.providers.rxp.collect().actions == 1 and A.providers.rxp.frames()[3] == replacedFrame,
+    "The collector or cloak kept using a replaced native widget")
 local aItem = Button({ type1 = "item", item = "item:42" }); aItem.attribute = "item"
 local aTarget = Button({ type1 = "macro", macrotext = "/native APR targeting" })
 local questHost = { key = "123-1" }; aTarget.questHost = questHost
-local apr = { ActiveRoute = "a", PlayerID = "player", currentStep = { questsList = { ["123-1"] = { IconButton = aItem } } },
-    RaidIconButtons = { buttons = { aTarget } } }
+local apr = {
+    ActiveRoute = "a",
+    PlayerID = "player",
+    currentStep = { questsList = { ["123-1"] = { IconButton = aItem } } },
+    RaidIconButtons = { buttons = { aTarget } }
+}
 _G.APRData = { player = { a = 5 } }
 NS.Internal.APRProvider = API(apr, { state = "ready", current = 5 })
 assert(loadfile("integrations/guides/apr/actions.lua"))()
@@ -150,26 +224,42 @@ local wTargetArt = Button({})
 local wTarget = Button({ type = "macro", macrotext = "/native targeting" })
 local wJumpArt = Button({ type = "jump" }); wJumpArt.scripts.OnClick = function() end
 local wJump = Button({ type = "click" })
-local wow = { ActiveStep = 5, rows = { { index = 5, itembuttonSecured = wItem },
-    { index = 6, itembutton = wTrash, itembuttonSecured = wOverlay }, { index = 7, itembuttonSecured = wPet },
-    { index = 8, targetbutton = wTargetArt, targetbuttonSecured = wTarget, targeticon = Art(456),
-        jumpbutton = wJumpArt, jumpbuttonSecured = wJump, jumpicon = Art(457) } }, use = { [6] = "*13" } }
+local wow = {
+    ActiveStep = 5,
+    rows = { { index = 5, itembuttonSecured = wItem },
+        { index = 6, itembutton = wTrash,      itembuttonSecured = wOverlay }, { index = 7, itembuttonSecured = wPet },
+        {
+            index = 8,
+            targetbutton = wTargetArt,
+            targetbuttonSecured = wTarget,
+            targeticon = Art(456),
+            jumpbutton = wJumpArt,
+            jumpbuttonSecured = wJump,
+            jumpicon = Art(457)
+        } },
+    use = { [6] = "*13" }
+}
 _G.WoWProDB = { char = { currentguide = "w" } }
 NS.Internal.WoWProProvider = API(wow, { state = "ready", id = "w", current = 5 })
 assert(loadfile("integrations/guides/wowpro/actions.lua"))()
 model = A.providers.wowpro.collect()
 assert(model.actions[1].kind == "item" and model.actions[1].payload == 42)
-assert(model.actions[2].native == wTrash and model.actions[2].category == "cleanup", "Cleanup bypassed native confirmation callback")
+assert(model.actions[2].native == wTrash and model.actions[2].category == "cleanup",
+    "Cleanup bypassed native confirmation callback")
 assert(model.actions[3].category == "pets" and model.actions[3].kind == "native")
-assert(model.actions[4].native == wTarget and model.actions[4].icon == 456, "WoWPro lost the visible artwork of the target overlay")
-assert(model.actions[5].native == wJumpArt and model.actions[5].icon == 457, "WoWPro guide jump skipped the visible callback")
+assert(model.actions[4].native == wTarget and model.actions[4].icon == 456,
+    "WoWPro lost the visible artwork of the target overlay")
+assert(model.actions[5].native == wJumpArt and model.actions[5].icon == 457,
+    "WoWPro guide jump skipped the visible callback")
 local pItem = Button({ type = "item", item = "item:42" })
 local pTarget = Button({ type = "macro", macrotext = "/native mixed targets" })
 local pRow = Button({ type = "macro", macrotext = "/native row targeting" }); pRow.applied, pRow.kind = "Mob", "mob"
 pRow.npc, pRow.face, pRow.Mark = 901, "model", Art("polestar-crosshair")
 pRow.Model = { drawn = 901, GetDisplayInfo = function() return 902 end }
-local polestar = { Engine = { GetGuide = function() return { id = "p" } end, GetStepIndex = function() return 5 end },
-    QoL = { Buttons = { item = pItem, target = pTarget, rows = { pRow } } } }
+local polestar = {
+    Engine = { GetGuide = function() return { id = "p" } end, GetStepIndex = function() return 5 end },
+    QoL = { Buttons = { item = pItem, target = pTarget, rows = { pRow } } }
+}
 NS.Internal.PolestarProvider = API(polestar, { state = "ready", id = "p", current = 4, rawCurrent = 5 })
 NS.Internal.PolestarPresentation = { Call = function(object, method, ...) return object[method](...) end }
 assert(loadfile("integrations/guides/polestar/actions.lua"))()
@@ -177,7 +267,8 @@ model = A.providers.polestar.collect()
 assert(model.step == 5 and model.actions[2].category == "hostile" and model.actions[3].native == pRow)
 assert(model.actions[3].portrait == 902 and model.actions[3].icon == "polestar-crosshair")
 pRow.Model.drawn = 903
-assert(not A.providers.polestar.collect().actions[3].portrait, "Polestar displayed a portrait belonging to a previous target")
+assert(not A.providers.polestar.collect().actions[3].portrait,
+    "Polestar displayed a portrait belonging to a previous target")
 do
     local listeners = {}
     polestar.On = function(event, callback) listeners[event] = callback end
@@ -237,11 +328,18 @@ local questFields = {
     [20] = { requiredSourceItems = { 43 } },
     [30] = { requiredSourceItems = 44 },
 }
-local qr = { ActiveFrames = { items = qItems, targets = qTargets }, Planner = { plan = qPlan },
-    Bridge = { QuestieDB = { QueryQuestSingle = function(questID, field)
-        if queryFailed then error("QuestieDB is not ready") end
-        return questFields[questID][field]
-    end } } }
+local qr = {
+    ActiveFrames = { items = qItems, targets = qTargets },
+    Planner = { plan = qPlan },
+    Bridge = {
+        QuestieDB = {
+            QueryQuestSingle = function(questID, field)
+                if queryFailed then error("QuestieDB is not ready") end
+                return questFields[questID][field]
+            end
+        }
+    }
+}
 assert(loadfile("integrations/guides/questierouter/questierouter_presentation.lua"))()
 local taskKey = NS.Internal.QuestieRouterPresentation.TaskKey
 local qSnapshot = { state = "ready", id = "q", current = 5, taskKey = taskKey(qTask), taskQuestIDs = qTask.questIds }
@@ -252,10 +350,12 @@ local collectQR = A.providers.questierouter.collect
 model = collectQR()
 assert(model.step == 5 and model.actions[5].owner == qSnapshot.taskKey and model.actions[5].icon == 567,
     "QuestieRouter's target owner did not match its Viewer task row")
-assert(model.actions[1].kind == "item" and model.actions[1].payload == 42 and model.actions[1].owner == qSnapshot.taskKey,
+assert(
+    model.actions[1].kind == "item" and model.actions[1].payload == 42 and model.actions[1].owner == qSnapshot.taskKey,
     "QuestieRouter's source item did not retain its item binding and task owner")
 assert(model.actions[2].owner == qSnapshot.taskKey, "A required item for another quest in the task was omitted")
-assert(not model.actions[3].owner and not model.actions[4].owner, "Unrelated or unassociated items were assigned to the task")
+assert(not model.actions[3].owner and not model.actions[4].owner,
+    "Unrelated or unassociated items were assigned to the task")
 A.models.questierouter = model
 assert(collectQR() == model, "Unchanged QuestieRouter items rebuilt the action model")
 
@@ -276,7 +376,8 @@ assert(not model.actions[1].owner and model.actions[3].owner == qSnapshot.taskKe
 
 queryFailed = true
 model = collectQR()
-assert(#model.actions == 5 and not model.actions[3].owner, "Unavailable quest data lost panel actions or retained an old match")
+assert(#model.actions == 5 and not model.actions[3].owner,
+    "Unavailable quest data lost panel actions or retained an old match")
 queryFailed = false
 assert(collectQR().actions[3].owner == qSnapshot.taskKey, "Recovered quest data did not restore the item owner")
 f.flavor = "retail"; A.providers.polestar = nil

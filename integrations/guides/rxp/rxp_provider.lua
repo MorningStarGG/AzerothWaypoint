@@ -350,6 +350,25 @@ end
 -- Hearth and travel destinations
 -- ============================================================
 
+local function HearthRequirementsMatch(guide, requires, label)
+    if requires == label then return true end
+    if type(requires) ~= "string" or not label or not guide.labels then return false end
+
+    -- The hearth can stand in for its own linked requirement during inference.
+    -- Other requirements must already be resolved by the native guide.
+    local linked = false
+    for requirement in requires:gmatch("%s*([^;]+)%s*") do
+        if requirement == label then
+            linked = true
+        else
+            local index = guide.labels[requirement]
+            local step = index and guide.steps[index]
+            if not step or step.active or not step.completed then return false end
+        end
+    end
+    return linked
+end
+
 local function HearthDestination(rxp, current)
     local guide = rxp.currentGuide
     local steps = guide and guide.steps
@@ -371,7 +390,8 @@ local function HearthDestination(rxp, current)
                     -- destination. Never walk past intervening guide steps.
                     if current == origin.index or current == origin.index + 1 then
                         local following = steps[origin.index + 1]
-                        if following and (not following.requires or following.requires == origin.label) then
+                        if following and (not following.requires
+                                or HearthRequirementsMatch(guide, following.requires, origin.label)) then
                             destination = following
                         end
                     end
@@ -385,11 +405,12 @@ local function HearthDestination(rxp, current)
                     local following = steps[current]
                     if anchor and anchorIndex == origin.index + 1
                         and (current == origin.index or current == anchorIndex)
-                        and (not anchor.requires or anchor.requires == origin.label)
+                        and (not anchor.requires or HearthRequirementsMatch(guide, anchor.requires, origin.label))
                     then
                         destination = anchor
                     elseif anchor and anchor.active and current > origin.index and following
-                        and following.requires == origin.completewith and SharesQuestAction(anchor, following)
+                        and HearthRequirementsMatch(guide, following.requires, origin.completewith)
+                        and SharesQuestAction(anchor, following)
                     then
                         destination = following
                     end
@@ -944,16 +965,20 @@ local function InstallHooks(schedule)
     end
 end
 
+local function NativeMenu(rxp, method)
+    local v2 = rxp.v2
+    if v2 and type(v2.IsEnabled) == "function" then
+        local ok, enabled = pcall(v2.IsEnabled, v2)
+        if not ok then return end
+        if enabled == true then return v2[method], v2 end
+    end
+    return rxp.RXPFrame and rxp.RXPFrame.DropDownMenu
+end
+
 function API.OpenViewerMenu(anchor)
     local rxp = API.GetRuntime()
     if not rxp or menuRuntime ~= rxp or type(rxp.ShowMenu) ~= "function" then return false end
-    local v2 = rxp.v2
-    local open, owner = rxp.RXPFrame and rxp.RXPFrame.DropDownMenu, nil
-    if v2 and type(v2.IsGuideWindowEnabled) == "function" then
-        local ok, enabled = pcall(v2.IsGuideWindowEnabled, v2)
-        if not ok then return false end
-        if enabled == true then open, owner = v2.ShowSettingsMenu, v2 end
-    end
+    local open, owner = NativeMenu(rxp, "ShowSettingsMenu")
     if type(open) ~= "function" then return false end
     -- Both current native builders use ShowMenu synchronously. Scope the
     -- anchor to this invocation, later native menus and callbacks keep their
@@ -1074,12 +1099,9 @@ function API.RunAction(action, expectedGuide, expectedStep, requestedStep, expec
         local ok, result = pcall(rxp.settings.OpenSettings); return ok and result ~= false
     end
     if action == "chooser" then
-        if rxp.v2 and rxp.v2.IsGuideWindowEnabled and rxp.v2:IsGuideWindowEnabled() then
-            if type(rxp.v2.ShowGuideSelectionMenu) ~= "function" then return false, "chooser_unavailable" end
-            local ok, result = pcall(rxp.v2.ShowGuideSelectionMenu, rxp.v2); return ok and result ~= false
-        end
-        if not rxp.RXPFrame or type(rxp.RXPFrame.DropDownMenu) ~= "function" then return false, "chooser_unavailable" end
-        local ok, result = pcall(rxp.RXPFrame.DropDownMenu); return ok and result ~= false
+        local open, owner = NativeMenu(rxp, "ShowGuideSelectionMenu")
+        if type(open) ~= "function" then return false, "chooser_unavailable" end
+        local ok, result = pcall(open, owner); return ok and result ~= false
     end
     if action == "active" then
         API.Activate("RXPViewerAction"); return true

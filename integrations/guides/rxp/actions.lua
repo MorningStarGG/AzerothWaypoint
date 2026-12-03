@@ -8,6 +8,16 @@
 local NS = _G.AzerothWaypointNS
 local A = NS.Internal.GuideTrackerViewer.GuideActions
 local API = NS.Internal.RXPProvider
+
+-- RestedXP owns widget creation. Resolve the live widgets on refresh so a
+-- window created after login or rebuilt by RestedXP is picked up immediately.
+local function ActionWindows()
+    local runtime = API.GetRuntime()
+    if runtime then
+        return runtime.activeItemWindow, runtime.targeting and runtime.targeting.activeTargetWindow
+    end
+end
+
 local function Identity()
     local s = API.GetSnapshot()
     local r = API.GetRuntime()
@@ -17,23 +27,28 @@ local function Identity()
     end
 end
 local function Frames()
-    local r, out = API.GetRuntime(), {}
-    if r then
-        A.AppendNativeControls(out, r.activeItemFrame)
-        A.AppendNativeControls(out, r.targeting and r.targeting.activeTargetFrame)
-    end
+    local items, targets = ActionWindows()
+    local out = {}
+    A.AppendNativeControls(out, items and items.frame)
+    A.AppendNativeControls(out, targets and targets.frame)
     return out
 end
+
 local function Target(builder, button, category, owner)
+    if not A.IsNativeVisible(button) then return end
     local name = button.targetData and NS.Internal.GuideSourceRuntime.Scalar(button.targetData.name)
     if type(name) ~= "string" then name = nil end
+    local macro = NS.Internal.GuideSourceRuntime.Scalar(button:GetAttribute("macrotext"))
     -- Only RXP's exact unmarked target action is a standard target binding.
     -- Marking, callbacks and any other procedure retain the native helper.
-    if name and A.IsNativeVisible(button) and not button:GetScript("PreClick") and not button:GetScript("PostClick")
-        and NS.Internal.GuideSourceRuntime.Scalar(button:GetAttribute("macrotext")) == "/cleartarget\n/targetexact " .. name then
+    if name and not button:GetScript("PreClick") and not button:GetScript("PostClick")
+        and macro == "/cleartarget\n/targetexact " .. name then
         builder:Emit("target", category, name, "Target " .. name, nil, owner, button, nil, button.icon)
     else
-        A.Native(builder, button, category, owner, name and "Target " .. name or "RXP target helper")
+        local followUnit = type(macro) == "string" and macro:match("^/cleartarget\n/target %[@(party%d+)%]\n/follow %1$")
+        local label = followUnit and (name and "Follow " .. name or "Follow Party Leader")
+            or name and "Target " .. name or "RestedXP target helper"
+        A.Native(builder, button, category, owner, label)
     end
 end
 A.Register("rxp", {
@@ -47,15 +62,16 @@ A.Register("rxp", {
     collect = function()
         local guide, index = Identity()
         local builder = A.CreateBuilder("rxp", guide, index)
-        local r = API.GetRuntime()
-        for _, button in ipairs(r and r.activeItemFrame and r.activeItemFrame.buttonList or {}) do
-            A.Native(builder, button, button.macro and "helpers" or button.spell and "spells" or "items", index,
-                button.name)
+        local items, targets = ActionWindows()
+        if items then
+            for _, button in ipairs(items.buttonList) do
+                A.Native(builder, button, button.macro and "helpers" or button.spell and "spells" or "items", index,
+                    button.name)
+            end
         end
-        local target = r and r.targeting and r.targeting.activeTargetFrame
-        if target then
-            for _, button in ipairs(target.friendlyTargetButtons or {}) do Target(builder, button, "friendly", index) end
-            for _, button in ipairs(target.enemyTargetButtons or {}) do Target(builder, button, "hostile", index) end
+        if targets then
+            for _, button in ipairs(targets.friendlyTargetButtons) do Target(builder, button, "friendly", index) end
+            for _, button in ipairs(targets.enemyTargetButtons) do Target(builder, button, "hostile", index) end
         end
         return builder:Finish()
     end,

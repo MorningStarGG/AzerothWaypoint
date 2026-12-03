@@ -1060,10 +1060,14 @@ end
 
 function NS.SetFlightMapAssistSetting(key, value)
     local db = NS.GetDB()
+    local marker, autoTakeMode = db.flightMapAssistMarker, db.flightMapAutoTakeMode
     if key == "marker" then
         db.flightMapAssistMarker = value and true or false
     elseif key == "autoTakeMode" then
         db.flightMapAutoTakeMode = NS.NormalizeFlightMapAutoTakeMode(value)
+    end
+    if (db.flightMapAssistMarker ~= marker or db.flightMapAutoTakeMode ~= autoTakeMode) and NS.Internal.OverlapReview then
+        NS.Internal.OverlapReview.Invalidate("rxpFlight")
     end
     if type(NS.RefreshFlightMapAssist) == "function" then
         NS.RefreshFlightMapAssist()
