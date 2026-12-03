@@ -66,7 +66,12 @@ f.flavor, loaded.Questie = "forever", true
 Questie.API.isReady = true
 QuestieLoader = {
     _modules = {
-        QuestieDB = { GetQuest = function() return { Id = 10 } end },
+        QuestieDB = {
+            GetQuest = function(id, ...)
+                assert(id == 10 and select("#", ...) == 0, "Questie's GetQuest takes only a quest ID")
+                return { Id = id }
+            end
+        },
         DistanceUtils = { GetNearestSpawnForQuest = function() return { 0, 50 }, 215, "Hunter" end },
         ZoneDB = { GetUiMapIdByAreaId = function() return 1412 end }
     }

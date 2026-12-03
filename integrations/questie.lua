@@ -133,7 +133,7 @@ function Data.ResolveDestination(id)
     if not Questie() or not ID(id) then return end
     local db, distances, zones = Data.GetLoadedModule("QuestieDB"), Data.GetLoadedModule("DistanceUtils"),
         Data.GetLoadedModule("ZoneDB")
-    local q = Call(db, "GetQuest", db, id)
+    local q = Call(db, "GetQuest", id)
     local spawn, area
     if q then spawn, area = Call(distances, "GetNearestSpawnForQuest", q) end
     if type(spawn) ~= "table" or not ID(area) then return end
