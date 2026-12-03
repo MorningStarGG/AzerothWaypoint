@@ -1,4 +1,5 @@
 /.gitattributes export-ignore
+/.github/workflows export-ignore
 /.gitignore export-ignore
 /.luarc.json export-ignore
 /scripts export-ignore
