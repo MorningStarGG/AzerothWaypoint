@@ -80,7 +80,7 @@ local function Resolve()
     end
     if not mod.db or type(mod.db.maxHeight) ~= "number" then
         return nil,
-        "DaylightUI's tracker height setting is unavailable."
+            "DaylightUI's tracker height setting is unavailable."
     end
     if ns.Tracker.view:IsProtected() then return nil, "DaylightUI's tracker viewport is protected." end
     return ns, nil, false, api.For("AzerothWaypoint"), mod
@@ -125,6 +125,21 @@ end
 function Host.GetRoot()
     local mod = GetQuestsModule(GetDaylight())
     return mod and mod.ns and mod.ns.Tracker and mod.ns.Tracker.holder
+end
+
+-- Daylight draws its controller hints outside the tracker frame. Check both
+-- the current dock and the hint bar's owner before relying on it.
+function Host.HasControllerHints(module, navRoot)
+    if not active or not navRoot or active.ns.Tracker.holder ~= navRoot
+        or Host.moduleToContainerMap[module] ~= container then
+        return false
+    end
+    local dui = GetDaylight()
+    local pad = dui and dui.Pad
+    if type(pad) ~= "table" or rawget(pad, "focused") ~= navRoot then return false end
+    local hints = pad.hints
+    return hints and hints.owner == navRoot and not hints.gone
+        and type(hints.IsVisible) == "function" and hints:IsVisible()
 end
 
 -- ============================================================

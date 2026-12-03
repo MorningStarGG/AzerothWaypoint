@@ -351,7 +351,7 @@ function Pad.NavigateGuides(actionsOnly)
         end
     end
     if first then
-        Pad.Enter(first)
+        if actionsOnly then Pad.Enter(first) else Pad.EnterGuide(first) end
     else
         NS.Msg(actionsOnly and "No AWP guide action panel is visible." or
             "No AWP guide viewer is visible.")

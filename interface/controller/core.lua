@@ -584,6 +584,11 @@ function Pad.UpdateHints()
     local nativeFooter = navRoot and navRoot.gamepadFooter
     local nativeLegend = nativeFooter and nativeFooter.inputLegend
     local nativeHints = tracker and nativeLegend and nativeLegend:IsVisible()
+    if tracker and not nativeHints then
+        local viewer = NS.Internal.GuideTrackerViewer
+        local daylight = viewer and viewer.DaylightHost
+        nativeHints = daylight and daylight.HasControllerHints and daylight.HasControllerHints(root, navRoot)
+    end
     local parts, footprint = {}, {}
     local function Add(text, usable)
         footprint[#footprint + 1] = text
@@ -849,6 +854,32 @@ function Pad.Enter(root, selection, previous)
     if first then Pad.Select(first, root) end
     Pad.Arm()
     return true
+end
+
+function Pad.EnterGuide(root)
+    local window = Pad.windows[root]
+    if not window or not Pad.Enabled() or Combat() or Pad.modalActive or not Visible(root) then return false end
+
+    local navigation = Navigation()
+    local active = navigation:GetActiveFrame()
+    local container = TrackerContainer(root)
+    if not container or not Pad.Within(container, active) or not OwnsFocus(root, active) then
+        return Pad.Enter(root)
+    end
+
+    -- A focused host already owns this guide's controls. Keep that context so
+    -- the D-pad and Back still belong to the whole tracker.
+    local selected = navigation:GetCurrentButton()
+    if Pad.Root(selected) == root and Pad.CanFocus(selected) then return true end
+
+    if pending[root] or not window.controls then
+        pending[root] = nil
+        Pad.Rebuild(root)
+    end
+    for _, control in ipairs(window.controls or {}) do
+        if Pad.CanFocus(control) then return Pad.Select(control, root) end
+    end
+    return false
 end
 
 function Pad.Back(root)
