@@ -233,7 +233,7 @@ NS.HELP_PAGES = {
         blocks = {
             Heading("Find a vendor, trainer or other service", "setup"),
             Text({
-                "1. Left-click the AWP minimap button.",
+                "1. Right-click the AWP minimap button.",
                 "2. Open Search Nearby and choose a service. Vendor and trainer categories have submenus when available.",
                 "3. Follow the TomTom arrow and world markers to the result. AWP uses your chosen travel planner.",
                 "",
@@ -341,7 +341,8 @@ NS.HELP_PAGES = {
                 Link("Guide Actions", "guide_actions", "action_buttons") ..
                 ", which help you perform the current guide's instructions. The travel button hides during combat so an outdated travel action cannot be used.",
             }),
-            Note("Use General > Hide World Overlay During Combat for AWP's 3D markers. Use TomTom > Waypoint Arrow > Hide during combat for the arrow."),
+            Note(
+                "Use General > Hide World Overlay During Combat for AWP's 3D markers. Use TomTom > Waypoint Arrow > Hide during combat for the arrow."),
         },
     },
     {
@@ -732,7 +733,7 @@ NS.HELP_PAGES = {
         blocks = {
             Heading("Find the right setting"),
             Text({
-                "Open /awp options (or use the minimap button). Search by a setting name or keyword. Use filters for new or updated settings, navigation, visuals, size and opacity, colors and styles, or integrations. The preview pane shows examples or descriptions for available controls.",
+                "Type /awp options or left-click the AWP minimap button. Search by a setting name or keyword. Use filters for new or updated settings, navigation, visuals, size and opacity, colors and styles, or integrations. The preview pane shows examples or descriptions for available controls.",
                 "",
                 "- General: routing, flight assist, waypoint queues, quests, guide order and UI Style.",
                 "- Profiles: create, share and switch setups.",
@@ -763,9 +764,9 @@ NS.HELP_PAGES = {
             }),
             Heading("Minimap button"),
             Text({
-                "Left-click opens the quick menu, right-click opens AWP settings. Drag to move the button around the minimap or place it freely. The menu includes Help, Queue, Search Nearby and controls for loaded guides (even if their Viewers are disabled). The active guide appears first, followed by the other loaded guides in Guide Viewer Order.",
+                "Left-click opens AWP settings. Right-click opens the quick menu with Help, Queue, Search Nearby and controls for loaded guides (even if their Viewers are disabled). The active guide appears first, followed by the other loaded guides in Guide Viewer Order. Drag to move the button around the minimap or place it freely.",
                 "",
-                "Hide or reset the button in the quick menu or use /awp minimap show or /awp minimap reset. The Blizzard addon compartment remains another way to reach the menu.",
+                "Hide or reset the button in the quick menu or use /awp minimap show or /awp minimap reset. The AWP entry in Blizzard's addon compartment uses the same clicks.",
             }),
         },
     },

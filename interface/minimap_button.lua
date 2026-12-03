@@ -166,8 +166,8 @@ local function ShowTooltip(owner)
     if NS.VERSION then
         GameTooltip:AddLine("v" .. tostring(NS.VERSION), 0.8, 0.8, 0.8)
     end
-    GameTooltip:AddLine("Left-click: quick menu", 0, 1, 0)
-    GameTooltip:AddLine("Right-click: AWP settings", 0, 1, 0)
+    GameTooltip:AddLine("Left-click: AWP settings", 0, 1, 0)
+    GameTooltip:AddLine("Right-click: quick menu", 0, 1, 0)
     GameTooltip:AddLine("Drag: move button", 0.8, 0.8, 0.8)
     GameTooltip:Show()
 end
@@ -269,6 +269,15 @@ end
 -- Minimap button and compartment callbacks
 -- ============================================================
 
+local function HandleShortcutClick(anchor, mouseButton)
+    HideTooltip()
+    if mouseButton == "RightButton" then
+        NS.ShowMinimapButtonMenu(anchor)
+    else
+        OpenOptions()
+    end
+end
+
 local function CreateMinimapButton()
     if minimapState.button then return minimapState.button end
 
@@ -301,12 +310,7 @@ local function CreateMinimapButton()
 
     button:SetScript("OnClick", function(self, mouseButton)
         if self._awpSuppressClick then return end
-        HideTooltip()
-        if mouseButton == "LeftButton" then
-            NS.ShowMinimapButtonMenu(self)
-        else
-            OpenOptions()
-        end
+        HandleShortcutClick(self, mouseButton)
     end)
     button:SetScript("OnDragStart", function(self)
         self._awpSuppressClick = true
@@ -347,10 +351,5 @@ function AzerothWaypoint_OnAddonCompartmentLeave()
 end
 
 function AzerothWaypoint_OnAddonCompartmentClick(_, mouseButton, buttonFrame)
-    HideTooltip()
-    if mouseButton == "LeftButton" then
-        NS.ShowMinimapButtonMenu(buttonFrame)
-    else
-        OpenOptions()
-    end
+    HandleShortcutClick(buttonFrame, mouseButton)
 end
