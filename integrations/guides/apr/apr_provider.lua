@@ -584,10 +584,27 @@ local function InstallHooks()
         if names[name] then return end
         names[name] = true; hooksecurefunc(owner, name, callback)
     end
-    for _, name in ipairs({ "UpdateStep", "UpdateNextStep", "ResetRoute", "ActivateRoute", "UpdateQuestAndStep",
+    for _, name in ipairs({ "UpdateStep", "UpdateNextStep", "ResetRoute", "UpdateQuestAndStep",
         "ActivateTemporaryRoute", "DiscardQuestRecovery" }) do
         hook(APR, name, scheduleFor("APR" .. name))
     end
+    hook(APR, "ActivateRoute", function(a, route, reason)
+        API.Schedule("APRActivateRoute")
+        -- APR uses this reason only after the player confirms a quest-log
+        -- suggestion and the new progress has been saved, including same-route jumps.
+        if reason ~= "quest_log_suggestion" or type(route) ~= "string" or a.ActiveRoute ~= route then return end
+        NS.ScheduleFollowedGuideSwitch(PROVIDER, "APRQuestLogRouteChoice", function()
+            if GetAPR() ~= a or a.ActiveRoute ~= route then return false end
+            local step = GetCurrentStepIndex(a)
+            local snapshot = API.GetSnapshot()
+            if snapshot.id ~= route or snapshot.current ~= step then
+                -- A passive routing evaluation might already have been queued
+                -- before APR publishes the snapshot for the selected chapter.
+                snapshot = API.RefreshNow(true)
+            end
+            return snapshot.id == route and snapshot.current == step
+        end)
+    end)
     hook(APR.Arrow, "SetCoord", scheduleFor("APRArrowSetCoord"))
     hook(APR.RouteCatalog, "ChangePath", function()
         -- Current native callers are route-browser actions. Merely adding a

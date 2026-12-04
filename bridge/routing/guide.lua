@@ -861,9 +861,18 @@ end
 -- Refresh scheduling
 -- ============================================================
 
+local function CanSwitchWhileFollowingGuide()
+    return (not NS.IsRoutingEnabled or NS.IsRoutingEnabled())
+        and state.routing.manualAuthority == nil and state.routing.pendingManualAuthority == nil
+        and (not NS.GetSavedActiveRouteSource or NS.GetSavedActiveRouteSource() == "guide")
+end
+
 local function EvaluateGuideProvider(providerKey, reason, opts)
     providerKey = NormalizeProviderKey(providerKey)
     if not providerKey then return false end
+    if opts and opts.isGuideSwitchCurrent and (not CanSwitchWhileFollowingGuide() or not opts.isGuideSwitchCurrent()) then
+        opts.allowProviderSwitch = nil
+    end
     local hasGuide = ProviderHasGuide(providerKey)
     local previousPresence = guidePresence[providerKey]
     guidePresence[providerKey] = hasGuide
@@ -938,6 +947,16 @@ function NS.ScheduleGuideProviderEvaluation(providerKey, reason, opts)
     end
     queue:Request()
     return true
+end
+
+-- A native guide choice may change which guide we follow without replacing a
+-- manual destination. Use the shared selection queue so newer clicks win.
+function NS.ScheduleFollowedGuideSwitch(providerKey, reason, isCurrent)
+    if not CanSwitchWhileFollowingGuide() then return false end
+    return NS.ScheduleGuideProviderEvaluation(providerKey, reason, {
+        allowProviderSwitch = true,
+        isGuideSwitchCurrent = isCurrent,
+    })
 end
 
 function NS.ScheduleActiveGuidePresentationRefresh(reason, opts)

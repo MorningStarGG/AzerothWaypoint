@@ -196,7 +196,7 @@ function Runtime.Create(config)
     local snapshot = { state = "absent", steps = {}, current = 0, total = 0, epoch = 0 }
     local explicit, forceRead, pendingReason = false, false, "initial"
     local questChanged, questIDs = false, nil
-    local function Refresh()
+    local function Refresh(alreadyEvaluatingRoute)
         local intent, forced, reason = explicit, forceRead, pendingReason
         local checkQuests = questChanged
         explicit, forceRead, questChanged = false, false, false
@@ -233,7 +233,7 @@ function Runtime.Create(config)
         else
             api.counters.reused = api.counters.reused + 1
         end
-        if NS.ScheduleGuideProviderEvaluation and (changed or intent) then
+        if not alreadyEvaluatingRoute and NS.ScheduleGuideProviderEvaluation and (changed or intent) then
             NS.ScheduleGuideProviderEvaluation(config.key, reason,
                 intent and { explicit = true, allowProviderSwitch = true } or nil)
         end
@@ -266,8 +266,11 @@ function Runtime.Create(config)
         return snapshot.id == id and snapshot.current == index and snapshot.epoch == epoch
     end
 
-    function api.RefreshNow()
-        Refresh(); return snapshot
+    function api.RefreshNow(alreadyEvaluatingRoute)
+        -- The active routing evaluation will consume this snapshot directly.
+        if alreadyEvaluatingRoute then queue:Cancel() end
+        Refresh(alreadyEvaluatingRoute)
+        return snapshot
     end
 
     if config.questHandoffs then NS.Internal.GuideQuestSelection.Watch(api) end
