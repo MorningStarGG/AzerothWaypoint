@@ -2,6 +2,37 @@ local NS = _G.AzerothWaypointNS
 
 NS.CHANGELOG_DATA = {
     {
+        version = "5.1.2",
+        sections = {
+            {
+                title = "Guide Destination Icons",
+                entries = {
+                    { text = "On Retail and WoW Forever, the World Overlay shows the matching class, profession, or riding icon when a guide step identifies its trainer. On Retail, steps that lead to a known profession workshop can show its workshop icon.", level = 1 },
+                    { text = "The icon updates when the guide moves to a different action at the same location. Quest objectives and travel legs keep their own icons. AWP uses the guide icon when it cannot identify the service.",                             level = 1 },
+                }
+            },
+            {
+                title = "Kaliel's Tracker",
+                entries = {
+                    { text = "**Navigation Compatibility** can turn off Kaliel's optional TomTom integration so AWP can manage waypoints while your guides stay docked in Kaliel's Tracker. The change applies after a reload.", level = 1 },
+                    { text = "Docked guides attach when Kaliel's Tracker finishes loading and stay in their configured order when you reorder Kaliel's own tracker sections.",                                                   level = 1 },
+                }
+            },
+            {
+                title = "Azeroth Pilot Reloaded 7.9.2",
+                entries = {
+                    { text = "When you choose and confirm an APR route from the quest log while following a guide, AWP follows the selected APR step, including jumps within the same route. Active or pending manual routes keep control.", level = 1 },
+                }
+            },
+            {
+                title = "RestedXP 4.11.42",
+                entries = {
+                    { text = "The Tracker Viewer uses RestedXP's native guide title. Hover over the progress bar or guide menu button to see the guide title and its group when available.", level = 1 },
+                }
+            },
+        },
+    },
+    {
         version = "5.1.1",
         sections = {
             {

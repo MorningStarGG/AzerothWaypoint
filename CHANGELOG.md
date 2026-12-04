@@ -1,5 +1,27 @@
 # Changelog
 
+## 5.1.2
+
+This update adds trainer and workshop icons to guide waypoints and improves integration with Kaliel's Tracker, Azeroth Pilot Reloaded, and RestedXP.
+
+### Guide Destination Icons
+
+- The World Overlay will now properly show the matching class, profession, or riding icon when a guide step identifies its trainer. Steps that lead to a known profession workshop can show its workshop icon.
+- The icon updates when the guide moves to a different action at the same location. Quest objectives and travel legs keep their own icons. AWP uses the guide icon when it cannot identify the service.
+
+### Kaliel's Tracker
+
+- **Navigation Compatibility** can turn off Kaliel's optional TomTom integration so AWP can manage waypoints while your guides stay docked in Kaliel's Tracker. The change applies after a reload.
+- Docked guides now attach when Kaliel's Tracker finishes loading and will stay in their configured order when you reorder Kaliel's own tracker sections.
+
+### Azeroth Pilot Reloaded 7.9.2
+
+- When you choose and confirm an APR route from the quest log while following a guide, AWP follows the selected APR step, including jumps within the same route. Active or pending manual routes keep control.
+
+### RestedXP 4.11.42
+
+- The Tracker Viewer uses RestedXP's native guide title. Hover over the progress bar or guide menu button to see the guide title and its group when available.
+
 ## 5.1.1
 
 This update restores the corpse marker which was mistakenly blocked, updates RestedXP integration, and improves the Tracker Viewer, Taxi List, and minimap shortcuts.
