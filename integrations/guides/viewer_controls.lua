@@ -99,17 +99,18 @@ local function EnsureHeaderColorGuard(block)
     if hooked then block._awpHeaderColorGuard = true end
 end
 
-local function SetGuideTooltip(controls, title, hidden)
+local function SetGuideTooltip(controls, title, hidden, subtitle)
     controls.progressBar._awpGuideTitle, controls.progressBar._awpShowGuideTitle = title, hidden
     controls.guideBtn._awpGuideTitle, controls.guideBtn._awpShowGuideTitle = title, hidden
+    controls.progressBar._awpGuideSubtitle, controls.guideBtn._awpGuideSubtitle = subtitle, subtitle
 end
 
-function API.SetGuideTitleTooltip(module, title, hidden)
+function API.SetGuideTitleTooltip(module, title, hidden, subtitle)
     local controls = module and module._awpControls
-    if controls then SetGuideTooltip(controls, title, hidden) end
+    if controls then SetGuideTooltip(controls, title, hidden, subtitle) end
 end
 
-function API.SetBlockHeaderText(block, text, isGuideTitle, suppressTitle)
+function API.SetBlockHeaderText(block, text, isGuideTitle, suppressTitle, subtitle)
     if not block then return false end
     if Common.QuestDetails then Common.QuestDetails.Clear(block) end
     EnsureHeaderColorGuard(block)
@@ -122,7 +123,7 @@ function API.SetBlockHeaderText(block, text, isGuideTitle, suppressTitle)
     block._awpFirstObjective, block._awpFirstObjectiveHasCheckbox = nil, nil
     block._awpFirstLine = nil
     if isGuideTitle then
-        API.SetGuideTitleTooltip(block.parentModule, text, hideTitle)
+        API.SetGuideTitleTooltip(block.parentModule, text, hideTitle, subtitle)
     end
     if hideTitle then text = "" end
     if NS.Internal.Appearance and providerKey then
@@ -404,17 +405,12 @@ local function ShowControlTooltip(anchor, detail, position)
     if not tooltip then return end
     tooltip:SetOwner(anchor, position)
     local provider = anchor._awpHideProviderName and anchor._awpProviderLabel
-    local guide = anchor._awpShowGuideTitle and anchor._awpGuideTitle
-    if provider then
-        tooltip:SetText(provider, 1, 1, 1)
-        if guide then tooltip:AddLine(guide, 0.85, 0.85, 0.85, true) end
-        tooltip:AddLine(detail, 0.85, 0.85, 0.85)
-    elseif guide then
-        tooltip:SetText(guide, 1, 1, 1)
-        tooltip:AddLine(detail, 0.85, 0.85, 0.85)
-    else
-        tooltip:SetText(detail, 1, 1, 1)
-    end
+    local subtitle = anchor._awpGuideSubtitle
+    local guide = (anchor._awpShowGuideTitle or subtitle) and anchor._awpGuideTitle
+    tooltip:SetText(provider or guide or detail, 1, 1, 1)
+    if provider and guide then tooltip:AddLine(guide, 0.85, 0.85, 0.85, true) end
+    if subtitle then tooltip:AddLine(subtitle, 0.85, 0.85, 0.85, true) end
+    if provider or guide then tooltip:AddLine(detail, 0.85, 0.85, 0.85) end
     tooltip:Show()
 end
 

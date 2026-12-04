@@ -120,7 +120,9 @@ common.Controls = {
     Create = function(_, value) captured.controls = value end,
     SetModuleHeader = function() end,
     Update = function(_, current, total) captured.controls.current, captured.controls.total = current, total end,
-    SetBlockHeaderText = function(block, text) block.header = text end,
+    SetBlockHeaderText = function(block, text, _isGuideTitle, _suppressTitle, subtitle)
+        block.header, block.subtitle = text, subtitle
+    end,
     SetStepCheckbox = function(block, _, binding) block.binding = binding end,
 }
 common.Render = {
@@ -180,6 +182,33 @@ block.binding.onClick()
 expect(action[1] == "complete" and action[2] == API.GetSnapshot().id and action[3] == 1,
     "Header callback lost guide/step identity")
 API.RunAction = previousAction
+do
+    local guide = runtime.currentGuide
+    local original = API.GetSnapshot()
+    guide.title, guide.subgroup, guide.groupdisplayname = "Part 1: Bracers", "Feralheart Set Guide", "RestedXP Dungeons"
+    API.Schedule("guide_with_subgroup"); drain(); frame:LayoutContents()
+    local named = API.GetSnapshot()
+    expect(named.id == original.id and named.current == original.current and named.total == original.total,
+        "Native title changed guide identity or progress")
+    expect(block.header == "Part 1: Bracers" and block.subtitle == "Feralheart Set Guide",
+        "Viewer did not prefer the native title and subgroup")
+    API.Schedule("same_guide_metadata"); drain()
+    expect(API.GetSnapshot() == named, "Unchanged guide metadata rebuilt the snapshot")
+
+    local target = sourceFixture.provider.extractTarget()
+    guide.subgroup = nil
+    API.Schedule("guide_with_group_display_name"); drain(); frame:LayoutContents()
+    expect(block.subtitle == "RestedXP Dungeons" and sourceFixture.provider.extractTarget() == target,
+        "Subgroup removal did not use the group display name or changed the route target")
+    guide.groupdisplayname = guide.title
+    API.Schedule("guide_with_duplicate_group"); drain(); frame:LayoutContents()
+    expect(block.subtitle == nil, "Viewer repeated the guide title in the tooltip")
+
+    guide.title, guide.groupdisplayname = nil, nil
+    API.Schedule("guide_with_default_title"); drain(); frame:LayoutContents()
+    expect(block.header == original.title and block.subtitle == guide.group,
+        "Viewer did not restore the native name and group fallback")
+end
 local nativeMenu, passedAnchor, settingsActions = API.OpenViewerMenu, nil, 0
 local cog = {}
 API.OpenViewerMenu = function(anchor)

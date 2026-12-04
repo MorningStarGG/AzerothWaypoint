@@ -228,7 +228,7 @@ local function RenderModule(self)
         self.hasContents = false; return
     end
     guideBlock.parentModule = self
-    Controls.SetBlockHeaderText(guideBlock, s.title or "RestedXP Guide", true)
+    Controls.SetBlockHeaderText(guideBlock, s.title or "RestedXP Guide", true, nil, s.guideGroup)
     local lineCount, currentVisible = 0, false
     for _, step in ipairs(s.steps) do
         guideBlock._awpOwnerStepIndex = step.index

@@ -752,8 +752,12 @@ local function Refresh()
         end
     end
     P.Retain(retained)
-    local title = guide and (P.Call(rxp, "GetGuideName", guide) or guide.displayname or guide.name)
+    local title = guide and (guide.title or P.Call(rxp, "GetGuideName", guide) or guide.displayname or guide.name)
     title = rxp and P.Text(rxp, title) or nil
+    local guideGroup = state == "ready" and guide and
+    P.Text(rxp, guide.subgroup or guide.groupdisplayname or guide.group)
+        or nil
+    if guideGroup == title then guideGroup = nil end
     local changed = not snapshot or snapshot.id ~= id or snapshot.state ~= state or snapshot.current ~= current
         or snapshot.total ~= total or snapshot.title ~= title or #snapshot.steps ~= #steps
         or snapshot.navigationReason ~= navigationReason or snapshot.guideEpoch ~= guideEpoch or
@@ -781,11 +785,15 @@ local function Refresh()
             end
         end
     end
-    if changed or targetChanged then
+    local routingChanged = changed or targetChanged
+    -- Group labels are Viewer metadata and do not invalidate the route target.
+    local snapshotChanged = routingChanged or (snapshot ~= nil and snapshot.guideGroup ~= guideGroup)
+    if snapshotChanged then
         if id and (not snapshot or snapshot.id ~= id) then RememberGuide(id) end
         snapshot = {
             id = id,
             title = title,
+            guideGroup = guideGroup,
             current = current,
             total = total,
             state = state,
@@ -796,19 +804,21 @@ local function Refresh()
             handoffQuestIDs = handoffQuestIDs,
             handoffAction = handoffAction
         }
+    end
+    if routingChanged then
         if nextIntent and travelIntent ~= nextIntent then flightCompletion = nil end
         travelIntent = nextIntent
         target = nextTarget
     end
-    return changed or targetChanged
+    return snapshotChanged, routingChanged
 end
 
 local function RunRefresh()
     local intent, refreshNative, why = requestedIntent, nativeRefresh, reason
     requestedIntent, nativeRefresh = false, false
     local previousTravel = travelIntent
-    local changed = Refresh()
-    if (changed or intent) and routeSchedule then
+    local changed, routingChanged = Refresh()
+    if (routingChanged or intent) and routeSchedule then
         routeSchedule(why or "RXPUpdated", intent and { explicit = true, allowProviderSwitch = true } or nil)
     end
     if changed or refreshNative then for _, callback in ipairs(listeners) do callback(snapshot, changed) end end
