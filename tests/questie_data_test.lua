@@ -48,6 +48,22 @@ LibQuestieDB = {
 }
 loaded.Questie = false
 assert(data.GetStatus().databaseReady and not data.GetStatus().questieReady)
+do
+    local original, bits = LibQuestieDB.Npc.Get, bit
+    bit = { band = function(value, flag) return math.floor(value / flag) % 2 * flag end }
+    LibQuestieDB.Enum = { npcFlags = { TRAINER = 16 } }
+    local calls = 0
+    LibQuestieDB.Npc.Get = function(id, key)
+        assert(key == "npcFlags"); calls = calls + 1
+        return id == 77 and 18 or id == 78 and 2 or nil
+    end
+    for _ = 1, 10 do assert(data.IsTrainer(77) == true) end
+    assert(calls == 1 and data.IsTrainer(78) == false and data.IsTrainer(79) == nil)
+    loaded.QuestieDB = false
+    assert(data.IsTrainer(77) == nil)
+    loaded.QuestieDB = true
+    LibQuestieDB.Npc.Get, bit = original, bits
+end
 name, ready = nil, true; NS.InvalidateQuestPresentation(10)
 s = NS.ResolveQuestPresentation(10, "Quest", {})
 assert(s.title == "Turn in 'Localized Quest'" and s.subtext == "Talk to The Hunter")

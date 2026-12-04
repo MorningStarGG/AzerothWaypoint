@@ -39,6 +39,45 @@ local function NativeType(query)
     end
 end
 
+-- Use the current catalog directly for guide icons. A nearby search would rank
+-- a new destination, while the guide already owns the point to display.
+local evidenceCatalog, evidenceByType
+local function PointKey(map, x, y)
+    if type(map) == "number" and type(x) == "number" and type(y) == "number" then
+        return string.format("%d:%.4f:%.4f", map, x, y)
+    end
+end
+
+function Search.ZygorServiceMatches(zygor, service, subject, npcID, map, x, y)
+    local data = zygor and zygor.NPCData
+    local kind = NativeType({ service = service, profession = subject, classToken = subject })
+    local raw = kind and data and data.raw and data.raw[kind]
+    if type(raw) ~= "string" then return false end
+    if evidenceCatalog ~= data then evidenceCatalog, evidenceByType = data, {} end
+    local entry = evidenceByType[kind]
+    if not entry or entry.raw ~= raw then
+        entry = { raw = raw, npcs = {}, points = {} }
+        evidenceByType[kind] = entry
+        for id, value in raw:gmatch("(%d+)=([^\n]+)") do
+            id = tonumber(id)
+            entry.npcs[id] = true
+            local rowMap, rowX, rowY = value:match("|m(%d+)|x([%d.]+)|y([%d.]+)")
+            local px, py = tonumber(rowX), tonumber(rowY)
+            local floor = tonumber(value:match("|f(%d+)"))
+            local point = px and py and (not floor or floor == 0) and PointKey(tonumber(rowMap), px / 100, py / 100)
+            if point then
+                local owners = entry.points[point] or {}
+                entry.points[point], owners[id] = owners, true
+            end
+        end
+    end
+    if service == "class" then return npcID ~= nil and entry.npcs[npcID] == true end
+    local point = PointKey(map, x, y)
+    local owners = point and entry.points[point]
+    if owners and (npcID == nil or owners[npcID]) then return true end
+    return service ~= "workshop" and npcID ~= nil and entry.npcs[npcID] == true
+end
+
 local WHOWHERE_SEARCH_SOURCE_ADDON = "Zygor"
 local WHOWHERE_SEARCH_QUEUE_SOURCE_TYPE = "transient_source"
 

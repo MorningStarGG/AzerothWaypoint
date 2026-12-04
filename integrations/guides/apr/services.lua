@@ -23,23 +23,7 @@ local serviceNames = {
     class = "class",
     weapon = "weapon",
 }
-local professions = {
-    alchemy = 171,
-    archaeology = 794,
-    blacksmithing = 164,
-    cooking = 185,
-    enchanting = 333,
-    engineering = 202,
-    ["first aid"] = 129,
-    fishing = 356,
-    herbalism = 182,
-    inscription = 773,
-    jewelcrafting = 755,
-    leatherworking = 165,
-    mining = 186,
-    skinning = 393,
-    tailoring = 197,
-}
+local professions = Search.ProfessionSkillLines
 local nativeServices, professionKeys = {}, {}
 for key, service in pairs(serviceNames) do nativeServices[service] = key end
 for key, id in pairs(professions) do professionKeys[id] = key end

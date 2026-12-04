@@ -110,7 +110,7 @@ function Runtime.Signature(snapshot)
         end
         for _, questID in ipairs(target.aprQuestIDs or {}) do parts[#parts + 1] = tostring(questID) end
         if target.navigationHeight then parts[#parts + 1] = "height:" .. target.navigationHeight end
-        for _, key in ipairs({ "destinationName", "destinationKind", "destinationAction", "destinationPurpose" }) do
+        for _, key in ipairs({ "destinationName", "destinationKind", "destinationAction", "destinationPurpose", "destinationServiceIcon" }) do
             parts[#parts + 1] = tostring(target[key] or "")
         end
     else

@@ -235,7 +235,7 @@ local function ResolvePresentationIconHint(targetKind, snapshot, liveTravelType,
     end
 
     if targetKind == "guide" then
-        return "guide", nil
+        return snapshot.destinationServiceIcon or "guide", nil
     end
 
     return nil, nil
@@ -532,6 +532,9 @@ function NS.ResolvePresentation(carrier)
             or snapshot.semanticQuestID
         snapshot.semanticTravelType = TrimString(guideSnapshot.semanticTravelType)
             or snapshot.semanticTravelType
+    end
+    if carrier.source == "guide" and targetKind == "guide" and routeLegKind ~= "carrier" then
+        snapshot.destinationServiceIcon = TrimString(authority.target and authority.target.destinationServiceIcon)
     end
     if carrier.source == "guide" and routeLegKind == "carrier" and liveTravelType
         and not NS.IsInstanceRouteTravelType(liveTravelType)

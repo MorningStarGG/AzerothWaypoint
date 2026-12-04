@@ -12,6 +12,7 @@ assert(loadfile("core/db_defaults.lua"))()
 assert(loadfile("core/db.lua"))()
 assert(loadfile("core/guide_settings.lua"))()
 assert(loadfile("core/travel_types.lua"))()
+assert(loadfile("core/service_search.lua"))()
 assert(loadfile("integrations/guides/presentation.lua"))()
 assert(loadfile("integrations/guides/source_runtime.lua"))()
 NS.RegisterExternalWaypointSource = function(key, value) sources[key] = value end
@@ -119,9 +120,12 @@ runtime.ActiveStepElementPostClick = function(button)
     if element.OnComplete then element.OnComplete(element) end
     element.skip = button:GetChecked(); skips = skips + 1
 end
-local v2Choices = { { text = "Test Guide", callback = function()
-    runtime.currentGuide = guide; return "native_choice"
-end } }
+local v2Choices = { {
+    text = "Test Guide",
+    callback = function()
+        runtime.currentGuide = guide; return "native_choice"
+    end
+} }
 runtime.ui = { v2 = { configurator = { GetGuideChoices = function() return v2Choices end } } }
 local originalLoad = runtime.LoadGuide
 providers.rxp.installHooks(function(_, opts)
@@ -347,5 +351,19 @@ expect(API.OpenViewerMenu(anchor) and v2Calls == 2, "Late-ready native menu did 
 runtime.v2, runtime.RXPFrame.DropDownMenu = savedV2, savedStandard
 runtime.settings.profile.enableBetaFeatures, runtime.settings.profile.enableV2Interface = oldBeta, oldV2
 print("RXP standard/V2 native menus, scoped anchors, copied authority callbacks and error recovery passed")
+
+do
+    local point, objective = step.elements[1], step.elements[2]
+    local training = { tag = "train", id = 2259, text = "Train Alchemy", step = step }
+    step.elements[2] = training
+    API.Schedule("training"); drain()
+    expect(providers.rxp.extractTarget().destinationServiceIcon == "npc_trainer_alchemy",
+        "RXP training spell lost its profession")
+    training.id = 202 -- Two-Handed Swords
+    API.Schedule("weapon_training"); drain()
+    expect(not providers.rxp.extractTarget().destinationServiceIcon, "A weapon skill acquired a profession icon")
+    step.elements[1], step.elements[2] = point, objective
+    API.Schedule("training_reset"); drain()
+end
 
 return { drain = drain, provider = providers.rxp, runtime = runtime, messages = messages, watcher = events[1] }

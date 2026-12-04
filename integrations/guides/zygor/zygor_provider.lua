@@ -46,6 +46,44 @@ local function GetVisibilityState()
     return "hidden"
 end
 
+local function ResolveServiceIcon(zygor, target, goal)
+    if type(goal) ~= "table" then return end
+    local search = NS.Internal.ServiceSearch
+    local common = NS.Internal.GuidePresentation
+    if not search or not search.ZygorServiceMatches then return end
+    if goal.action == "trainer" then
+        local npcID, class = tonumber(goal.npcid), search.PlayerClass()
+        if npcID and class and search.ZygorServiceMatches(zygor, "class", class, npcID) then
+            return common.ClassTrainerIcon(class)
+        end
+        return
+    elseif goal.action == "learnspell" or goal.action == "learnmount" then
+        return common.TrainingSpellIcon(tonumber(goal.spellid))
+    elseif goal.action ~= "skillmax" and goal.action ~= "learn" and goal.action ~= "create" then
+        return
+    end
+
+    local skill = goal.skill
+    local profession = common.Profession(skill, tonumber(goal.recipeid or goal.spellid))
+    if not profession and type(skill) == "string" then
+        -- Zygor's expansion skill names are keys in its own profession data.
+        for id, data in pairs(zygor.Professions and zygor.Professions.tradeskills or {}) do
+            for _, line in pairs(data.subs or {}) do
+                if line.name == skill then
+                    profession = common.Profession(id); break
+                end
+            end
+            if profession then break end
+        end
+    end
+    if goal.action == "skillmax" then return common.ProfessionIcon(profession) end
+    local workshop = goal.action == "create"
+    if profession and search.ZygorServiceMatches(zygor, workshop and "workshop" or "trainer", profession,
+            tonumber(goal.npcid), target.mapID, target.x, target.y) then
+        return common.ProfessionIcon(profession, workshop)
+    end
+end
+
 local function ExtractTarget()
     if type(NS.ExtractGuideRouteTargetFromZygor) ~= "function" then
         return nil, false
@@ -60,10 +98,27 @@ local function ExtractTarget()
     local Z = GetZygor()
     local facts, dialog = NS.GetGuideResolverCacheToken()
     local cached = destinationCache
-    if not cached or cached.step ~= Z.CurrentStep or cached.map ~= target.mapID or cached.x ~= target.x
+    local step = Z.CurrentStep
+    local sameOrigin = cached and cached.step == step and cached.source == target.source
+    local index = sameOrigin and cached.index
+        or type(target.source) == "string" and tonumber(target.source:match("^step%.goal#(%d+)$"))
+    local goal = index and step and step.goals and step.goals[index]
+    local action, npc, skill, spell, recipe
+    if goal then action, npc, skill, spell, recipe = goal.action, goal.npcid, goal.skill, goal.spellid, goal.recipeid end
+    if not cached or cached.step ~= Z.CurrentStep or cached.catalog ~= Z.NPCData or cached.source ~= target.source
+        or cached.action ~= action or cached.npc ~= npc or cached.skill ~= skill or cached.spell ~= spell or cached.recipe ~= recipe
+        or cached.map ~= target.mapID or cached.x ~= target.x
         or cached.y ~= target.y or cached.title ~= target.title or cached.facts ~= facts or cached.dialog ~= dialog then
         cached = {
             step = Z.CurrentStep,
+            catalog = Z.NPCData,
+            source = target.source,
+            index = index,
+            action = action,
+            npc = npc,
+            skill = skill,
+            spell = spell,
+            recipe = recipe,
             map = target.mapID,
             x = target.x,
             y = target.y,
@@ -85,10 +140,14 @@ local function ExtractTarget()
             cached.name, cached.kind, cached.action, cached.purpose = context.destinationName, context.destinationKind,
                 context.destinationAction, context.destinationPurpose
         end
+        if not context or context.semanticKind ~= "quest" and context.semanticKind ~= "travel" then
+            cached.serviceIcon = ResolveServiceIcon(Z, target, goal)
+        end
         destinationCache = cached
     end
     target.destinationName, target.destinationKind, target.destinationAction, target.destinationPurpose = cached.name,
         cached.kind, cached.action, cached.purpose
+    target.destinationServiceIcon = cached.serviceIcon
     return target, false
 end
 

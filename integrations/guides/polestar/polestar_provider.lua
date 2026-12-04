@@ -385,6 +385,8 @@ local function Refresh()
     if wp and wp.via then work = wp.work end
     local owner = g and type(wp) == "table" and wp.stepIndex and
         (wp.stepIndex == at and view or P.Call(e, "GetStepView", wp.stepIndex, true))
+    local sourceStep = owner and g.steps and g.steps[wp.stepIndex]
+    local sourceGoal = sourceStep and sourceStep.goals and sourceStep.goals[wp.goalIndex]
     local leftOut = g and P.Call(r, "Get", "guideWindow.leftOut") and P.Call(e, "LeftOutHere", at)
     local quest, questionTitle, escort, escortNote = LiveQuestion(e, view and view.index)
     local ui = r and r.UI
@@ -396,6 +398,10 @@ local function Refresh()
     observation:Push(done); observation:Push(count); observation:Push(epoch); observation:Push(presentationRevision)
     observation:Push(quest); observation:Push(questionTitle); observation:Push(escort); observation:Push(escortNote)
     observation:Push(caution)
+    observation:Push(sourceGoal and sourceGoal.class)
+    observation:Push(sourceGoal and sourceGoal.skillLine)
+    observation:Push(sourceGoal and sourceGoal.skill)
+    observation:Push(sourceGoal and sourceGoal.spell)
     for _, method in ipairs(readingHelpers) do
         observation:Push(ui and type(ui[method]) == "function")
     end
@@ -511,6 +517,18 @@ local function Refresh()
                 NS.Internal.GuidePresentation.SetDestinationContext(nextTarget, fact.destinationName,
                     fact.destinationKind,
                     fact.action, questID, nextTarget.title)
+                if sourceGoal and not questID and not fact.travelType and (goal.t == "train" or goal.t == "learn" and goal.npc) then
+                    local common = NS.Internal.GuidePresentation
+                    local profession = common.Profession(sourceGoal.skillLine or sourceGoal.skill,
+                        goal.t == "learn" and sourceGoal.spell or nil)
+                    local icon = common.ProfessionIcon(profession) or common.TrainingSpellIcon(sourceGoal.spell)
+                    if not icon and goal.t == "train"
+                        and (sourceGoal.class == true or goal.npc and P.Call(e, "IsClassTrainer", goal.npc)) then
+                        local info = P.Call(r.Compat, "GetPlayerInfo")
+                        icon = common.ClassTrainerIcon(info and info.class)
+                    end
+                    nextTarget.destinationServiceIcon = icon
+                end
                 nextTarget.keepBindReturn = wp.keepHearth == true or nil
                 nextTarget.navigationArea = NavigationArea(r, work, map, x, y, g.id)
                 if wp.via and work ~= wp then

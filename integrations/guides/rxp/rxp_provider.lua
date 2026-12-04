@@ -746,6 +746,25 @@ local function Refresh()
                 }
                 NS.Internal.GuidePresentation.SetDestinationContext(nextTarget, not flightArrival and fact.npcName,
                     "npc", fact.action, fact.questID, title)
+                local training = step.elements and step.elements[ordinal]
+                if training and not travelType and not fact.questID and not fact.questCandidates then
+                    local common = NS.Internal.GuidePresentation
+                    if fact.tag == "trainer" then
+                        nextTarget.destinationServiceIcon = common.KnownClassTrainerIcon(tonumber(training.id) or
+                        fact.npcID)
+                    elseif fact.tag == "train" and not training.reverse then
+                        local spell = tonumber(training.id)
+                        local icon = common.TrainingSpellIcon(spell)
+                        if not icon then
+                            local profession = common.Profession(nil, spell)
+                            icon = common.KnownProfessionServiceIcon(profession, nextTarget, false, fact.npcID)
+                            if not icon and profession and common.IsKnownTrainer(fact.npcID) then
+                                icon = common.ProfessionIcon(profession)
+                            end
+                        end
+                        nextTarget.destinationServiceIcon = icon
+                    end
+                end
                 navigationReason = flightArrival and "flight_arrival" or hearthOrigin and "hearth_followup" or
                     loopOwned and "loop_cursor" or "waypoint"
             end
@@ -755,7 +774,7 @@ local function Refresh()
     local title = guide and (guide.title or P.Call(rxp, "GetGuideName", guide) or guide.displayname or guide.name)
     title = rxp and P.Text(rxp, title) or nil
     local guideGroup = state == "ready" and guide and
-    P.Text(rxp, guide.subgroup or guide.groupdisplayname or guide.group)
+        P.Text(rxp, guide.subgroup or guide.groupdisplayname or guide.group)
         or nil
     if guideGroup == title then guideGroup = nil end
     local changed = not snapshot or snapshot.id ~= id or snapshot.state ~= state or snapshot.current ~= current

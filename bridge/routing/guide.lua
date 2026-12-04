@@ -435,7 +435,7 @@ end
 local guideLegPresentation = { "title", "rawTitle", "subtext", "source", "guideProvider",
     "semanticKind", "semanticQuestID", "semanticTravelType", "iconHintKind", "iconHintQuestID",
     "navigationHeight", "navigationContinent", "destinationName", "destinationKind", "destinationAction",
-    "destinationPurpose" }
+    "destinationPurpose", "destinationServiceIcon" }
 
 -- Both a live guide refresh and a newly accepted backend plan use the current
 -- guide's text and quest identity at its destination. Travel legs own theirs.
@@ -497,6 +497,7 @@ function NS.SetGuideRouteTarget(record, target, providerKey, mapID, x, y, title)
     set(recordTarget, "semanticQuestID", target.semanticQuestID)
     set(recordTarget, "semanticTravelType", target.semanticTravelType)
     set(recordTarget, "iconHintKind", target.iconHintKind)
+    set(recordTarget, "destinationServiceIcon", target.destinationServiceIcon)
     set(recordTarget, "iconHintQuestID", target.iconHintQuestID)
     set(recordTarget, "navigationArea", target.navigationArea)
     set(recordTarget, "navigationNpcID", target.navigationNpcID)

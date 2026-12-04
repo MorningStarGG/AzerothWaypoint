@@ -5,14 +5,40 @@ local combat, enabled, selected = false, true, "dugi"
 local current, time = 1, 100
 local guide = { id = "forever/fixture", title = "Fixture guide" }
 local goals = {
-    { index = 1, t = "accept", text = "Accept 'The Journal'", verb = "Accept", subject = "'The Journal'",
-        quest = 9, status = "active", npcName = "Leona", tickable = true, map = 1, x = 0, y = 0.5 },
-    { index = 2, t = "collect", text = "Collect [Journal]", note = "Collect [Journal] in The Ridge",
-        status = "active", item = 10, map = 1, x = 20, y = 30 },
+    {
+        index = 1,
+        t = "accept",
+        text = "Accept 'The Journal'",
+        verb = "Accept",
+        subject = "'The Journal'",
+        quest = 9,
+        status = "active",
+        npcName = "Leona",
+        tickable = true,
+        map = 1,
+        x = 0,
+        y = 0.5
+    },
+    {
+        index = 2,
+        t = "collect",
+        text = "Collect [Journal]",
+        note = "Collect [Journal] in The Ridge",
+        status = "active",
+        item = 10,
+        map = 1,
+        x = 20,
+        y = 30
+    },
 }
 local wp = { stepIndex = 1, goalIndex = 1, map = 1, x = 0, y = 0.5 }
-local settings = { ["nav.travel"] = true, ["nav.navRouting"] = true, ["nav.teleports"] = true,
-    ["nav.tomtom"] = true, ["nav.routeStyle"] = "roads" }
+local settings = {
+    ["nav.travel"] = true,
+    ["nav.navRouting"] = true,
+    ["nav.teleports"] = true,
+    ["nav.tomtom"] = true,
+    ["nav.routeStyle"] = "roads"
+}
 _G.GetTime = function() return time end
 _G.InCombatLockdown = function() return combat end
 _G.UnitLevel = function() return 10 end
@@ -22,18 +48,27 @@ _G.C_Timer = { After = function(_, fn) pending[#pending + 1] = fn end }
 _G.C_Timer.NewTimer = function(delay, fn)
     local timer = { at = GetTime() + delay, fn = fn }
     function timer:Cancel() self.cancelled = true end
+
     timers[#timers + 1] = timer
     return timer
 end
 _G.CreateFrame = function()
-    local f = { scripts = {}, RegisterEvent = function() end,
-        SetScript = function(self, key, fn) self.scripts[key] = fn; if key == "OnEvent" then self.event = fn end end,
-        Show = function(self) self.shown = true end, Hide = function(self) self.shown = false end }
+    local f = {
+        scripts = {},
+        RegisterEvent = function() end,
+        SetScript = function(self, key, fn)
+            self.scripts[key] = fn; if key == "OnEvent" then self.event = fn end
+        end,
+        Show = function(self) self.shown = true end,
+        Hide = function(self) self.shown = false end
+    }
     frames[#frames + 1] = f; return f
 end
 _G.hooksecurefunc = function(o, name, fn)
     local original = o[name]
-    o[name] = function(...) local a = original(...); fn(...); return a end
+    o[name] = function(...)
+        local a = original(...); fn(...); return a
+    end
 end
 _G.AzerothWaypointNS = { Internal = {}, State = { routing = {} } }
 local NS = AzerothWaypointNS
@@ -42,7 +77,9 @@ NS.RegisterExternalWaypointSource = function() end
 NS.RegisterGuideTargetProvider = function(key, provider) providers[key] = provider end
 NS.IsRoutingEnabled = function() return enabled end
 local selections = 0
-NS.SelectGuideProvider = function(key) selected = key; selections = selections + 1 end
+NS.SelectGuideProvider = function(key)
+    selected = key; selections = selections + 1
+end
 NS.RequestManualRoute = function(map, x, y, title, metadata)
     NS.manual = { map = map, x = x, y = y, title = title, metadata = metadata }; return true
 end
@@ -50,30 +87,48 @@ NS.RecomputeCarrier = function() end
 NS.GetPlayerMapID = function() return 1 end
 NS.GetActiveAuthorityRecord = function() return NS.record end
 local combatCooldownReads = 0
-_G.C_Item = { GetItemCooldown = function()
-    if combat then combatCooldownReads = combatCooldownReads + 1 end
-    return 0, 0
-end }
+_G.C_Item = {
+    GetItemCooldown = function()
+        if combat then combatCooldownReads = combatCooldownReads + 1 end
+        return 0, 0
+    end
+}
 _G.Polestar = {
     On = function(event, fn)
         local previous = listeners[event]
-        listeners[event] = previous and function(...) previous(...); fn(...) end or fn
-    end, Off = function() end,
+        listeners[event] = previous and function(...)
+            previous(...); fn(...)
+        end or fn
+    end,
+    Off = function() end,
     Get = function(path) return settings[path] end,
     Engine = {
-        GetGuide = function() return guide end, GetStepIndex = function() return current end,
+        GetGuide = function() return guide end,
+        GetStepIndex = function() return current end,
         GetStepView = function(i) return { index = i, goals = goals, groups = { { kind = "here", name = "The Ridge" } } } end,
-        GetWaypoint = function() return wp end, GetTabs = function() return { { guideId = guide.id, title = guide.title } }, 1 end,
-        StepNumber = function(i) return i end, StepTotal = function() return 20 end, GetProgress = function() return 2, 20 end,
+        GetWaypoint = function() return wp end,
+        GetTabs = function() return { { guideId = guide.id, title = guide.title } }, 1 end,
+        StepNumber = function(i) return i end,
+        StepTotal = function() return 20 end,
+        GetProgress = function() return 2, 20 end,
         GetAlong = function() return {} end,
-        Prev = function() current = current - 1; listeners.STEP_CHANGED() end,
-        Next = function() current = current + 1; listeners.STEP_CHANGED() end,
-        Skip = function() current = current + 1 end, AimGoal = function() end, ToggleGoal = function() end,
+        Prev = function()
+            current = current - 1; listeners.STEP_CHANGED()
+        end,
+        Next = function()
+            current = current + 1; listeners.STEP_CHANGED()
+        end,
+        Skip = function() current = current + 1 end,
+        AimGoal = function() end,
+        ToggleGoal = function() end,
     },
     UI = { PlainGoalText = function(g) return g.text end, Picker = {}, GuideFrame = {} },
-    Nav = { walk = { Floor = function() return nil end, Floors = function() return nil end }, GetTravelData = function() return { build = 1, taxi = {}, inns = {}, transports = {}, portals = {} } end,
+    Nav = {
+        walk = { Floor = function() return nil end, Floors = function() return nil end },
+        GetTravelData = function() return { build = 1, taxi = {}, inns = {}, transports = {}, portals = {} } end,
         GetKnownTaxiNodes = function() return { [123] = true } end,
-        GetTaxiSeen = function() return {} end, TaxiMaybe = function() return false end,
+        GetTaxiSeen = function() return {} end,
+        TaxiMaybe = function() return false end,
         LiveCoords = function(p) return p.map, p.x, p.y end,
     },
     Transit = { Teleports = function() return {} end },
@@ -81,25 +136,34 @@ _G.Polestar = {
         GetPlayerWorldPosition = function() return 1, 0, 0 end,
         MapToWorld = function(map, x, y) return map, x * 10, y * 10 end,
         WorldToMap = function(_, x, y) return x / 10, y / 10 end,
-        GetPlayerFaction = function() return "Alliance" end, GetItemCount = function() return 1 end,
+        GetPlayerFaction = function() return "Alliance" end,
+        GetItemCount = function() return 1 end,
         QuestTimerRunning = function() return false end,
     },
 }
 local r = Polestar
 assert(loadfile("core/travel_types.lua"))()
+assert(loadfile("core/service_search.lua"))()
 assert(loadfile("integrations/guides/presentation.lua"))()
 assert(loadfile("integrations/guides/source_runtime.lua"))()
 assert(loadfile("integrations/guides/polestar/polestar_presentation.lua"))()
 local P = NS.Internal.PolestarPresentation
 local shared = NS.Internal.GuidePresentation
 check(not shared.LocationOnly("Talk to Grull Hawkwind", false), "Absent location treated as text")
-check(shared.TrimLocationSuffix("Talk to Grull Hawkwind", false) == "Talk to Grull Hawkwind", "Absent location changed instruction")
-local npcFact = P.Resolve(r, { t = "accept", text = "Accept 'A Task'", npcName = "Grull Hawkwind" }, { kind = "npc", name = "Grull Hawkwind" })
+check(shared.TrimLocationSuffix("Talk to Grull Hawkwind", false) == "Talk to Grull Hawkwind",
+    "Absent location changed instruction")
+local npcFact = P.Resolve(r, { t = "accept", text = "Accept 'A Task'", npcName = "Grull Hawkwind" },
+    { kind = "npc", name = "Grull Hawkwind" })
 check(npcFact.context == "Talk to Grull Hawkwind", "NPC group without a location failed")
-local placeStep = P.BuildStep(r, { index = 1, title = "The Ridge", goals = {
-    { index = 1, t = "goto", header = true, text = "Travel to The Ridge", status = "active" },
-} }, false)
-check(#placeStep.rows == 1 and placeStep.rows[1].text == "Travel to The Ridge", "Native place heading left an empty AWP step")
+local placeStep = P.BuildStep(r, {
+    index = 1,
+    title = "The Ridge",
+    goals = {
+        { index = 1, t = "goto", header = true, text = "Travel to The Ridge", status = "active" },
+    }
+}, false)
+check(#placeStep.rows == 1 and placeStep.rows[1].text == "Travel to The Ridge",
+    "Native place heading left an empty AWP step")
 goals[2].group = 1
 local fact = P.Resolve(r, goals[2], { kind = "here", name = "The Ridge" })
 check(fact.title == "Collect [Journal]" and not fact.context, "Location repetition retained")
@@ -143,19 +207,27 @@ goals[1].status = "active"
 API.Schedule("STEP_UPDATED"); drain()
 API.Activate(); drain(); check(selected == "polestar", "Make Active failed")
 check(API.RoutePoint({ map = 1, x = 0, y = .5 }, "Mailbox", "mailbox"), "Nearest-service route failed")
-check(NS.manual.x == 0 and NS.manual.y == .005 and NS.manual.metadata.searchKind == "npc_mailbox", "Nearest service lost coordinates or semantic metadata")
+check(NS.manual.x == 0 and NS.manual.y == .005 and NS.manual.metadata.searchKind == "npc_mailbox",
+    "Nearest service lost coordinates or semantic metadata")
 local searchCalls, skill = 0, nil
-r.Compat.SKILL_LINES = {alchemy = 171}
-r.Nav.nearby = {KINDS = {{key = "trainer"}, {key = "repair"}}, Find = function(key, line)
-    searchCalls, skill = searchCalls + 1, line
-    return {map = 1, x = 20, y = 30, name = key, z = 9}
-end}
-check(NS.Internal.ServiceSearch.Request({service = "trainer", profession = "alchemy", label = "Alchemy Trainer"}, "polestar")
+r.Compat.SKILL_LINES = { alchemy = 171 }
+r.Nav.nearby = {
+    KINDS = { { key = "trainer" }, { key = "repair" } },
+    Find = function(key, line)
+        searchCalls, skill = searchCalls + 1, line
+        return { map = 1, x = 20, y = 30, name = key, z = 9 }
+    end
+}
+check(
+    NS.Internal.ServiceSearch.Request({ service = "trainer", profession = "alchemy", label = "Alchemy Trainer" },
+        "polestar")
     and skill == 171 and NS.manual.title == "trainer", "Polestar lookup lost the requested profession")
 local saved = NS.manual
-check(not NS.Internal.ServiceSearch.Request({service = "trainer", profession = "engineering", label = "Engineering Trainer"}, "polestar")
+check(
+    not NS.Internal.ServiceSearch.Request(
+    { service = "trainer", profession = "engineering", label = "Engineering Trainer" }, "polestar")
     and NS.manual == saved and searchCalls == 1, "Unknown profession was broadened to a generic trainer")
-check(not NS.Internal.ServiceSearch.Request({service = "workshop", label = "Workshop"}, "polestar")
+check(not NS.Internal.ServiceSearch.Request({ service = "workshop", label = "Workshop" }, "polestar")
     and searchCalls == 1, "Unsupported workshop ran another search")
 check(API.FindNearest("repair", nil, "Repair") and NS.manual.title == "repair", "Native menu search changed provider")
 check(r.Get("nav.tomtom") == false and settings["nav.tomtom"], "Runtime override wrote saved preferences")
@@ -192,7 +264,7 @@ r.Nav.PlanRoute = function(context)
     context.places[1] = { wx = 0, wy = 0, start = true }
     context.places[2] = { wx = 500, wy = 500 }
     local route = { { kind = "walk", from = a, to = b, label = "Approach" },
-        { kind = "fly", from = b, to = context.target, stops = { { id = 123 } }, label = "Fly" } }
+        { kind = "fly",  from = b, to = context.target, stops = { { id = 123 } }, label = "Fly" } }
     if combat then
         check(not context.hearth and not context.teleports, "Combat context offered portable actions")
     else
@@ -200,9 +272,12 @@ r.Nav.PlanRoute = function(context)
     end
     return route
 end
-_G.Polestar_NavEngine = { Find = function(_, _, _, cb, opts)
-    check(opts.style == "roads", "Native route style ignored"); callbacks[#callbacks + 1] = cb; return {}
-end, Cancel = function() end }
+_G.Polestar_NavEngine = {
+    Find = function(_, _, _, cb, opts)
+        check(opts.style == "roads", "Native route style ignored"); callbacks[#callbacks + 1] = cb; return {}
+    end,
+    Cancel = function() end
+}
 NS.AcceptBackendPlan = function(record, id, legs)
     record.backend, record.legs, record.currentLeg, record.currentLegIndex = id, legs, legs[1], 1
     record._routeAcceptedPlanGeneration = (record._routeAcceptedPlanGeneration or 0) + 1
@@ -222,7 +297,9 @@ NS.ReplaceActiveRouteLegs = function(record, leg, generation, replacements, last
     record._routeAcceptedPlanGeneration = generation + 1
     return true
 end
-NS.RetainBackendPlan = function(record, _, reason) record.lastPlanSkipStatus = reason; return true end
+NS.RetainBackendPlan = function(record, _, reason)
+    record.lastPlanSkipStatus = reason; return true
+end
 NS.RegisterRouteBackendStateValidator = function(_, validator) NS.validator = validator end
 NS.RequestRouteBackendStateValidation = function(_, _, class) NS.requestClass = class end
 NS.CancelRouteBackendStateValidations = function() end
@@ -252,7 +329,8 @@ end)
 local requested = #callbacks
 b.PlanRoute(NS.record, 1, .7, .8, "Final")
 b.PollNavigationLeg(NS.record)
-check(NS.record.currentLeg.polestarPath and #callbacks == requested, "Equivalent plan discarded the accepted walking path")
+check(NS.record.currentLeg.polestarPath and #callbacks == requested,
+    "Equivalent plan discarded the accepted walking path")
 NS.AcceptBackendPlan = accept
 NS.record.lastPlanSkipStatus = nil
 b.OnPlanInvalidated("SPELL_UPDATE_COOLDOWN"); check(NS.requestClass == "cooldown", "Wrong validation priority")
@@ -296,20 +374,30 @@ local from = { map = 1, c = 1, wx = 0, wy = 0 }
 local to = { map = 2, c = 2, wx = 500, wy = 500, z = 100 }
 for _, kind in ipairs({ "walk", "fly", "boat", "zeppelin", "tram", "portal", "hearth", "teleport", "lift" }) do
     replaceMethod(r.Nav, "PlanRoute", function()
-        return { { kind = kind, from = from, to = to, item = kind == "hearth" and 6948 or nil,
-            spell = kind == "teleport" and 99 or nil, label = "Native " .. kind, stops = { { id = 123 } } } }
+        return { {
+            kind = kind,
+            from = from,
+            to = to,
+            item = kind == "hearth" and 6948 or nil,
+            spell = kind == "teleport" and 99 or nil,
+            label = "Native " .. kind,
+            stops = { { id = 123 } }
+        } }
     end)
     b.PlanRoute(NS.record, 1, .7, .8, "Final")
     local leg = NS.record.legs[1]
-    check(#NS.record.legs == 2 and leg.polestarKind == kind and leg.polestarTo.z == 100, "Failed typed translation: " .. kind)
+    check(#NS.record.legs == 2 and leg.polestarKind == kind and leg.polestarTo.z == 100,
+        "Failed typed translation: " .. kind)
     if kind == "hearth" then check(leg.specialAction.securePayload == "item:6948", "Hearth item payload changed") end
     if kind == "portal" then check(leg.x == 0 and leg.y == 0, "Portal pointed at arrival instead of entrance") end
 end
 local previousLegs = NS.record.legs
 replaceMethod(r.Nav, "PlanRoute", function() return { false } end)
 b.PlanRoute(NS.record, 1, .7, .8, "Final")
-check(NS.record._fixtureResult.status == "failed" and NS.record.legs == previousLegs, "Malformed foreign plan replaced accepted guidance")
-replaceMethod(r.Nav, "PlanRoute", function() return { { kind = "walk", from = from, to = { map = 1, c = 1, wx = 500, wy = 0 } } } end)
+check(NS.record._fixtureResult.status == "failed" and NS.record.legs == previousLegs,
+    "Malformed foreign plan replaced accepted guidance")
+replaceMethod(r.Nav, "PlanRoute",
+    function() return { { kind = "walk", from = from, to = { map = 1, c = 1, wx = 500, wy = 0 } } } end)
 Polestar_NavEngine.Find = function(_, from, to, callback)
     callback({ { x = from.x, y = from.y }, { x = to.x, y = to.y } }); return {}
 end
@@ -319,5 +407,11 @@ b.PollNavigationLeg(NS.record)
 check(NS.record.currentLeg.polestarPath, "Immediate path completion was lost")
 check(b.CanAdvanceLeg(NS.record, NS.record.currentLeg) ~= false, "Completed search retained a phantom pending job")
 print("Polestar provider, presentation, backend and walking fixtures passed")
-return { runtime = r, provider = providers.polestar, backend = b, settings = settings, drain = drain,
-    fire = function(event, ...) if listeners[event] then return listeners[event](...) end end }
+return {
+    runtime = r,
+    provider = providers.polestar,
+    backend = b,
+    settings = settings,
+    drain = drain,
+    fire = function(event, ...) if listeners[event] then return listeners[event](...) end end
+}

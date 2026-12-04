@@ -12,11 +12,14 @@ local registered, publication, selected = {}, {}, nil
 NS.RegisterGuideTargetProvider = function(key, spec) registered[key] = spec end
 NS.RegisterExternalWaypointSource = function() end
 NS.ScheduleGuideProviderEvaluation = function(key, _, intent) publication[#publication + 1] = { key, intent } end
-NS.SelectGuideProvider = function(key) selected = key; return true end
+NS.SelectGuideProvider = function(key)
+    selected = key; return true
+end
 _G.InCombatLockdown = function() return f.combat end
 _G.C_Map = { GetBestMapForUnit = function() return 1412 end }
 _G.C_QuestLog = { IsOnQuest = function() return false end, IsQuestFlaggedCompleted = function() return false end }
 assert(loadfile("core/travel_types.lua"))()
+assert(loadfile("core/service_search.lua"))()
 assert(loadfile("integrations/guides/presentation.lua"))()
 assert(loadfile("integrations/guides/quest_selection.lua"))()
 assert(loadfile("integrations/guides/source_runtime.lua"))()
@@ -31,15 +34,26 @@ apr.Schedule("absent"); wow.Schedule("absent"); f.Flush()
 assert(apr.GetSnapshot().state == "absent" and wow.GetSnapshot().state == "absent")
 local nativeStep = { PickUp = { 1 }, Coord = { x = 51, y = 74 } }
 _G.APRData = { player = { route = 2 } }
-_G.APR = { ActiveRoute = "route", PlayerID = "player", title = "APR", settings = { profile = { enableAddon = true } },
+_G.APR = {
+    ActiveRoute = "route",
+    PlayerID = "player",
+    title = "APR",
+    settings = { profile = { enableAddon = true } },
     GetStep = function() return nativeStep end,
     GetRouteData = function() return { label = "Native route" } end,
     GetStepCoord = function() return { x = 51, y = 74 }, 1412 end,
     GetRouteMapID = function() return 1412 end,
     GetPlayerParentMapID = function() return 1412 end,
-    currentStep = { GetCurrentStepDetails = function() return { progress = { step = 2, total = 20 },
-        questSteps = { { key = "PickUp", text = "Accept 'Quest'" } },
-        fillerSteps = { { key = "1", text = "Collect pelts" } }, extraLines = {} } end },
+    currentStep = {
+        GetCurrentStepDetails = function()
+            return {
+                progress = { step = 2, total = 20 },
+                questSteps = { { key = "PickUp", text = "Accept 'Quest'" } },
+                fillerSteps = { { key = "1", text = "Collect pelts" } },
+                extraLines = {}
+            }
+        end
+    },
     SkipQuestStep = function() APRData.player.route = APRData.player.route + 1 end,
     PreviousQuestStep = function() APRData.player.route = APRData.player.route - 1 end,
     UpdateQuestAndStep = function() end,
@@ -48,8 +62,8 @@ _G.APR = { ActiveRoute = "route", PlayerID = "player", title = "APR", settings =
 -- native text classification remains covered by its existing resolver suite.
 NS.Internal.APRPresentation.ResolveStep = function() return { title = "Accept 'Quest'", stepKey = "PickUp", primaryQuestID = 1 } end
 do
-    local skill, item = {rank=5}, {itemID=2447, quantity=3, questID=99}
-    nativeStep.SkillGoal, nativeStep.BuyMerchant = skill, {item}
+    local skill, item = { rank = 5 }, { itemID = 2447, quantity = 3, questID = 99 }
+    nativeStep.SkillGoal, nativeStep.BuyMerchant = skill, { item }
     APR.GetSkillGoalStepText = function(_, rule) return "Alchemy " .. rule.rank .. "/75" end
     APR.GetMerchantPurchaseQuantity = function(_, rule) return rule.quantity end
     local getItem = C_Item and C_Item.GetItemInfo
@@ -63,13 +77,18 @@ do
     f.Fire("SKILL_LINES_CHANGED"); f.Flush()
     assert(apr.GetSnapshot().steps[1].rows[2].text == "Alchemy 12/75")
     local details = APR.currentStep.GetCurrentStepDetails
-    APR.currentStep.questsList = {m={questID="BUY_ITEM_Peacebloom"}, s={questID="SKILL_GOAL"}}
-    APR.currentStep.GetCurrentStepDetails = function() return {questSteps={{key="m",text="Buy 3 Peacebloom"},
-        {key="s",text="Alchemy 12/75"}}} end
+    APR.currentStep.questsList = { m = { questID = "BUY_ITEM_Peacebloom" }, s = { questID = "SKILL_GOAL" } }
+    APR.currentStep.GetCurrentStepDetails = function()
+        return {
+            questSteps = { { key = "m", text = "Buy 3 Peacebloom" },
+                { key = "s", text = "Alchemy 12/75" } }
+        }
+    end
     APR.settings.profile.currentStepShow = true
     apr.Schedule("shown"); f.Flush()
     rows = apr.GetSnapshot().steps[1].rows
-    assert(#rows==2 and rows[1].questID==99 and rows[1].tooltipID==2447 and rows[2].action=="learn" and not rows[2].questID)
+    assert(#rows == 2 and rows[1].questID == 99 and rows[1].tooltipID == 2447 and rows[2].action == "learn" and
+    not rows[2].questID)
     APR.currentStep.questsList, APR.currentStep.GetCurrentStepDetails = nil, details
     nativeStep.SkillGoal, nativeStep.BuyMerchant, C_Item.GetItemInfo = nil, nil, getItem
     APR.settings.profile.currentStepShow = nil
@@ -88,19 +107,32 @@ assert(not selected, "Passive progress stole authority")
 local skipped, complete, unskipped, reloaded, toggleIndex, menuCalls
 _G.WoWProDB = { char = { currentguide = "g" } }
 _G.WoWProCharDB = { Guide = { g = { completion = {}, skipped = {} } } }
-_G.WoWPro = { ActiveStep = 3, GuideLoaded = true, stepcount = 4, Guides = { g = { guidetype = "Leveling", zone = "Mulgore" } },
-    action = { "A", "R", "C", "N" }, QID = { "123", nil, "123" },
-    step = { "Accept Quest", "Walk", "Collect Pelts", "Note" }, note = { nil, nil, "Kill boars" },
-    map = { nil, "50,50", "20,30;40,50" }, zone = { "Mulgore", "Mulgore", "Mulgore" },
+_G.WoWPro = {
+    ActiveStep = 3,
+    GuideLoaded = true,
+    stepcount = 4,
+    Guides = { g = { guidetype = "Leveling", zone = "Mulgore" } },
+    action = { "A", "R", "C", "N" },
+    QID = { "123", nil, "123" },
+    step = { "Accept Quest", "Walk", "Collect Pelts", "Note" },
+    note = { nil, nil, "Kill boars" },
+    map = { nil, "50,50", "20,30;40,50" },
+    zone = { "Mulgore", "Mulgore", "Mulgore" },
     GetModule = function() return { IsEnabled = function() return true end } end,
-    GetGuideName = function() return "Native guide" end, GetGuideProgress = function() return 0.25, "1/4" end,
+    GetGuideName = function() return "Native guide" end,
+    GetGuideProgress = function() return 0.25, "1/4" end,
     ValidZone = function() return "Mulgore", 1412 end,
-    SkipStep = function(index, preview) if preview then return "Dependent step 4" end; skipped = index end,
-    CompleteStep = function(index) complete = index end, UnSkipStep = function(index) unskipped = index end,
+    SkipStep = function(index, preview)
+        if preview then return "Dependent step 4" end; skipped = index
+    end,
+    CompleteStep = function(index) complete = index end,
+    UnSkipStep = function(index) unskipped = index end,
     LoadGuide = function(_self, _guideID) reloaded = true end,
     GuideList = {},
     CurrentGuideFrame = {},
-    ToggleWindow = function(self, index) assert(self == WoWPro); toggleIndex = index end,
+    ToggleWindow = function(self, index)
+        assert(self == WoWPro); toggleIndex = index
+    end,
     ShowGuideMenu = function() error("Open New Guide must use the native selector window, not another dropdown") end,
     DropdownMenu = {},
     EasyMenu = function(menu, frame, anchor)
@@ -129,7 +161,9 @@ do
     local aprReads, wowReads = apr.counters.read, wow.counters.read
     assert(apr.GetSnapshot().steps[1].rows[1].status == "incomplete")
     assert(wow.GetSnapshot().target.subtext:find("0/2", 1, true))
-    for _ = 1, 30 do f.Fire("QUEST_LOG_UPDATE"); f.Flush() end
+    for _ = 1, 30 do
+        f.Fire("QUEST_LOG_UPDATE"); f.Flush()
+    end
     assert(apr.counters.read == aprReads and wow.counters.read == wowReads, "Unchanged quest events rebuilt guide rows")
     objectives[2].finished = true
     WoWPro.QuestLog[123].leaderBoard[2] = "Second target: 1/2"
@@ -148,7 +182,7 @@ do
     local client = C_QuestLog
     C_QuestLog = {}
     WoWPro.action[3], WoWPro.QID[3], WoWPro.step[3] = "T", "10&20", "A Shared Quest"
-    WoWPro.QuestLog = { [10] = {title="First Quest",complete=-1}, [20] = {title="Second Quest",complete=1} }
+    WoWPro.QuestLog = { [10] = { title = "First Quest", complete = -1 }, [20] = { title = "Second Quest", complete = 1 } }
     wow.Schedule("QUEST_LOG_UPDATE"); f.Flush()
     local goal = wow.GetSnapshot().target
     assert(goal.title == "Turn in 'Second Quest'" and goal.semanticQuestID == 20 and goal.subtext == "Kill boars")
@@ -164,11 +198,14 @@ do
     assert(not goal.semanticQuestID and goal.iconHintKind == "quest" and goal.title == "Turn in 'A Shared Quest'")
     local coordinates = WoWPro.map[3]
     WoWPro.map[3] = nil
-    C_QuestLog.GetNextWaypoint = function(id) assert(id == 20); return 1412, .2, .3 end
+    C_QuestLog.GetNextWaypoint = function(id)
+        assert(id == 20); return 1412, .2, .3
+    end
     wow.Schedule("QUEST_LOG_UPDATE"); f.Flush()
     assert(not wow.GetSnapshot().target, "An ambiguous variant borrowed a waypoint")
     NS.Internal.GuideQuestSelection.OnDialogEvent("QUEST_COMPLETE"); f.Flush()
-    assert(wow.GetSnapshot().target.semanticQuestID == 20, "A stop waiting for variant coordinates missed the matching dialog")
+    assert(wow.GetSnapshot().target.semanticQuestID == 20,
+        "A stop waiting for variant coordinates missed the matching dialog")
     NS.Internal.GuideQuestSelection.OnDialogEvent("QUEST_FINISHED"); f.Flush()
     WoWPro.map[3] = coordinates
     WoWPro.action[3], WoWPro.QID[3], WoWPro.step[3] = "C", "123", "Collect Pelts"
@@ -177,28 +214,33 @@ do
 end
 do
     local w, have = WoWPro, 9
-    w.Guides.g.guidetype, w.action[3], w.QID[3], w.step[3], w.note[3] = "Profession", "M", "171002330", "Minor Healing Potion", nil
-    w.craft, w.mats, w.item = {[3]="2330 65"}, {[3]="2447 1;765 1"}, {[3]="118"}
-    w.C_Item_GetItemInfo = function(id) return id==2447 and "Peacebloom" or "Silverleaf" end
+    w.Guides.g.guidetype, w.action[3], w.QID[3], w.step[3], w.note[3] = "Profession", "M", "171002330",
+        "Minor Healing Potion", nil
+    w.craft, w.mats, w.item = { [3] = "2330 65" }, { [3] = "2447 1;765 1" }, { [3] = "118" }
+    w.C_Item_GetItemInfo = function(id) return id == 2447 and "Peacebloom" or "Silverleaf" end
     wow.Schedule("craft"); f.Flush()
     local rows = wow.GetSnapshot().steps[1].rows
-    assert(rows[1].text=="Minor Healing Potion" and rows[1].action=="craft" and rows[1].tooltipID==2330 and not rows[1].questID)
-    assert(rows[2].text=="Craft up to 65" and rows[3].text:find("Peacebloom",1,true))
-    w.action[3], w.item[3], w.step[3], w.lootitem = "l", "2447", "Peacebloom", {[3]={[2447]=65}}
+    assert(rows[1].text == "Minor Healing Potion" and rows[1].action == "craft" and rows[1].tooltipID == 2330 and
+    not rows[1].questID)
+    assert(rows[2].text == "Craft up to 65" and rows[3].text:find("Peacebloom", 1, true))
+    w.action[3], w.item[3], w.step[3], w.lootitem = "l", "2447", "Peacebloom", { [3] = { [2447] = 65 } }
     w.C_Item_GetItemCount = function() return have end
     wow.Schedule("bag"); f.Flush()
-    assert(wow.GetSnapshot().steps[1].rows[1].text=="Peacebloom 9/65")
-    have=13; wow.Schedule("bag"); f.Flush()
-    assert(wow.GetSnapshot().steps[1].rows[1].text=="Peacebloom 13/65")
+    assert(wow.GetSnapshot().steps[1].rows[1].text == "Peacebloom 9/65")
+    have = 13; wow.Schedule("bag"); f.Flush()
+    assert(wow.GetSnapshot().steps[1].rows[1].text == "Peacebloom 13/65")
     w.action[3], w.QID[3], w.step[3] = "A", "7652", "A Blue Light Bargain"
     wow.Schedule("quest"); f.Flush()
-    assert(wow.GetSnapshot().steps[1].rows[1].questID==7652)
-    w.Guides.g.guidetype, w.action[3], w.QID[3], w.step[3], w.note[3] = "Leveling", "C", "123", "Collect Pelts", "Kill boars"
+    assert(wow.GetSnapshot().steps[1].rows[1].questID == 7652)
+    w.Guides.g.guidetype, w.action[3], w.QID[3], w.step[3], w.note[3] = "Leveling", "C", "123", "Collect Pelts",
+        "Kill boars"
 end
-NS.Internal.WoWProPresentation.ResolveStep = function(w, index) return { title = w.step[index], primaryQuestID = tonumber(w.QID[index]) } end
+NS.Internal.WoWProPresentation.ResolveStep = function(w, index) return { title = w.step[index], primaryQuestID = tonumber(
+    w.QID[index]) } end
 wow.Schedule("late_load"); f.Flush()
 s = wow.GetSnapshot()
-assert(s.state == "ready" and s.target and s.target.mapID == 1412 and s.target.x == 0.2 and s.target.y == 0.3, tostring(wow.lastError))
+assert(s.state == "ready" and s.target and s.target.mapID == 1412 and s.target.x == 0.2 and s.target.y == 0.3,
+    tostring(wow.lastError))
 assert(s.steps[1].rows[2].text == "Kill boars" and s.displayTotal == 4)
 assert(wow.RunAction("steps") and toggleIndex == 2 and not complete and not unskipped and not selected,
     "Current Guide list did not use the native window without changing progress")
@@ -219,7 +261,7 @@ WoWPro.action[68], WoWPro.step[68], WoWPro.QID[68], WoWPro.map[68] = "A", "First
 WoWPro.action[86], WoWPro.step[86], WoWPro.QID[86], WoWPro.map[86] = "A", "Kyle", "99411", "47.27,57.71"
 WoWPro.action[95], WoWPro.step[95], progress.completion[95] = "l", "Poison Water", 748
 WoWPro.NextStep = function() error("A presentation read invoked native progress evaluation") end
-for _, index in ipairs({68, 86, 68, 86}) do
+for _, index in ipairs({ 68, 86, 68, 86 }) do
     WoWPro.ActiveStep = index
     wow.Schedule("WoWProNativeZoneSelection"); f.Flush()
     local current = wow.GetSnapshot()
@@ -274,14 +316,16 @@ _G.hooksecurefunc = function(object, name, callback)
 end
 WoWPro.UserCollapsed = false
 WoWPro.CreateGuideList = function()
-    WoWPro.GuideList = { scrollBox = {
-        SelectListItem = function(_, index)
-            assert(index == 1)
-            WoWProDB.char.currentguide = "g"
-            WoWPro:LoadGuide("g")
-            return "native_selection"
-        end,
-    } }
+    WoWPro.GuideList = {
+        scrollBox = {
+            SelectListItem = function(_, index)
+                assert(index == 1)
+                WoWProDB.char.currentguide = "g"
+                WoWPro:LoadGuide("g")
+                return "native_selection"
+            end,
+        }
+    }
 end
 WoWPro.CreateGuideList()
 registered.wowpro.installHooks()
@@ -303,49 +347,58 @@ assert(not wow.RunAction("chooser") and toggleIndex == nil, "Selector opened in 
 
 -- APR recovery is attached to its owning quest even when no native row exists.
 do
-    f.combat=false
+    f.combat = false
     local active, recoveries, revision = false, 0, 1
     local isOnQuest = C_QuestLog.IsOnQuest
     C_QuestLog.IsOnQuest = function(id)
         if id == 94 then return active end
         return isOnQuest(id)
     end
-    nativeStep = {Done={93}, DoneDB={93,94}}
+    nativeStep = { Done = { 93 }, DoneDB = { 93, 94 } }
     APR.settings.profile.currentStepShow = false
     APR.GetMissingQuestRecoveryTarget = function(_, step, id)
-        if step==nativeStep and id==93 and not active then return {id} end
+        if step == nativeStep and id == 93 and not active then return { id } end
     end
-    APR.CaptureStepContext = function() return {revision=revision} end
-    APR.IsStepContextCurrent = function(_, context) return context.revision==revision end
+    APR.CaptureStepContext = function() return { revision = revision } end
+    APR.IsStepContextCurrent = function(_, context) return context.revision == revision end
     APR.StartQuestRecovery = function(_, id, context)
-        assert(id==93 and context.revision==revision)
-        recoveries=recoveries+1
+        assert(id == 93 and context.revision == revision)
+        recoveries = recoveries + 1
         return true
     end
     APR.IsTemporaryRouteActive = function() return false end
     f.Fire("QUEST_LOG_UPDATE")
     f.Flush()
-    s=apr.GetSnapshot()
-    local row=s.steps[1].rows[2]
-    assert(row.questID==93 and row.recoveryQuestID==93)
-    local action=assert(apr.GetRowMenuAction(s,row))
-    revision=2
-    assert(not apr.RunRowAction(action) and recoveries==0)
-    action=assert(apr.GetRowMenuAction(s,row))
-    f.combat=true
-    assert(not apr.RunRowAction(action) and recoveries==0)
-    f.combat=false
-    active=true
-    assert(not apr.RunRowAction(action) and recoveries==0)
+    s = apr.GetSnapshot()
+    local row = s.steps[1].rows[2]
+    assert(row.questID == 93 and row.recoveryQuestID == 93)
+    local action = assert(apr.GetRowMenuAction(s, row))
+    revision = 2
+    assert(not apr.RunRowAction(action) and recoveries == 0)
+    action = assert(apr.GetRowMenuAction(s, row))
+    f.combat = true
+    assert(not apr.RunRowAction(action) and recoveries == 0)
+    f.combat = false
+    active = true
+    assert(not apr.RunRowAction(action) and recoveries == 0)
     f.Fire("QUEST_LOG_UPDATE"); f.Flush()
-    assert(#apr.GetSnapshot().steps[1].rows==1)
-    active=false
+    assert(#apr.GetSnapshot().steps[1].rows == 1)
+    active = false
     f.Fire("QUEST_LOG_UPDATE"); f.Flush()
-    s=apr.GetSnapshot()
-    action=assert(apr.GetRowMenuAction(s,s.steps[1].rows[2]))
-    assert(apr.RunRowAction(action) and recoveries==1)
+    s = apr.GetSnapshot()
+    action = assert(apr.GetRowMenuAction(s, s.steps[1].rows[2]))
+    assert(apr.RunRowAction(action) and recoveries == 1)
     f.Flush()
-    assert(APRData.player.route==2 and not selected, "Recovery modified APR progress or selected a guide in AWP")
+    assert(APRData.player.route == 2 and not selected, "Recovery modified APR progress or selected a guide in AWP")
     C_QuestLog.IsOnQuest = isOnQuest
 end
+WoWPro.ActiveStep = 3
+WoWPro.Guides.g.guidetype, WoWPro.action[3], WoWPro.QID[3] = "Profession", "=", nil
+WoWPro.spell = { [3] = "Alchemy;2259" }
+WOW_PROJECT_ID = WOW_PROJECT_MAINLINE
+wow.Schedule("profession_learning"); f.Flush()
+assert(wow.GetSnapshot().target.destinationServiceIcon == "npc_trainer_alchemy")
+WoWPro.action[3] = "B"
+wow.Schedule("profession_vendor"); f.Flush()
+assert(not wow.GetSnapshot().target.destinationServiceIcon)
 print("apr_wowpro_viewer_source_test: passed")

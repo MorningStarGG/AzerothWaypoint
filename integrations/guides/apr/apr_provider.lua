@@ -93,6 +93,44 @@ end
 -- Native target and snapshot
 -- ============================================================
 
+local P = NS.Internal.GuidePresentation
+local serviceRecords, trainersByNPC
+local function ResolveTrainingIcon(apr, step, destination)
+    local rule = type(step.LearnSkill) == "table" and step.LearnSkill or nil
+    if not rule and not step.LearnProfession then return end
+    local record = Navigation and Navigation.GetGuideTrainingService
+        and Navigation.GetGuideTrainingService(apr, step, destination)
+    if not record and rule and rule.npcID then
+        local data = Navigation and Navigation.GetData(apr)
+        local records = R.Call(data, "GetServiceLocations")
+        if type(records) == "table" then
+            if records ~= serviceRecords then
+                serviceRecords, trainersByNPC = records, {}
+                for _, row in ipairs(records) do
+                    if row.npcID and (row.service == "class" or row.service == "trainer" or row.service == "riding") then
+                        local previous = trainersByNPC[row.npcID]
+                        if previous == nil then
+                            trainersByNPC[row.npcID] = row
+                        elseif previous and (previous.service ~= row.service or previous.class ~= row.class or previous.skill ~= row.skill) then
+                            trainersByNPC[row.npcID] = false
+                        end
+                    end
+                end
+            end
+            record = trainersByNPC[rule.npcID]
+        end
+    end
+    if record then
+        if record.service == "class" and record.class then return P.ClassTrainerIcon(record.class) end
+        if record.service == "riding" then return "npc_trainer_riding" end
+        if record.service == "trainer" then return P.ProfessionIcon(P.Profession(record.skill)) end
+        return
+    end
+    local spell = step.LearnProfession or
+    rule and (rule.spellID or rule.spellIDs and #rule.spellIDs == 1 and rule.spellIDs[1])
+    return P.TrainingSpellIcon(spell) or step.LearnProfession and P.ProfessionIcon(P.Profession(nil, spell))
+end
+
 local function ExtractNativeTarget(APR, step, stepIndex, presentation)
     if step.NoArrow and (APR.IsInRouteZone or step.Dungeon) then return nil, true end
 
@@ -135,6 +173,7 @@ local function ExtractNativeTarget(APR, step, stepIndex, presentation)
         navigationHeight = height,
         iconHintKind = kind,
         iconHintQuestID = questID,
+        destinationServiceIcon = not kind and ResolveTrainingIcon(APR, step, destination) or nil,
         aprStepKey = presentation.stepKey,
         aprQuestIDs = presentation.questIDs,
         aprTitleSource = presentation.titleSource,
@@ -145,7 +184,6 @@ local function ExtractNativeTarget(APR, step, stepIndex, presentation)
     return target, false
 end
 
-local P = NS.Internal.GuidePresentation
 local actionNames = {
     PickUp = "accept",
     Done = "turnin",
@@ -197,6 +235,12 @@ local function Changed(checkQuests)
         observation:Push(point and point.y)
         observation:Push(point and point.z)
         observation:Push(a and a.navigationGeometryRevision)
+        local training = a and a.Services and a.Services.training
+        local service = training and point and Navigation.GetGuideTrainingService
+            and Navigation.GetGuideTrainingService(a, GetCurrentStep(a), point)
+        observation:Push(service and service.service)
+        observation:Push(service and service.class)
+        observation:Push(service and service.skill)
     end
     for _, name in ipairs({ "questsList", "questsExtraTextList", "fillersList" }) do
         for key, row in pairs(a and a.currentStep and a.currentStep[name] or {}) do

@@ -378,6 +378,61 @@ for service, icon in pairs(services) do
     assert(output.iconHintKind == icon and overlay.ResolveSnapshotIconSpec(output),
         "Unsupported service icon: " .. service)
 end
+do
+    local wp = r.Engine.GetWaypoint()
+    local guide = r.Engine.GetGuide()
+    local goals = r.Engine.GetStepView(1).goals
+    local original, previousSteps = goals[1], guide.steps
+    local training = { t = "train", class = true }
+    guide.steps = { { goals = { training } } }
+    wp.goalIndex, wp.stepIndex, wp.map, wp.x, wp.y = 1, 1, 1, 70, 80
+    r.Compat.GetPlayerInfo = function() return { class = "SHAMAN" } end
+    goals[1] = {
+        index = 1,
+        t = "train",
+        status = "active",
+        npc = 258098,
+        text = "Learn new spells from Eldrun Stormbreaker"
+    }
+    fixture.fire("STEP_CHANGED"); fixture.drain()
+    local trainerTarget = fixture.provider.extractTarget()
+    assert(trainerTarget.destinationServiceIcon == "gossip_shaman")
+    local active, snapshot = run(trainerTarget, function(context)
+        local flight = { kind = "fly", from = world(1, .1, .1), to = world(1, .4, .5), label = "Take a flight" }
+        return { flight, walk(context.target) }
+    end)
+    assert(snapshot.iconHintKind == "taxi" and not snapshot.destinationServiceIcon)
+    active.currentLegIndex, active.currentLeg = #active.legs, active.legs[#active.legs]
+    NS.RecomputeCarrier()
+    snapshot = routing.presentationState
+    assert(snapshot.iconHintKind == "gossip_shaman" and overlay.ResolveSnapshotIconSpec(snapshot).key == "gossip_shaman")
+    local legs, generation = active.legs, active._routeAcceptedPlanGeneration
+    local previousContent = snapshot.contentSig
+    local classCheck = r.Engine.IsClassTrainer
+    r.Engine.IsClassTrainer = function() return true end
+    training.class, training.skillLine = nil, 171
+    fixture.fire("STEP_CHANGED"); fixture.drain()
+    local profession = fixture.provider.extractTarget()
+    assert(profession.destinationServiceIcon == "npc_trainer_alchemy", "A class trainer can also train a profession")
+    assert(NS.SetGuideRouteTarget(active, profession, "polestar"))
+    NS.RecomputeCarrier()
+    snapshot = routing.presentationState
+    assert(snapshot.iconHintKind == "npc_trainer_alchemy" and snapshot.contentSig ~= previousContent)
+    assert(active.legs == legs and active._routeAcceptedPlanGeneration == generation)
+    assert(not NS.SetGuideRouteTarget(active, profession, "polestar"),
+        "Unchanged training presentation dirtied the route")
+
+    goals[1].t, goals[1].quest = "turnin", 9
+    fixture.fire("STEP_CHANGED"); fixture.drain()
+    local handoff = fixture.provider.extractTarget()
+    assert(not handoff.destinationServiceIcon and NS.SetGuideRouteTarget(active, handoff, "polestar"))
+    NS.RecomputeCarrier()
+    assert(routing.presentationState.iconHintKind == "quest" and not active.currentLeg.destinationServiceIcon)
+    assert(active.legs == legs and active._routeAcceptedPlanGeneration == generation)
+    r.Compat.GetPlayerInfo, r.Engine.IsClassTrainer = nil, classCheck
+    goals[1], guide.steps = original, previousSteps
+    fixture.fire("STEP_CHANGED"); fixture.drain()
+end
 print("Polestar final quest icons, text, queue, fixed walking, intermediate travel and instance entrances passed")
 
 return { fixture = fixture, run = run, target = target, runtime = r, backend = backend, routing = routing }

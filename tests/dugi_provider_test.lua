@@ -57,9 +57,9 @@ _G.AzerothWaypointNS = {
 }
 
 assert(loadfile("core/travel_types.lua"))()
+assert(loadfile("core/service_search.lua"))()
 assert(loadfile("integrations/guides/presentation.lua"))()
 assert(loadfile("integrations/guides/dugi/dugi_presentation.lua"))()
-assert(loadfile("core/service_search.lua"))()
 assert(loadfile("integrations/guides/dugi/dugi_provider.lua"))()
 
 local NS = _G.AzerothWaypointNS
@@ -179,9 +179,13 @@ local completed, advanced = {}, 0
 _G.DugisGuideViewer.SetChkToComplete = function(self, index)
     completed[index] = true
 end
-_G.DugisGuideViewer.Modules = { Guides = { MoveToNextQuest = function()
-    if completed[_G.DugisGuideUser.CurrentQuestIndex] then advanced = advanced + 1 end
-end } }
+_G.DugisGuideViewer.Modules = {
+    Guides = {
+        MoveToNextQuest = function()
+            if completed[_G.DugisGuideUser.CurrentQuestIndex] then advanced = advanced + 1 end
+        end
+    }
+}
 assert(loadfile("integrations/guides/viewer_controller.lua"))()
 assert(loadfile("integrations/guides/viewer_chat.lua"))()
 assert(loadfile("core/scheduling.lua"))()
@@ -212,9 +216,16 @@ dugi.GetQuestDescription = function(self, index)
     return (self.actions[index] == "T" and "Turn in" or "Accept")
         .. " '" .. self.quests1L[index] .. "' (Leona Darkstrider)"
 end
-replaceMethod(dugi, "ReturnTag", function(self, tag) if tag == "NPC" then return 123 elseif tag == "Z" then return 2405 end end)
-finalWaypoint = { map = 2405, x = 51.22, y = 72.88, guideIndex = 3,
-    desc = "Accept 'Truth of the Past' (Leona Darkstrider)", isRouteDestination = true }
+replaceMethod(dugi, "ReturnTag",
+    function(self, tag) if tag == "NPC" then return 123 elseif tag == "Z" then return 2405 end end)
+finalWaypoint = {
+    map = 2405,
+    x = 51.22,
+    y = 72.88,
+    guideIndex = 3,
+    desc = "Accept 'Truth of the Past' (Leona Darkstrider)",
+    isRouteDestination = true
+}
 target = provider.ExtractTarget()
 expect(target.title == "Accept 'Truth of the Past'" and target.subtext == "Talk to Leona Darkstrider",
     "Reported plaque still repeats NPC context")
@@ -280,13 +291,15 @@ expect(#reopened == reopenCount, "Back modified progress after a failed eligibil
 print("Dugi Back/Next and waypoint refresh fixtures passed")
 
 local points = { { 882, 0, 12, 1, "Far Repair", 100 }, { 882, 0, 12, 2, "Near Repair", 20 },
-    { 882, 0, 7, 3, "Innkeeper", 30 } }
+    { 882, 0, 7,  3, "Innkeeper",  30 } }
 _G.DugisWorldMapTrackingPoints = { [882] = { "12:coord:1", "7:coord:3" } }
 local collectedServices = {}
 _G.CollectedWorldMapTrackingPoints_v2 = { [882] = collectedServices }
 dugi.IterateAllFindNearestPoints = function()
     local index = 0
-    return function() index = index + 1; return points[index] end
+    return function()
+        index = index + 1; return points[index]
+    end
 end
 dugi.UnpackXY = function(_, packed) return packed / 10, packed / 20 end
 dugi.Modules.WorldMapTracking = {
@@ -294,7 +307,9 @@ dugi.Modules.WorldMapTracking = {
     DataProviders = { GetTooltipText = function(_, _, _, _, title) return title end },
 }
 local manual
-NS.RequestManualRoute = function(map, x, y, title, meta) manual = { map = map, x = x, y = y, title = title, meta = meta }; return true end
+NS.RequestManualRoute = function(map, x, y, title, meta)
+    manual = { map = map, x = x, y = y, title = title, meta = meta }; return true
+end
 dugi.RemoveAllWaypoints = function() error("Nearest search must not clear Dugi waypoints") end
 expect(#provider.GetNearestOptions() == 2, "Nearest menu did not reflect available Dugi service categories")
 expect(provider.FindNearest(12) and manual.title == "Near Repair" and manual.map == 882 and manual.x == 0.2,
@@ -303,25 +318,28 @@ expect(manual.meta.sourceAddon == "Dugi" and manual.meta.searchKind == "npc_repa
     and manual.meta.queueSourceType == "transient_source", "Nearest search lost manual search ownership")
 local savedManual = manual
 expect(not provider.FindNearest(2) and manual == savedManual, "Failed search changed the existing route")
-points[#points + 1] = {882, 0, 6, 4, "Food vendor", 50}
-points[#points + 1] = {882, 0, 11, 5, "Reagent vendor", 10}
-expect(NS.Internal.ServiceSearch.Request({service = "vendor", label = "Vendor"}, "dugi")
+points[#points + 1] = { 882, 0, 6, 4, "Food vendor", 50 }
+points[#points + 1] = { 882, 0, 11, 5, "Reagent vendor", 10 }
+expect(NS.Internal.ServiceSearch.Request({ service = "vendor", label = "Vendor" }, "dugi")
     and manual.title == "Reagent vendor", "Vendor request did not compare all merchant categories")
 points[#points][6] = 40
-expect(NS.Internal.ServiceSearch.Request({service = "vendor", label = "Vendor"}, "dugi")
+expect(NS.Internal.ServiceSearch.Request({ service = "vendor", label = "Vendor" }, "dugi")
     and manual.title == "Near Repair", "Vendor request excluded a closer repair merchant")
 expect(provider.FindNearest(6) and manual.title == "Food vendor", "Named food search lost its exact category")
-points[#points + 1] = {882, 0, 9, 6, "Poison vendor", 60}
-expect(NS.Internal.ServiceSearch.Request({service = "poisons", label = "Poison Vendor"}, "dugi")
+points[#points + 1] = { 882, 0, 9, 6, "Poison vendor", 60 }
+expect(NS.Internal.ServiceSearch.Request({ service = "poisons", label = "Poison Vendor" }, "dugi")
     and manual.title == "Poison vendor", "Explicit poison search selected a closer non-poison merchant")
 savedManual = manual
-expect(not NS.Internal.ServiceSearch.Request({service = "trainer", profession = "alchemy", label = "Alchemy Trainer"}, "dugi")
+expect(
+    not NS.Internal.ServiceSearch.Request({ service = "trainer", profession = "alchemy", label = "Alchemy Trainer" },
+        "dugi")
     and manual == savedManual, "Dugi generic trainer category satisfied a specific profession")
-points[#points + 1] = {882, 0, 10, 7, "Engineering trainer", "4036", 1}
-points[#points + 1] = {882, 0, 10, 8, "Alchemy trainer", "2259", 10}
+points[#points + 1] = { 882, 0, 10, 7, "Engineering trainer", "4036", 1 }
+points[#points + 1] = { 882, 0, 10, 8, "Alchemy trainer", "2259", 10 }
 collectedServices[#collectedServices + 1] = "10:coord:8:2259"
 collectedServices[#collectedServices + 1] = "10:coord:7:4036"
-expect(NS.Internal.ServiceSearch.Request({service = "trainer", profession = "alchemy", label = "Alchemy Trainer"}, "dugi")
+expect(
+    NS.Internal.ServiceSearch.Request({ service = "trainer", profession = "alchemy", label = "Alchemy Trainer" }, "dugi")
     and manual.title == "Alchemy trainer" and manual.meta.searchKind == "npc_trainer_alchemy",
     "Named profession search selected a closer trainer for another profession")
 local found
@@ -342,7 +360,9 @@ local nativeActivations = 0
 local children = {}
 for index, tab in ipairs(tabs) do
     local selected = tab
-    children[index] = { tab = tab, IsShown = function() return true end,
+    children[index] = {
+        tab = tab,
+        IsShown = function() return true end,
         GetScript = function(_, event)
             expect(event == "OnMouseDown", "Tab activation used the wrong native event")
             return function(_, button)
@@ -351,10 +371,13 @@ for index, tab in ipairs(tabs) do
                 for _, value in ipairs(tabs) do value.active = value == selected end
                 _G.CurrentTitle = selected.guide
             end
-        end }
+        end
+    }
 end
-local nativeModule = { SetGuideForActiveTab = function() end,
-    TabContainer = { GetChildren = function() return unpack(children) end } }
+local nativeModule = {
+    SetGuideForActiveTab = function() end,
+    TabContainer = { GetChildren = function() return unpack(children) end }
+}
 dugi.Modules.SmallFrame = { trackerModuleName = "DugisSmallFrameObjectiveModule" }
 _G.DugisSmallFrameObjectiveModule = nativeModule
 dugi.Modules.Objectives = { IterateModules = function() error("Must not enumerate shared tracker modules") end }
@@ -364,8 +387,10 @@ _G.CurrentTitle = "First Guide"
 local copied = NS.Internal.GuideTrackerViewer.DugiTabs.GetState().slots
 expect(#copied == 2 and copied[2].id == "Second Guide", "Dugi native guide tabs were not discovered")
 children[2].IsShown = function() return false end
-expect(#NS.Internal.GuideTrackerViewer.DugiTabs.GetState().slots == 2, "Hiding a native tab removed its open guide from the menu")
-expect(NS.Internal.GuideTrackerViewer.DugiTabs.Switch(copied[2]) and nativeActivations == 1 and selectedProvider == "dugi",
+expect(#NS.Internal.GuideTrackerViewer.DugiTabs.GetState().slots == 2,
+    "Hiding a native tab removed its open guide from the menu")
+expect(
+    NS.Internal.GuideTrackerViewer.DugiTabs.Switch(copied[2]) and nativeActivations == 1 and selectedProvider == "dugi",
     "Selecting a guide did not use Dugi's native tab activation")
 tabs[2].guide = "Replacement Guide"
 expect(not NS.Internal.GuideTrackerViewer.DugiTabs.Switch(copied[2]) and nativeActivations == 1,
@@ -376,3 +401,37 @@ dugi.ReloadCurrentGuide = function() reloads = reloads + 1 end
 viewer.runAction("reload")
 expect(reloads == 1, "Guide reload did not delegate progress restoration to Dugi")
 print("Dugi nearest services, native tabs and progress reload fixtures passed")
+
+do
+    local root, title, faction = DugisWorldMapTrackingPoints, CurrentTitle, UnitFactionGroup
+    local index = DugisGuideUser.CurrentQuestIndex or 3
+    local data = { action = dugi.actions[index], qid = dugi.qid[index], title = dugi.quests1L[index], note = dugi
+    .quests2[index] }
+    local previousTag, previousFinal, previousDescription = dugi.ReturnTag, finalWaypoint, dugi.GetQuestDescription
+    local previousCoords = dugi.getCoords
+    _G.CurrentTitle = "Fixture Profession"
+    dugi.gtype = dugi.gtype or {}
+    dugi.gtype[CurrentTitle] = "P"
+    dugi.actions[index], dugi.qid[index] = "N", nil
+    dugi.quests1L[index], dugi.quests2[index] = "Train Alchemy", "Speak to (npc:1246) and train Alchemy"
+    dugi.ReturnTag = function(_, tag)
+        if tag == "P" then return 171, 1 end
+        if tag == "Z" then return 1455 end
+    end
+    dugi.GetQuestDescription = function() end
+    dugi.getCoords = function() return { { 66.4, 55.2 } } end
+    UnitFactionGroup = function() return "Alliance" end
+    DugisWorldMapTrackingPoints = { Alliance = { [1455] = { "10:66.4,55.2:1246:2259:M" } } }
+    finalWaypoint = { map = 1455, x = 66.4, y = 55.2, guideIndex = index, isRouteDestination = true }
+    expect(provider.ExtractTarget({ stepIndex = index }).destinationServiceIcon == "npc_trainer_alchemy",
+        "Dugi's exact trainer token lost its profession icon")
+    dugi.actions[index] = "B"
+    expect(not provider.ExtractTarget({ stepIndex = index }).destinationServiceIcon,
+        "A vendor step acquired a trainer icon")
+    dugi.gtype[CurrentTitle] = nil
+    CurrentTitle, DugisWorldMapTrackingPoints, UnitFactionGroup = title, root, faction
+    dugi.actions[index], dugi.qid[index], dugi.quests1L[index], dugi.quests2[index] = data.action, data.qid, data.title,
+        data.note
+    dugi.ReturnTag, finalWaypoint, dugi.GetQuestDescription = previousTag, previousFinal, previousDescription
+    dugi.getCoords = previousCoords
+end

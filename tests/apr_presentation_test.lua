@@ -24,24 +24,38 @@ NS.GetGuideProviderInfo = function(key) if key == "apr" then return provider end
 local step, textReads = {}, 0
 _G.APRData = { player = { route = 149 } }
 _G.APR = {
-    ActiveRoute = "route", PlayerID = "player", settings = { profile = {} }, ActiveQuests = {},
+    ActiveRoute = "route",
+    PlayerID = "player",
+    settings = { profile = {} },
+    ActiveQuests = {},
     mainStepOptions = { "KillNPC", "ExitTutorial", "PickUp", "PickUpDB", "DropQuest", "Qpart", "QpartDB", "QpartPart",
-        "Treasure", "Group", "Done", "DoneDB", "Scenario", "EnterInstance", "LeaveInstance", "EnterScenario", "DoScenario",
+        "Treasure", "Group", "Done", "DoneDB", "Scenario", "EnterInstance", "LeaveInstance", "EnterScenario",
+        "DoScenario",
         "LeaveScenario", "SetHS", "UseHS", "UseDalaHS", "UseGarrisonHS", "UseItem", "UseSpell", "GetFP", "UseFlightPath",
         "TakePortal", "LearnProfession", "LootItems", "WarMode", "Grind", "Achievement", "Waypoint", "SellItems",
         "BankWithdraw", "BankDeposit", "EquipItem", "LeaveQuest", "LeaveQuests" },
     secondaryStepOptions = { "BuyMerchant", "GossipOptionIDs", "GroupTask" },
-    GetStepString = function(_, data) textReads = textReads + 1; return data.label or "Authored instruction", data.nativeKey end,
+    GetStepString = function(_, data)
+        textReads = textReads + 1; return data.label or "Authored instruction", data.nativeKey
+    end,
     GetStep = function() return step end,
     GetRouteData = function() return { label = "Tauren route" } end,
     GetRouteMapID = function() return 1 end,
     GetPlayerParentMapID = function() return 1 end,
     GetStepCoord = function() return { x = -583.51, y = -2532.05 }, 1 end,
     GetPlayerMapPos = function() return .4977, .6823 end,
-    currentStep = { questsList = {}, GetCurrentStepDetails = function() return { progress = { step = 149, total = 200 },
-        questSteps = { { key = "287505-287505", text = "Loot: Tender Strider Meat" } } } end },
+    currentStep = {
+        questsList = {},
+        GetCurrentStepDetails = function()
+            return {
+                progress = { step = 149, total = 200 },
+                questSteps = { { key = "287505-287505", text = "Loot: Tender Strider Meat" } }
+            }
+        end
+    },
 }
 assert(loadfile("integrations/guides/source_runtime.lua"))()
+assert(loadfile("integrations/guides/apr/navigation.lua"))()
 assert(loadfile("integrations/guides/quest_selection.lua"))()
 assert(loadfile("integrations/guides/apr/apr_presentation.lua"))()
 local resolver = NS.Internal.APRPresentation
@@ -52,20 +66,30 @@ local function owner(data, key, id)
         tostring(key) .. " lost its owner: " .. tostring(result.stepKey) .. "/" .. tostring(result.primaryQuestID))
     return result
 end
-local reported = { LootItems = { { includeBank = false, quantity = 1, itemID = 287505, questID = 99411 } },
-    Fillers = { [766] = { 1, 2, 3, 4 }, [761] = { 1 } }, IsQuestOnQuest = 99411,
-    Not = { IsQuestReadyForTurnIn = 99411 }, label = "Loot: Tender Strider Meat" }
+local reported = {
+    LootItems = { { includeBank = false, quantity = 1, itemID = 287505, questID = 99411 } },
+    Fillers = { [766] = { 1, 2, 3, 4 }, [761] = { 1 } },
+    IsQuestOnQuest = 99411,
+    Not = { IsQuestReadyForTurnIn = 99411 },
+    label = "Loot: Tender Strider Meat"
+}
 local result = owner(reported, "LootItems", 99411)
 assert(result.title == reported.label and result.subtext == nil and #result.questIDs == 1)
 for _, key in ipairs({ "LootItems", "BuyMerchant" }) do
-    result = owner({ [key] = { { itemID = 10, questID = "99411" }, { itemID = 11, questID = 99411 },
-        { itemID = 12, questID = 123 } } }, key, 99411)
+    result = owner({
+        [key] = { { itemID = 10, questID = "99411" }, { itemID = 11, questID = 99411 },
+            { itemID = 12, questID = 123 } }
+    }, key, 99411)
     assert(#result.questIDs == 2 and result.questIDs[2] == 123, "Item quest identities lost order or deduplication")
     completed[99411] = true
     owner({ [key] = { { itemID = 10, questID = 99411 }, { itemID = 11, questID = 123 } } }, key, 123)
     completed[99411] = nil
-    owner({ [key] = { { itemID = 99411 } }, Fillers = { [99411] = { 1 } },
-        Button = { ["99411-1"] = 287505 }, IsQuestOnQuest = 99411 }, key, nil)
+    owner({
+        [key] = { { itemID = 99411 } },
+        Fillers = { [99411] = { 1 } },
+        Button = { ["99411-1"] = 287505 },
+        IsQuestOnQuest = 99411
+    }, key, nil)
     for _, invalid in ipairs({ false, {}, "bad", 0, -1, 1.5, math.huge }) do
         owner({ [key] = { { itemID = 99411, questID = invalid } } }, key, nil)
     end
@@ -135,7 +159,9 @@ local function finalPlan(context)
     return { { kind = "walk", from = { map = 1, c = 1, wx = 100, wy = 100 }, to = context.target } }
 end
 for _, state in ipairs({ "Available", "Incomplete", "Complete" }) do
-    overlay.ResolveQuestType = function(id) assert(id == 99411); return "Default", state end
+    overlay.ResolveQuestType = function(id)
+        assert(id == 99411); return "Default", state
+    end
     assert(loadfile("world_overlay/presentation/content.lua"))()
     local record, output = fixture.run(target, finalPlan)
     assert(output.semanticQuestID == 99411 and output.iconHintQuestID == 99411)
@@ -147,8 +173,12 @@ for _, state in ipairs({ "Available", "Incomplete", "Complete" }) do
 end
 local record, output = fixture.run(target, function(context)
     local walk = finalPlan(context)[1]
-    return { { kind = "portal", from = { map = 1, c = 1, wx = 200, wy = 200 },
-        to = { map = 1, c = 1, wx = 400, wy = 400 }, label = "Take the portal" }, walk }
+    return { {
+        kind = "portal",
+        from = { map = 1, c = 1, wx = 200, wy = 200 },
+        to = { map = 1, c = 1, wx = 400, wy = 400 },
+        label = "Take the portal"
+    }, walk }
 end)
 assert(output.iconHintKind == "portal" and output.carrierTitle == "Take the portal",
     "Final loot quest replaced an intermediate travel instruction")
@@ -164,7 +194,8 @@ assert(target.semanticQuestID == nil and target.iconHintQuestID == nil and snaps
     "Unassociated item was assigned a filler quest or its own itemID")
 local _, fallbackOutput = fixture.run(target, finalPlan)
 local icon = overlay.ResolveSnapshotIconSpec(fallbackOutput)
-assert(icon and icon.key == "apr_guide", "Unassociated guide step lost its addon fallback: " .. tostring(icon and icon.key))
+assert(icon and icon.key == "apr_guide",
+    "Unassociated guide step lost its addon fallback: " .. tostring(icon and icon.key))
 replaceMethod(NS, "ResolveQuestTitle", function() return "A Fork in the Road" end)
 step = { PickUpDB = { 10, 20 } }
 api.Schedule("QUEST_LOG_UPDATE")
@@ -177,4 +208,31 @@ assert(overlay.ResolveSnapshotIconSpec(unresolved).key == "AvailableQuest")
 GetQuestID = function() return 20 end
 NS.Internal.GuideQuestSelection.OnDialogEvent("QUEST_DETAIL")
 assert(api.RefreshNow().target.semanticQuestID == 20, "A live offer failed to resolve APR alternatives")
+do
+    step = { LearnProfession = 2550 }
+    api.Schedule("QUEST_LOG_UPDATE")
+    assert(api.RefreshNow().target.destinationServiceIcon == "npc_trainer_cooking")
+    local locations = { { npcID = 12042, service = "class", class = "DRUID" } }
+    APR.NavigationData = {
+        waypointOptions = { guideProviderID = "apr", finalDestination = true },
+        env = {},
+        GetServiceLocations = function() return locations end,
+    }
+    step = { LearnSkill = { allAvailable = true, npcID = 12042 } }
+    api.Schedule("QUEST_LOG_UPDATE")
+    assert(api.RefreshNow().target.destinationServiceIcon == "gossip_druid")
+    step = { LearnSkill = { allAvailable = true } }
+    local point = { space = "map", mapID = 1, x = .5, y = .5 }
+    APR.IsStepContextCurrent = function() return true end
+    APR.navigation = { destination = point, _routedStepContext = {} }
+    APR.Services = {
+        IsTrainingCurrent = function() return true end,
+        training = { step = step, record = { service = "trainer", skill = 171 }, target = point }
+    }
+    api.Schedule("QUEST_LOG_UPDATE")
+    assert(api.RefreshNow().target.destinationServiceIcon == "npc_trainer_alchemy")
+    APR.Services.training.step = {}
+    api.Schedule("changed_training_owner")
+    assert(not api.RefreshNow().target.destinationServiceIcon, "APR carried a stale trainer record across steps")
+end
 print("APR action-owned quest metadata, item rows, cache reuse and full icon/queue pipeline passed")

@@ -397,6 +397,14 @@ local function ReadFacts(dugi, index)
     if #fact.npcIDs == 0 and type(sourceTitle) == "string" then
         fact.npcIDs = CopyIDs(sourceTitle:match("%(npc:(%d+)%)"))
     end
+    if fact.action == "N" and #fact.npcIDs == 0 and type(sourceNote) == "string"
+        and (fact.skillID or fact.titleSpellID) then
+        for id in sourceNote:gmatch("%(npc:(%d+)%)") do
+            id = tonumber(id)
+            if fact.trainerNPC and fact.trainerNPC ~= id then fact.trainerNPC = nil; break end
+            fact.trainerNPC = id
+        end
+    end
     if #fact.objectIDs == 0 and type(sourceTitle) == "string" then
         fact.objectIDs = CopyIDs(sourceTitle:match("%(object:(%d+)%)"))
     end

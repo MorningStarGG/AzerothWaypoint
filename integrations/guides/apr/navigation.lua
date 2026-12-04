@@ -97,6 +97,20 @@ function Navigation.GetGuideDestination(a)
     if context and a.IsStepContextCurrent and a:IsStepContextCurrent(context) then return nav.destination end
 end
 
+function Navigation.GetGuideTrainingService(a, step, destination)
+    local services = a and a.Services
+    local training = services and services.training
+    local point = training and training.target
+    if not point or not destination or not step or training.step ~= step
+        or not R.Call(services, "IsTrainingCurrent", training) then
+        return
+    end
+    if point == destination or (point.x == destination.x and point.y == destination.y
+            and point.instanceID == destination.instanceID and point.uiMapID == destination.uiMapID) then
+        return training.record
+    end
+end
+
 local function CurrentDetour(token)
     return detours[token] == true
 end

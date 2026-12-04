@@ -6,6 +6,7 @@
 -- nearest-service search to AWP.
 
 local NS = _G.AzerothWaypointNS
+local Search = NS.Internal.ServiceSearch
 
 local PROVIDER = "dugi"
 local Presentation = NS.Internal and NS.Internal.DugiPresentation
@@ -13,6 +14,7 @@ local nativeWaypointTracking = false
 local nativeWaypointGuide
 local taxiPlannerWrappers = setmetatable({}, { __mode = "kv" })
 local availabilityObservers = setmetatable({}, { __mode = "k" })
+local catalogCache = { collectedLists = {} }
 
 local function GetDugi()
     return rawget(_G, "DugisGuideViewer")
@@ -263,6 +265,9 @@ local function ExtractTarget(opts)
     end
     NS.Internal.GuidePresentation.SetDestinationContext(target, name, "npc", presentation.semantic,
         questID, presentation.title, facts.questTitle)
+    if target.iconHintKind == "guide" and fallback ~= "quest_poi" then
+        target.destinationServiceIcon = catalogCache.ResolveGuideIcon(facts, target)
+    end
     return target, false
 end
 
@@ -402,23 +407,7 @@ local NEAREST_TYPES = {
 
 -- Dugi stores the profession's learning spell in point[6], not its skill-line
 -- ID. These are service identifiers, NPC locations remain in Dugi's database.
-local professionSpells = {
-    alchemy = { 2259 },
-    blacksmithing = { 3100, 2018 },
-    enchanting = { 7411 },
-    engineering = { 4036 },
-    inscription = { 45357 },
-    jewelcrafting = { 25229 },
-    leatherworking = { 2108 },
-    tailoring = { 3908 },
-    mining = { 2575 },
-    skinning = { 8613 },
-    cooking = { 2550 },
-    ["first aid"] = { 3273 },
-    fishing = { 7731, 131474 },
-    herbalism = { 2368, 170691, 9134 },
-    archaeology = { 158762 }
-}
+local professionSpells = Search.ProfessionTrainingSpells
 
 local function ProfessionLabel(spell)
     local id = tonumber(spell)
@@ -447,7 +436,6 @@ local function GetSearchSurface()
     return dugi, tracking
 end
 
-local Search = NS.Internal.ServiceSearch
 local serviceTypes = {
     auctioneer = { 1 },
     banker = { 2 },
@@ -482,7 +470,6 @@ for profession, spells in pairs(professionSpells) do
 end
 for _, spell in ipairs({ "33388", "33359", "Riding" }) do spellQueries[spell] = Search.Query("riding") end
 spellQueries.Portal, spellQueries.Pet = Search.Query("portaltrainer"), Search.Query("pettrainer")
-local catalogCache = { collectedLists = {} }
 local noOptions = {}
 local function VisitLists(root, faction, visit)
     if type(root) ~= "table" then return end
@@ -500,7 +487,7 @@ local function QueryForSpell(spell)
     return spellQueries[spell] or Search.Query("training", tonumber(spell) and "spell:" .. spell or "name:" .. spell,
         ProfessionLabel(spell) .. " Trainer")
 end
-local function GetCapabilities()
+local function GetCapabilities(withTrainerEvidence)
     local dugi, tracking = GetSearchSurface()
     if dugi and IsInitializing(dugi) then dugi = nil end
     local root, collected = rawget(_G, "DugisWorldMapTrackingPoints"), rawget(_G, "CollectedWorldMapTrackingPoints_v2")
@@ -510,6 +497,7 @@ local function GetCapabilities()
     local changed = cache.dugi ~= dugi or cache.tracking ~= tracking or cache.root ~= root or
         cache.collected ~= collected
         or cache.faction ~= faction or cache.class ~= class or cache.generation ~= Search.Generation()
+        or withTrainerEvidence and not cache.trainers
     -- Native collection appends strings. Comparing list identities and lengths
     -- catches its delayed trainer discoveries without timers or NPC rescans.
     VisitLists(collected, faction, function(list)
@@ -523,6 +511,7 @@ local function GetCapabilities()
     cache.dugi, cache.tracking, cache.root, cache.collected = dugi, tracking, root, collected
     cache.faction, cache.class, cache.generation = faction, class, Search.Generation()
     cache.capabilities, cache.options, cache.spells = {}, {}, {}
+    cache.trainers = (withTrainerEvidence or cache.trainers) and {} or nil
     if not dugi or type(root) ~= "table" then return cache.capabilities end
     local types, spells, classes = {}, {}, {}
     local function read(list)
@@ -530,9 +519,19 @@ local function GetCapabilities()
             if type(record) == "string" then
                 local kind = tonumber(record:match("^(%d+):"))
                 if kind then types[kind] = true end
-                local subject = record:match("^%d+:[^:]*:[^:]*:([^:]*)")
+                local npc, subject = record:match("^%d+:[^:]*:([^:]*):([^:]*)")
                 if kind == 10 and subject and subject ~= "" then spells[subject] = true end
                 if kind == 4 and subject then classes[subject:upper()] = true end
+                if cache.trainers and (kind == 4 or kind == 10) and tonumber(npc) and subject then
+                    local query = kind == 10 and spellQueries[subject]
+                    local icon = query and (query.profession or query.service == "riding" and "riding")
+                        or kind == 4 and subject:upper()
+                    if icon then
+                        local known = cache.trainers[tonumber(npc)] or {}
+                        known[icon] = true
+                        cache.trainers[tonumber(npc)] = known
+                    end
+                end
             end
         end
     end
@@ -576,6 +575,37 @@ local function GetCapabilities()
     if types[6] or types[9] and class == "ROGUE" or types[11] or types[12] then add(Search.Query("vendor")) end
     return cache.capabilities
 end
+
+function catalogCache.ResolveGuideIcon(fact, target)
+    local common = NS.Internal.GuidePresentation
+    if fact.recipeID then
+        return common.KnownProfessionServiceIcon(common.Profession(fact.skillID, fact.recipeID), target, true)
+    end
+    if fact.action ~= "N" or fact.hasGuideLinks or fact.useItemID or fact.lootItemID or fact.titleItemID then return end
+    local npcID = #fact.npcIDs == 1 and fact.npcIDs[1] or fact.trainerNPC
+    if not npcID or not (fact.titleSpellID or fact.skillID) then return end
+    if catalogCache.lastTrainerFact ~= fact or not catalogCache.trainers
+        or catalogCache.root ~= rawget(_G, "DugisWorldMapTrackingPoints")
+        or catalogCache.collected ~= rawget(_G, "CollectedWorldMapTrackingPoints_v2")
+        or catalogCache.generation ~= Search.Generation() then
+        GetCapabilities(true)
+        catalogCache.lastTrainerFact = fact
+    end
+    local evidence = catalogCache.trainers and catalogCache.trainers[npcID]
+    local profession = common.Profession(fact.skillID, fact.titleSpellID)
+    if profession then
+        if evidence and evidence[profession] or fact.titleSpellID and common.IsKnownTrainer(npcID) then
+            return common.ProfessionIcon(profession)
+        end
+        return common.KnownProfessionServiceIcon(profession, target, false, npcID)
+    end
+    if evidence and evidence.riding and common.TrainingSpellIcon(fact.titleSpellID) == "npc_trainer_riding" then
+        return "npc_trainer_riding"
+    end
+    local class = fact.titleSpellID and Search.PlayerClass()
+    if class and evidence and evidence[class] then return common.ClassTrainerIcon(class) end
+end
+
 local function GetNearestOptions()
     if not Search.GetCapabilities("dugi") then return noOptions end
     return catalogCache.options

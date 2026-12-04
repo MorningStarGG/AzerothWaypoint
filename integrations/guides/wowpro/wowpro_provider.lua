@@ -186,6 +186,35 @@ local function ExtractNativeTarget(WoWPro, guideID, stepIndex, presentation)
         iconHintQuestID = questID,
     }
     NS.Internal.GuidePresentation.SetDestinationContext(target, nil, nil, handoff, questID, title)
+    if not kind then
+        local common = NS.Internal.GuidePresentation
+        local action = WoWPro.action[stepIndex]
+        local spell = WoWPro.spell and WoWPro.spell[stepIndex]
+        local prof = WoWPro.prof and WoWPro.prof[stepIndex]
+        local line = type(prof) == "string" and prof:match("^[^;]+;(%d+)")
+        if action == "=" and type(spell) == "string" then
+            local subject, id = spell:match("^(.-);(%d+)$")
+            local icon = common.TrainingSpellIcon(tonumber(id))
+            -- WoWPro's SPELL tuple names the subject of the learning step.
+            -- An arbitrary recipe is also learnable from books and vendors.
+            if icon and (icon == common.ProfessionIcon(common.Profession(subject)) or icon == "npc_trainer_riding") then
+                target.destinationServiceIcon = icon
+            end
+        elseif action == "=" and WoWPro.recipe then
+            local recipe = tonumber(WoWPro.recipe[stepIndex])
+            if recipe then
+                target.destinationServiceIcon = common.KnownProfessionServiceIcon(
+                common.Profession(tonumber(line), recipe), target)
+            end
+        elseif action == "M" then
+            local craft = WoWPro.craft and WoWPro.craft[stepIndex]
+            local recipe = type(craft) == "string" and craft:match("^(%d+)")
+            if recipe then
+                target.destinationServiceIcon = common.KnownProfessionServiceIcon(
+                common.Profession(tonumber(line), tonumber(recipe)), target, true)
+            end
+        end
+    end
     return target, false
 end
 

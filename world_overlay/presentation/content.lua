@@ -1101,6 +1101,24 @@ local function ResolveGossipIconSpec(typeKey)
     return resolved
 end
 
+local destinationServiceSpecs = {}
+local function ResolveDestinationServiceSpec(key)
+    local resolved = destinationServiceSpecs[key]
+    if resolved ~= nil then return resolved or nil end
+    if GOSSIP_ICON_TYPE_DEFS and GOSSIP_ICON_TYPE_DEFS[key] then
+        resolved = ResolveGossipIconSpec(key)
+    else
+        resolved = ICON_SPECS[key]
+    end
+    local getAtlas = C_Texture and C_Texture.GetAtlasInfo
+    if resolved and resolved.atlas and type(getAtlas) == "function" then
+        local ok, info = pcall(getAtlas, resolved.atlas)
+        if not ok or not info then resolved = nil end
+    end
+    destinationServiceSpecs[key] = resolved or false
+    return resolved
+end
+
 local function ResolveSnapshotIconSpec(contentSnapshot)
     if type(contentSnapshot) ~= "table" then
         return nil
@@ -1117,6 +1135,9 @@ local function ResolveSnapshotIconSpec(contentSnapshot)
     end
 
     local iconHintKind = type(contentSnapshot.iconHintKind) == "string" and contentSnapshot.iconHintKind or nil
+    if iconHintKind and iconHintKind == contentSnapshot.destinationServiceIcon then
+        return ResolveDestinationServiceSpec(iconHintKind) or ResolveGuideIconSpec(contentSnapshot)
+    end
     local travelIcon = ResolveTravelIconSpec(iconHintKind)
     if travelIcon then
         return travelIcon

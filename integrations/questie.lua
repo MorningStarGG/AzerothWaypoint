@@ -123,6 +123,22 @@ function Data.GetEntityName(kind, entity)
     return name
 end
 
+local trainerCache = {}
+function Data.IsTrainer(npcID)
+    if not ID(npcID) then return end
+    local db = Database()
+    local flags = db and db.Enum and db.Enum.npcFlags
+    local trainer = flags and flags.TRAINER
+    if type(trainer) ~= "number" or not bit or not bit.band then return end
+    if trainerCache.db == db and trainerCache.npcID == npcID then return trainerCache.result end
+    Data.counters.queries = Data.counters.queries + 1
+    local value = Call(db.Npc, "Get", npcID, "npcFlags")
+    if type(value) == "number" and not (issecretvalue and issecretvalue(value)) then
+        trainerCache.db, trainerCache.npcID, trainerCache.result = db, npcID, bit.band(value, trainer) ~= 0
+        return trainerCache.result
+    end
+end
+
 NS.Internal.QuestData.Register("questie", Data)
 
 -- ============================================================
@@ -220,7 +236,12 @@ local function Install()
             table.insert(db.l10n.onLocaleChanged, function() Request() end)
         end
         for _, key in ipairs({ "ApplyRegisteredCorrections", "SetCorrection", "RegisterRuntimeCorrection" }) do
-            if type(db[key]) == "function" then hooksecurefunc(db, key, function() Request() end) end
+            if type(db[key]) == "function" then
+                hooksecurefunc(db, key, function()
+                    trainerCache.db = nil
+                    Request()
+                end)
+            end
         end
     end
 end
