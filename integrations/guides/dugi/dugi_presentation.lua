@@ -561,6 +561,7 @@ local function SelectInstructions(fact, title)
                 if not seen[key] then
                     seen[key] = true
                     tips[#tips + 1] = { text = text, kind = "tip", status = "passive",
+                        purpose = (npcOnly or fact.hasGuideLinks or fact.semantic == "travel" or fact.semantic == "learn") and "instruction" or nil,
                         colorRole = npcOnly and "npc" or "note", action = npcOnly and "talk" or "note", useFullHeight = true }
                 end
             end
@@ -596,11 +597,41 @@ local function ResolveFacts(fact, dugi)
         nil, fact.index, semantics)
     local complete = fact.state == "C" or fact.state == "X"
     for _, tip in ipairs(tips) do if complete then tip.status = fact.state == "X" and "skipped" or "complete" end end
+    local contact, viewerTips
+    if (fact.action == "A" or fact.action == "T") and #fact.npcIDs == 1 and #fact.objectIDs == 0 and fact.npcName then
+        -- Dugi appends its handoff NPC to GetQuestDescription. A target
+        -- tag alone can also identify a mob mentioned in the instructions.
+        local label = "Talk to " .. fact.npcName
+        local suffix = " (" .. fact.npcName .. ")"
+        local described = fact.description and fact.description:sub(-#suffix) == suffix
+        for _, tip in ipairs(tips) do
+            if Common.IsQuestContactLine(tip.text, fact.semantic, fact.npcName) then described = true end
+        end
+        if described then
+            contact = Common.QuestContactHeading(label, fact.npcIDs[1], fact.x and fact.y and fact.mapID, fact.x, fact.y)
+            viewerTips = {}
+            for _, tip in ipairs(tips) do
+                if not Common.IsQuestContactLine(tip.text, fact.semantic, fact.npcName) then viewerTips[#viewerTips + 1] = tip end
+            end
+        end
+    end
     local rows = Common.GroupTipRows({ {
         text = title, status = fact.state == "X" and "skipped" or complete and "complete" or "incomplete", kind = "goal",
-        action = fact.semantic, questID = fact.questID, useFullHeight = true, tips = tips,
+        action = fact.semantic, questID = fact.questID, useFullHeight = true, tips = viewerTips or tips,
         tooltipKind = fact.recipeID and "spell" or fact.tooltipItem and "item", tooltipID = fact.recipeID or fact.tooltipItem,
     } })
+    -- Keep details stripped from the compact row (including coordinates).
+    -- Individual paragraphs can be compared with the instructions on screen.
+    if fact.fullNote then
+        local full = {}
+        for paragraph in (fact.fullNote .. "\n\n"):gmatch("(.-)\n%s*\n") do
+            if paragraph ~= "" and not (contact and Common.IsQuestContactLine(paragraph, fact.semantic, fact.npcName)) then
+                full[#full + 1] = { text = paragraph, purpose = "detail", kind = "tip", status = "passive" }
+            end
+        end
+        if #full > 0 then rows[1].hoverTips = full end
+    end
+    if contact then table.insert(rows, 1, contact) end
     AppendSkillRank(rows, dugi, fact.skillID, fact.requiredRank)
     if fact.optionalSkillID ~= fact.skillID or fact.optionalRank ~= fact.requiredRank then
         AppendSkillRank(rows, dugi, fact.optionalSkillID, fact.optionalRank)
@@ -614,7 +645,6 @@ local function ResolveFacts(fact, dugi)
         semanticKind = kind, semanticTravelType = travel, questID = fact.questID,
         objectiveIndex = fact.objectiveIndex, ownerStepIndex = fact.index,
         rows = rows, facts = fact, snapshot = snapshot, fullNote = fact.fullNote,
-        tooltipTips = fact.fullNote and { { text = fact.fullNote, status = "passive", kind = "tip", action = "note" } } or nil,
         titleSource = titleReason, contextSource = context and "authored_instruction" or "none",
         suppressionReason = suppression, actionReason = fact.actionReason,
     }

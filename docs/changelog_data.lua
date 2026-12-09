@@ -2,20 +2,96 @@ local NS = _G.AzerothWaypointNS
 
 NS.CHANGELOG_DATA = {
     {
+        version = "5.2.0",
+        sections = {
+            {
+                title = "Beeline (WoW Forever)",
+                entries = {
+                    { text = "Added a Tracker Viewer for Beeline's adaptive leveling routes, with progress, upcoming steps, notes, and supported quest-item and targeting buttons.",                                                                                                                                        level = 1 },
+                    { text = "Use **Preview This Step** to look ahead without changing guide progress, **Do This Step** to ask Beeline to follow that step, or **Return to Active Step** to leave the preview. Right-click a step for **Why This Step?**, **Show on Map**, and Beeline's complete, skip, or undo actions.", level = 1 },
+                    { text = "Beeline side trips, such as class quests, can be started with **Do It Now** or dismissed. **Back to Plan** returns to the main leveling route. The guide menu can also show nearby hand-ins, dungeon details, and reasons for changing zones when Beeline provides them.",                    level = 1 },
+                }
+            },
+            {
+                title = "AuroraGuide (WoW Forever)",
+                entries = {
+                    { text = "Added a Tracker Viewer for AuroraGuide, with progress, upcoming steps, notes, and supported quest-item and targeting buttons.",                                                                                                                                                                                                             level = 1 },
+                    { text = "Use **Choose Quest** to pin a visible recommendation or open the full **Leveling Plan**. You can also select **Guide to This Quest** from a quest row. **Resume Automatic Guidance** clears the pinned quest and returns to automatic ordering.",                                                                                           level = 1 },
+                    { text = "Hover over recommendations to see their reasons, locations, and available quest details. Progress reflects completed quests, while AuroraGuide's **Preview** setting determines how many upcoming steps appear in the Tracker Viewer. **Compact** at the top of AuroraGuide's window shows only the current recommendation in both views.", level = 1 },
+                    { text = "Use **Navigation Compatibility** to review AuroraGuide's arrow, automatic waypoint, and tracker visibility settings.",                                                                                                                                                                                                                      level = 1 },
+                }
+            },
+            {
+                title = "Guide Flights and Navigation Compatibility",
+                entries = {
+                    { text = "If the selected Travel Planner recommends walking but the active guide calls for a flight, AWP can direct you to a known flight master, suggest a closer departure, and check the available flights before boarding. If the requested flight is unavailable, AWP replans toward the guide's destination.",                                  level = 1 },
+                    { text = "**Auto Take Flight Paths** can automatically take a guide-requested flight after verifying its departure and fare. **Exact** requires a confirmed flight node, **Strong** can also use a unique destination-name match. Hold Alt or Shift to choose the flight manually.",                                                                  level = 1 },
+                    { text = "When another guide manages automatic flights, AWP highlights the intended destination instead of selecting the flight itself.",                                                                                                                                                                                                             level = 1 },
+                    { text = "**Navigation Compatibility** now groups automatic flight settings for supported guides. While AWP controls navigation, Polestar and Beeline pause their own automatic flight selection. Beeline also pauses its automatic flight-map opening through flight-master dialogue. Their saved preferences resume when AWP releases navigation.", level = 1 },
+                    { text = "Fixed a startup error caused by registering an unavailable flight-path event. Newly learned flight paths can also update a guide's departure options.",                                                                                                                                                                                     level = 1 },
+                }
+            },
+            {
+                title = "Mapzeroth 1.8.0 and 2.5.0",
+                entries = {
+                    { text = "Selecting a result from Mapzeroth's **Quick Search** now hands the trip to AWP when AWP controls navigation. That trip uses Mapzeroth for route planning without changing your preferred Travel Planner.",                                                level = 1 },
+                    { text = "On WoW Forever, **Search Nearby** can use Mapzeroth's trainer-rank data to find someone who teaches your next profession rank. Eligible books and quest sources remain available when they teach that rank and your character meets their requirements.", level = 1 },
+                    { text = "Fixed destinations near zone boundaries so Mapzeroth quests and waypoints retain a single arrival point, along with their original names and quest details.",                                                                                             level = 1 },
+                }
+            },
+            {
+                title = "Tracker Viewer Improvements",
+                entries = {
+                    { text = "Quest pickups and turn-ins now group related quests beneath their known contact, followed by directions and notes. Consecutive quests for the same visit can share a heading, while separate visits remain distinct.",                                                                                          level = 1 },
+                    { text = "New **Tracker Viewer > Inline Guidance** options let you control whether short notes and tips appear directly in the Viewer or in tooltips. Beeline, AuroraGuide, and Polestar also have warning options, AuroraGuide and Polestar have recommendation-reason options. These settings are enabled by default.", level = 1 },
+                    { text = "Hover over a row, or focus it with a controller, to read tooltips that organize warnings, tips, details, and recommendation reasons. Zygor can show its own goal tooltips, APR can show live quest details and objective counts, and RestedXP, Dugi, and Polestar can provide additional guide notes.",         level = 1 },
+                    { text = "**Polestar:** Quest-item buttons remain available in the Tracker Viewer and Guide Actions even when Polestar's native window is hidden. Eligible goals also offer **Next Target** and **Next Spawn Spot** on right-click.",                                                                                     level = 1 },
+                    { text = "**QuestieRouter:** Skip a single quest from its row or all quests from a grouped task heading. Restore quests from the guide dropdown and add notes from the task menu. Map previews for current and upcoming tasks preserve the active waypoint and route in QuestieRouter and Beeline.",                      level = 1 },
+                    { text = "Fixed a case where actions from an open Tracker Viewer menu could affect a different step if the guide advanced before the action was selected.",                                                                                                                                                               level = 1 },
+                }
+            },
+            {
+                title = "Controller and UI Compatibility",
+                entries = {
+                    { text = "On WoW Forever, fixed controller errors when focus moves across restricted Blizzard controls, such as trade money fields. AWP now also checks the current selection before restoring guide focus or displaying action hints after a menu closes.", level = 1 },
+                    { text = "Settings preview captions now use the full preview-column width, so longer names such as QuestieRouter fit beneath narrow screenshots. Updated in-game Help for Beeline, AuroraGuide, and the new Tracker Viewer options.",                        level = 1 },
+                }
+            },
+            {
+                title = "World Overlay and Waypoint Queues",
+                entries = {
+                    { text = "Improved World Overlay handling when Blizzard restricts navigation distance or screen-position information, including in battlegrounds. Verified waypoints can still appear even when a distance label is unavailable.",                         level = 1 },
+                    { text = "With DaylightUI 2.8 in, the waypoint queue opens beside the map and preserves the selected quest-log tab when not using a controller, even when DaylightUI temporarily hides its journal to display another addon's panel.",                     level = 1 },
+                    { text = "Adjusted the world map's **Waypoint Queues** tab to avoid overlapping neighboring clickable or hover-sensitive controls, including transparent **Quests** and **Map Legend** tabs and Spoken's map button, in both mouse and controller modes.", level = 1 },
+                }
+            },
+            {
+                title = "Performance",
+                entries = {
+                    { text = "AWP now starts each Travel Planner integration when its addon loads. Loading an unrelated addon no longer prompts AWP to recheck planners, guide actions, or the world map tab.",                                                                                                                                      level = 1 },
+                    { text = "Waypoint queues reuse unchanged route steps and TomTom pins. Moving around within the final waypoint's arrival radius no longer triggers repeated arrival updates. Leaving the area and returning still registers a new arrival.",                                                                                     level = 1 },
+                    { text = "Tracker Viewers stay docked as guide progress changes and can update objective counts in place. When combat starts, AWP skips the extra redraw for guides that have no inline action buttons to hide. Click protection on Blizzard quest headers also reuses its existing buttons while those headers stay in place.", level = 1 },
+                    { text = "On WoW Forever with a controller, the **Waypoint Queues** tab remembers nearby map buttons and checks for moved buttons in small batches. It also picks up tabs created after the map opens.",                                                                                                                         level = 1 },
+                    { text = "The **Integrations** Help page builds its list the first time you open it, reducing work at login.",                                                                                                                                                                                                                   level = 1 },
+                }
+            },
+        },
+    },
+    {
         version = "5.1.2",
         sections = {
             {
                 title = "Guide Destination Icons",
                 entries = {
-                    { text = "On Retail and WoW Forever, the World Overlay shows the matching class, profession, or riding icon when a guide step identifies its trainer. On Retail, steps that lead to a known profession workshop can show its workshop icon.", level = 1 },
-                    { text = "The icon updates when the guide moves to a different action at the same location. Quest objectives and travel legs keep their own icons. AWP uses the guide icon when it cannot identify the service.",                             level = 1 },
+                    { text = "The World Overlay will now properly show the matching class, profession, or riding icon when a guide step identifies its trainer. Steps that lead to a known profession workshop can show its workshop icon.", level = 1 },
+                    { text = "The icon updates when the guide moves to a different action at the same location. Quest objectives and travel legs keep their own icons. AWP uses the guide icon when it cannot identify the service.",        level = 1 },
                 }
             },
             {
                 title = "Kaliel's Tracker",
                 entries = {
                     { text = "**Navigation Compatibility** can turn off Kaliel's optional TomTom integration so AWP can manage waypoints while your guides stay docked in Kaliel's Tracker. The change applies after a reload.", level = 1 },
-                    { text = "Docked guides attach when Kaliel's Tracker finishes loading and stay in their configured order when you reorder Kaliel's own tracker sections.",                                                   level = 1 },
+                    { text = "Docked guides now attach when Kaliel's Tracker finishes loading and will stay in their configured order when you reorder Kaliel's own tracker sections.",                                          level = 1 },
                 }
             },
             {

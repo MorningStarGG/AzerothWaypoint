@@ -77,7 +77,7 @@ for _, client in ipairs({ "retail", "forever" }) do
     f.NS.ResolveGuideContentSnapshot = function() return { semanticKind = "guide" } end
     local classNPC = client == "forever" and tonumber(z.NPCData.raw.ClassShaman:match("(%d+)="))
     local goal = client == "retail" and { action = "create", skill = "Alchemy" } or
-    { action = "trainer", npcid = classNPC }
+        { action = "trainer", npcid = classNPC }
     z.CurrentStep = { goals = { goal } }
     local getClass = UnitClass
     UnitClass = function() return "Shaman", "SHAMAN" end
@@ -128,7 +128,17 @@ end
 dugi.Modules.WorldMapTracking.GetDistance = function() error("Catalog calculated distance") end
 for _, client in ipairs({ "retail", "forever" }) do
     local env = {}
-    local data = assert(loadfile(path(client, "DugisGuideViewerZ/WorldMapTrackingPoints.lua")))
+    local toc = assert(io.open(path(client, "DugisGuideViewerZ/DugisGuideViewerZ.toc"), "r"))
+    local entry
+    for line in toc:lines() do
+        if line:match("WorldMapTrackingPoints%.lua%s*$") then
+            entry = line:match("^%s*(.-)%s*$"); break
+        end
+    end
+    toc:close()
+    assert(entry, "Missing Dugi tracking catalog in " .. client .. " manifest")
+    local file = entry:gsub("%[Game%]", client == "forever" and "Camelot" or "Mainline"):gsub("\\", "/")
+    local data = assert(loadfile(path(client, "DugisGuideViewerZ/" .. file)))
     setfenv(data, setmetatable(env, { __index = _G }))()
     _G.DugisWorldMapTrackingPoints = assert(env.DugisWorldMapTrackingPoints)
     _G.CollectedWorldMapTrackingPoints_v2 = { Horde = { [1412] = {} } }
@@ -154,10 +164,14 @@ setfenv(chunk, { L = setmetatable({}, { __index = function(_, key) return key en
 local loaded, installed, enabled, finds, loads = false, true, true, 0, 0
 C_AddOns = { DoesAddOnExist = function() return installed end }
 NS.IsAddonEnabledForCurrentCharacter = function() return enabled end
-r.Codex = { IsLoaded = function() return loaded end, Load = function()
-    loads = loads + 1; error("Catalog loaded the Codex")
-end }
-r.Compat.GetPlayerInfo = function() return { class = "ROGUE", faction = "Horde", level = 20 } end
+r.Codex = {
+    IsLoaded = function() return loaded end,
+    Load = function()
+        loads = loads + 1; error("Catalog loaded the Codex")
+    end
+}
+local playerInfo = { class = "ROGUE", faction = "Horde", level = 20 }
+r.Compat.GetPlayerInfo = function() return playerInfo end
 r.Compat.SKILL_LINES = { alchemy = 171, ["first aid"] = 129 }
 r.Nav.nearby = {
     KINDS = chunk(),
@@ -196,9 +210,9 @@ r.Engine.GetGuide().steps = { [step] = { goals = { training } } }
 wp.goalIndex, wp.map, wp.x, wp.y = 1, trainer.map, trainer.x, trainer.y
 local row = r.Engine.GetStepView(step).goals[1]
 row.t, row.npc, row.npcName, row.quest = training.t, trainer.npc, trainer.npcName, nil
-r.Compat.GetPlayerInfo = function() return { class = trainer.classes[1] } end
+playerInfo = { class = trainer.classes[1] }
 fixture.fire("STEP_CHANGED"); fixture.drain()
 local target = fixture.provider.extractTarget()
 assert(target.destinationServiceIcon == "gossip_shaman" and target.mapID == trainer.map)
 print(
-"Installed service metadata, class identity, Dugi collection caching and Polestar demand-loaded capabilities passed")
+    "Installed service metadata, class identity, Dugi collection caching and Polestar demand-loaded capabilities passed")

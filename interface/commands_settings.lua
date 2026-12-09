@@ -67,7 +67,8 @@ local function usage()
     NS.Msg("       /awp questclear on|off|toggle")
     NS.Msg("       /awp addontakeover on|off|toggle|status")
     NS.Msg("       /awp addontakeover allowlist|blocklist add|remove|list|clear <addon>")
-    NS.Msg("       /awp zygor|dugi|rxp|polestar|apr|wowpro|questierouter <action> (use <provider> help for controls)")
+    NS.Msg(
+        "       /awp zygor|dugi|rxp|polestar|apr|wowpro|questierouter|beeline|auroraguide <action> (use <provider> help for controls)")
     NS.Msg("       /awp <provider> viewer on|off|toggle|status")
     NS.Msg("       /awp <provider> native show|hide|toggle|status")
     NS.Msg("       /awp minimap show|hide|toggle|reset|status")
@@ -684,7 +685,7 @@ local function handleStatus()
     for _, definition in ipairs(C.GUIDE_PROVIDERS) do
         local provider = NS.GetGuideTargetProvider(definition.key)
         if provider and provider.isLoaded() then
-            if definition.key == "apr" or definition.key == "wowpro" or definition.key == "questierouter" then
+            if definition.sourceViewer then
                 local viewer = NS["Get" .. definition.suffix .. "TrackerViewerStatus"]()
                 NS.Msg(definition.label .. " Viewer:", viewer.enabled and "on" or "off", "state:", viewer.state,
                     "attached:", tostring(viewer.attached), "host:", viewer.host,

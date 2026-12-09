@@ -7,7 +7,6 @@
 -- scroll position before building the next view.
 
 local NS                     = _G.AzerothWaypointNS
-local C                      = NS.Constants
 NS.Internal.Interface        = NS.Internal.Interface or {}
 NS.Internal.Interface.canvas = NS.Internal.Interface.canvas or {}
 local M                      = NS.Internal.Interface.canvas
@@ -153,8 +152,7 @@ end
 
 local function AnchorPreviewDescription(frame)
     previewDesc:ClearAllPoints()
-    previewDesc:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 0, -8)
-    previewDesc:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", 0, -8)
+    previewDesc:SetPoint("TOP", frame, "BOTTOM", 0, -8)
 end
 
 local function ApplyPreviewTexture(imagePath, nativeW, nativeH)
@@ -1323,6 +1321,7 @@ function M.Create()
     previewImage:SetPoint("BOTTOMRIGHT", previewBorder, "BOTTOMRIGHT", -1, 1)
 
     previewDesc = previewColumn:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+    previewDesc:SetWidth(PREVIEW_W - 2 * PAD)
     AnchorPreviewDescription(previewBorder)
     previewDesc:SetJustifyH("CENTER")
     previewDesc:SetJustifyV("TOP")

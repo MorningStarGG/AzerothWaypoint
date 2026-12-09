@@ -22,7 +22,7 @@ local function setup(client, scenario)
     ns.RegisterExternalWaypointSource = noop
     ns.GetPlayerWaypointDistance = function() return 1000 end
     ns.GetPlayerMapID = function() return map end
-    ns.Signature = function(m, px, py) return table.concat({m, px, py}, ":") end
+    ns.Signature = function(m, px, py) return table.concat({ m, px, py }, ":") end
     ns.GetTime = function() return 0 end
     ns.After = C_Timer.After
     ns.GetZygorPointer = noop
@@ -54,20 +54,34 @@ local function setup(client, scenario)
         IsQuestFlaggedCompleted = function(id) return state(id) == "rewarded" end,
         GetQuestObjectives = function(id)
             local objective = scenario.stop.objective
-            if objective and state(id) == "active" then return { { text = objective.text, finished = objective.done == true,
-                numFulfilled = objective.have or 0, numRequired = objective.need or 1 } } end
+            if objective and state(id) == "active" then
+                return { {
+                    text = objective.text,
+                    finished = objective.done == true,
+                    numFulfilled = objective.have or 0,
+                    numRequired = objective.need or 1
+                } }
+            end
             return {}
         end,
     }
     local dialogQuest, gossip = scenario.stop.dialog, scenario.stop.gossip or scenario.stop.dialog ~= nil
-    local offered = {}
+    local offered, active = {}, {}
     for _, quest in ipairs(scenario.stop.quests) do
-        if quest.state == "available" then offered[#offered + 1] = { questID = quest.id, title = quest.name } end
+        if quest.state == "available" then
+            offered[#offered + 1] = { questID = quest.id, title = quest.name }
+        elseif quest.state == "ready" or quest.state == "active" then
+            active[#active + 1] = { questID = quest.id, title = quest.name, isComplete = quest.state == "ready" }
+        end
     end
-    _G.C_GossipInfo = { GetAvailableQuests = function()
-        if gossip then return offered end
-        return {}
-    end }
+    _G.C_GossipInfo = {
+        GetAvailableQuests = function()
+            return gossip and offered or {}
+        end,
+        GetActiveQuests = function()
+            return gossip and active or {}
+        end
+    }
     _G.GetQuestID = function() return dialogQuest end
     local turninDialog = scenario.stop.kind == "turnin"
     _G.QuestFrame = { DetailPanel = { IsShown = function() return dialogQuest ~= nil and not turninDialog end } }
@@ -88,13 +102,21 @@ local function setup(client, scenario)
     load("bridge/routing/guide")
     load("bridge/routing/presentation")
     load("bridge/routing/queues/projection")
-    local overlay = { Config = {}, overlay = {}, target = {}, arrival = {}, questIconCache = {},
-        questSubtextCache = {}, fontStringTextCache = {}, settingsSnapshot = {},
+    local overlay = {
+        Config = {},
+        overlay = {},
+        target = {},
+        arrival = {},
+        questIconCache = {},
+        questSubtextCache = {},
+        fontStringTextCache = {},
+        settingsSnapshot = {},
         ResolveQuestType = function(id)
             local status = state(id)
             local icon = status == "ready" and "Complete" or status == "active" and "Incomplete" or "Available"
             return "Default", icon
-        end }
+        end
+    }
     ns.Internal.WorldOverlay = overlay
     load("world_overlay/assets/icons")
     load("world_overlay/presentation/content")
@@ -107,6 +129,12 @@ local function setup(client, scenario)
         if ns.MarkGuideResolverDialogDirty then ns.MarkGuideResolverDialogDirty("QUEST_FINISHED") end
         frame.Flush()
     end
+    local function openGossip()
+        dialogQuest, gossip = nil, true
+        selection.OnDialogEvent("GOSSIP_SHOW")
+        if ns.MarkGuideResolverDialogDirty then ns.MarkGuideResolverDialogDirty("GOSSIP_SHOW") end
+        frame.Flush()
+    end
     local function openDialog(id)
         assert(questLog[id], "Unknown dialog quest")
         dialogQuest, gossip = id, true
@@ -115,17 +143,37 @@ local function setup(client, scenario)
         if ns.MarkGuideResolverDialogDirty then ns.MarkGuideResolverDialogDirty("quest_opened") end
         frame.Flush()
     end
-    return { NS = ns, settings = frame.db, flush = frame.Flush, load = load, map = map, x = x, y = y,
-        closeDialog = closeDialog, openDialog = openDialog, authority = { authority = "guide" }, frame = frame }
+    return {
+        NS = ns,
+        settings = frame.db,
+        flush = frame.Flush,
+        load = load,
+        map = map,
+        x = x,
+        y = y,
+        closeDialog = closeDialog,
+        openDialog = openDialog,
+        openGossip = openGossip,
+        authority = { authority = "guide" },
+        frame = frame
+    }
 end
 
 local function publish(f, target, travelTitle)
     local ns = f.NS
     local authority = f.authority
     ns.SetGuideRouteTarget(authority, target, target.guideProvider)
-    local carrier = { authority = authority, source = "guide", kind = "guide",
-        routeLegKind = "destination", title = target.title, sig = ns.Signature(target.mapID, target.x, target.y),
-        finalMapID = target.mapID, finalX = target.x, finalY = target.y }
+    local carrier = {
+        authority = authority,
+        source = "guide",
+        kind = "guide",
+        routeLegKind = "destination",
+        title = target.title,
+        sig = ns.Signature(target.mapID, target.x, target.y),
+        finalMapID = target.mapID,
+        finalX = target.x,
+        finalY = target.y
+    }
     if travelTitle then
         carrier.kind, carrier.routeLegKind, carrier.routeTravelType = "route", "carrier", "portal"
         carrier.title = travelTitle

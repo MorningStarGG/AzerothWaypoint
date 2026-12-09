@@ -200,6 +200,29 @@ local target = providers.polestar.extractTarget()
 check(target.x == 0 and target.y == 0.005, "Zero/sub-one-percent coordinates changed")
 check(target.title == "Accept 'The Journal'" and target.subtext == "Talk to Leona", "Quest/context ownership lost")
 check(selected == "dugi", "Passive load stole authority")
+do
+    local read = providers.polestar.getFlightInstruction
+    local native = { t = "fly", node = 42, location = "Fixture Landing" }
+    guide.steps = { { goals = { native } } }
+    local owner, id, name = read(target)
+    check(owner == native and id == 42 and name == "Fixture Landing", "Lost the authored landing")
+    check(not read({ guideStepIdentity = "another goal" }), "An inactive waypoint supplied a ticket")
+    native.t = "accept"
+    local nav = Polestar.Nav
+    local oldTarget, oldRoute, oldWorld = nav.GetTarget, nav.GetRoute, nav.GetTargetWorld
+    local finish = { c = 1, wx = 5, wy = 9 }
+    local legs = { { kind = "walk" }, { kind = "fly", to = { id = 42 } }, { kind = "walk", to = finish } }
+    nav.GetTarget = function() return wp end
+    nav.GetRoute = function() return legs, 1 end
+    nav.GetTargetWorld = function() return 1, 5, 9 end
+    check(select(2, read(target)) == 42, "Missed native flight toward the current goal")
+    finish.wy = 10
+    check(not read(target), "Old native itinerary supplied a ticket for the next goal")
+    finish.wy, legs[1].kind = 9, "portal"
+    check(not read(target), "Guide flight bypassed a portal")
+    nav.GetTarget, nav.GetRoute, nav.GetTargetWorld = oldTarget, oldRoute, oldWorld
+    guide.steps = nil
+end
 goals[1].status = "done"
 API.Schedule("STEP_UPDATED"); drain()
 check(providers.polestar.extractTarget() == nil, "Completed native owner retained navigation")
@@ -225,7 +248,7 @@ check(
 local saved = NS.manual
 check(
     not NS.Internal.ServiceSearch.Request(
-    { service = "trainer", profession = "engineering", label = "Engineering Trainer" }, "polestar")
+        { service = "trainer", profession = "engineering", label = "Engineering Trainer" }, "polestar")
     and NS.manual == saved and searchCalls == 1, "Unknown profession was broadened to a generic trainer")
 check(not NS.Internal.ServiceSearch.Request({ service = "workshop", label = "Workshop" }, "polestar")
     and searchCalls == 1, "Unsupported workshop ran another search")

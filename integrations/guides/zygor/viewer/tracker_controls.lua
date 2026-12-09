@@ -125,6 +125,17 @@ local function ShowContextMenu(anchorFrame, interaction)
     end
     if not parent then parent = _G.UIParent end
 
+    local z = Shared.GetZygor()
+    local guide, step = z and z.CurrentGuide, z and z.CurrentStep
+    local function Current(fn)
+        return function()
+            if z and Shared.GetZygor() == z and guide and z.CurrentGuide == guide and z.CurrentStep == step then
+                fn()
+            elseif NS.Msg then
+                NS.Msg("Zygor's step changed. Open its menu again.")
+            end
+        end
+    end
     NS.Internal.Menus.CreateContextMenu(parent, function(_, root)
         root:SetTag("MENU_AWP_ZYGOR_TRACKER")
         root:CreateTitle("Zygor Tracker Viewer")
@@ -138,9 +149,9 @@ local function ShowContextMenu(anchorFrame, interaction)
             end
         end)
         root:CreateButton("Open Guide Picker", function() Shared.OpenZygorGuidePicker() end)
-        root:CreateButton("Clear Current Guide", function() ClearZygorGuide() end)
-        root:CreateButton("Skip This Step", function() ZygorSkip() end)
-        root:CreateButton("Previous Step", function() ZygorPrev() end)
+        root:CreateButton("Clear Current Guide", Current(ClearZygorGuide))
+        root:CreateButton("Skip Current Step", Current(ZygorSkip))
+        root:CreateButton("Previous Step", Current(ZygorPrev))
 
         local settings = type(NS.GetGuideTrackerViewerSettings) == "function"
             and NS.GetGuideTrackerViewerSettings("zygor") or {}

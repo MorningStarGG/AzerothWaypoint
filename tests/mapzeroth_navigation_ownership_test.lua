@@ -13,7 +13,8 @@ NS.IsExplicitUserSupertrack = function() return false end
 NS.Log = function() end
 NS.ReadWaypointCoords = function(point) return point.mapID or point.map, point.x, point.y end
 NS.ClearPendingGuideTakeover = function() end
-NS.BuildRouteMeta = function(identity, opts) return { identity = identity, backendOverride = opts and opts.backendOverride } end
+NS.BuildRouteMeta = function(identity, opts) return { identity = identity, backendOverride = opts and
+    opts.backendOverride } end
 NS.BuildQuestIdentity = function(questID, _, _, _, fields)
     fields.kind, fields.questID = "quest", questID
     return fields
@@ -49,8 +50,8 @@ assert(loadfile("bridge/takeovers/tomtom_bridge_quest_takeover.lua"))()
 assert(loadfile("bridge/routing/backends/mapzeroth.lua"))()
 local backend = NS.RoutingBackend_Mapzeroth
 MapzerothAddon = nil
-backend.Initialize()
-assert(backend._eventFrame.events.ADDON_LOADED, "Mapzeroth may load after AWP")
+f.event("PLAYER_LOGIN")
+assert(not backend._eventFrame, "An absent Mapzeroth created gameplay listeners")
 
 local active, shown, askWaypointRoute = true, true, true
 local nativeStarts, stops, offers, nativeClicks = 0, 0, 0, 0
@@ -85,8 +86,11 @@ MapzerothAddon = {
             end
         end,
         OnQuestChanged = function(self)
-            if questMode == "ask" then self:ShowQuest({questID=followedQuestID})
-            elseif questMode == "on" then MapzerothAddon.Panel:RouteToQuest(followedQuestID) end
+            if questMode == "ask" then
+                self:ShowQuest({ questID = followedQuestID })
+            elseif questMode == "on" then
+                MapzerothAddon.Panel:RouteToQuest(followedQuestID)
+            end
         end,
         ShowQuest = function(_, entry) questOffer = entry.questID end,
         IsQuestShown = function() return questOffer ~= nil end,
@@ -95,7 +99,9 @@ MapzerothAddon = {
             questOffer = nil
             if choice == "route" then MapzerothAddon.QuestArrow.Route(questID) end
         end,
-        Hide = function() shown = false; questOffer = nil end,
+        Hide = function()
+            shown = false; questOffer = nil
+        end,
         Settle = function() seen = waypoint end,
     },
     QuestArrow = {
@@ -109,7 +115,7 @@ assert(loadfile("tests/mapzeroth_navigation_fixture.lua"))()(MapzerothAddon)
 local addon = MapzerothAddon
 local nativeStart = addon.Panel.StartRoute
 f.event("ADDON_LOADED", "UnrelatedAddon")
-assert(addon.Panel.StartRoute == nativeStart)
+assert(addon.Panel.StartRoute == nativeStart and not backend._eventFrame)
 f.combat = true
 f.event("ADDON_LOADED", "Mapzeroth")
 assert(not active and not shown and stops == 1, "AWP must stop a native trip and dismiss its offer on takeover")
@@ -165,7 +171,7 @@ prompt:OnQuestChanged()
 local follow = assert(routeRequests[4])
 assert(follow.meta.backendOverride == "mapzeroth" and follow.meta.identity.questSource == "supertrack")
 assert(follow.opts == nil and nativeFollowCalls == 0 and NS.GetSelectedBackendID() == "zygor")
-NS.State.routing.pendingManualAuthority = {identity=follow.meta.identity, backendOverride="mapzeroth", mapID=1412, x=.51, y=.65}
+NS.State.routing.pendingManualAuthority = { identity = follow.meta.identity, backendOverride = "mapzeroth", mapID = 1412, x = .51, y = .65 }
 NS.HandleSuperTrackedQuestIDChanged(42)
 assert(#routeRequests == 4, "AWP's watch hook displaced the pending Mapzeroth follow route")
 NS.State.routing.pendingManualAuthority = nil

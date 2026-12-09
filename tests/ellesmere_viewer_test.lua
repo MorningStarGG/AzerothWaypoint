@@ -193,7 +193,8 @@ _G.EllesmereUIQuestTracker = {
     CustomListHeight = function(y) return EllesmereUI._unlockActive and 160 or math.min(24 + y + (y > 0 and 8 or 0), 160) end,
 }
 EllesmereUI.RefreshQuestTrackerRows = function() C_Timer.After(0, function() assert(nativeRefresh)(lastQuestHeight) end) end
-_G.AzerothWaypointNS = { Internal = {} }
+local forever = true
+_G.AzerothWaypointNS = { Internal = {}, IsWoWForever = function() return forever end }
 assert(loadfile("integrations/guides/viewer_custom_host.lua"))()
 assert(loadfile("integrations/guides/viewer_ellesmere.lua"))()
 local host = AzerothWaypointNS.Internal.GuideTrackerViewer.EllesmereHost
@@ -414,6 +415,9 @@ expect(a.usedBlocks[a.blockTemplate].step == nil and not block:IsShown(), "Priva
 expect(a:AcquireFrame(a.blockTemplate) == block, "Private module pool did not reuse its block")
 
 -- Normal host selection: custom Ellesmere > Blizzard, KT still preferred.
+local gw2Selected = false
+local gw2 = { IsSelected = function() return gw2Selected end, RegisterReadyCallback = function() end }
+AzerothWaypointNS.Internal.GuideTrackerViewer.GW2UIHost = gw2
 assert(loadfile("integrations/guides/viewer_host.lua"))()
 local sharedHost = AzerothWaypointNS.Internal.GuideTrackerViewer.Host
 expect(sharedHost.GetHostID() == "ellesmere" and not sharedHost.IsBlizzardHost(), "Custom host selection failed")
@@ -427,6 +431,43 @@ selected = true
 _G.KT_ObjectiveTrackerFrame = create("Frame")
 expect(sharedHost.GetHostID() == "kaliel" and not sharedHost.IsEllesmereHost(), "Ellesmere stole KT host priority")
 _G.KT_ObjectiveTrackerFrame = nil
+
+forever = false
+selected = false
+_G.ObjectiveTrackerFrame, _G.ObjectiveTrackerManager = create("Frame"), {}
+expect(sharedHost.IsBlizzardHost() and sharedHost.GetTrackerFrame() == ObjectiveTrackerFrame
+    and sharedHost.GetManager() == ObjectiveTrackerManager, "Retail skin-only lost Blizzard docking")
+selected = true
+local ready, reason, waiting = sharedHost.GetAttachmentAvailability()
+expect(not ready and not waiting and reason:find("Retail development tracker", 1, true),
+    "Retail development tracker did not report unsupported docking")
+expect(not sharedHost.IsBlizzardHost() and sharedHost.GetTrackerFrame() == nil and sharedHost.GetManager() == nil,
+    "Retail development tracker leaked through to a docking manager")
+local _, status, nativeWarning = sharedHost.GetDockingSupportStatus()
+expect(status == reason and not nativeWarning, "Settings reported the wrong docking status")
+local visibility = AzerothWaypointNS.GetObjectiveTrackerVisibilityStatus()
+expect(visibility.frame == root and visibility.support == reason, "Tracker diagnostics lost the real Retail host")
+
+assert(loadfile("integrations/guides/viewer_controller.lua"))()
+local viewerController = AzerothWaypointNS.Internal.GuideTrackerViewer.CreateViewerController({
+    isEnabled = function() return true end,
+    createModule = function() error("Unsupported tracker allocated a viewer module") end,
+})
+C_Timer.NewTicker = function() error("Unsupported tracker scheduled a retry") end
+local notices = 0
+AzerothWaypointNS.Msg = function(_, message)
+    expect(message == reason, "Docking reported a different failure")
+    notices = notices + 1
+end
+expect(not viewerController:Attach() and not viewerController:Attach() and notices == 1,
+    "Unsupported tracker did not stop cleanly and report once")
+C_Timer.NewTicker, AzerothWaypointNS.Msg = nil, nil
+gw2Selected = true
+expect(sharedHost.GetHostID() == "gw2ui" and sharedHost.GetManager() == gw2,
+    "Retail development tracker blocked an active supported host")
+_G.KT_ObjectiveTrackerFrame = create("Frame")
+expect(sharedHost.GetHostID() == "kaliel", "Retail development tracker changed Kaliel's priority")
+_G.KT_ObjectiveTrackerFrame, gw2Selected, forever = nil, false, true
 
 local originalChildren = replaceMethod(root, "GetChildren", function() error("test frame discovery failure") end)
 expect(not sharedHost.TryRegisterOnce(host, b, target)
@@ -481,6 +522,7 @@ if file then
         BAR_GAP = 6,
         OBJ_IND = 10,
         HEADER_H = 24,
+        HEIGHT_MIN = 100,
         DEF_HEIGHT = 450,
         DEF_WIDTH = 260,
         UNLOCK_KEY = "EQT_Tracker",
@@ -500,7 +542,18 @@ if file then
             itemScrollOffset = scroll:GetVerticalScroll()
         end,
     }, { __index = _G })
-    root.hdrX = 0
+    local function LoadNative(code, name)
+        return setfenv(assert(loadstring(code, name)), environment)()
+    end
+    local defaults = {}
+    for _, name in ipairs({ "AddSections", "SectionsAny", "KeptVisible" }) do
+        defaults[#defaults + 1] = assert(source:match("(function EQT%." .. name .. "%([^\n]+)"),
+            "Installed Forever renderer missing " .. name)
+    end
+    LoadNative(table.concat(defaults, "\n"), "installed Ellesmere Forever defaults")
+    LoadNative(assert(source:match("(EQT%.CustomListHeight = function%(y%).-\n    end)"),
+        "Installed CustomListHeight changed"), "installed Ellesmere list height")
+    root.hdrX, root.keptPush = 0, 0
     EllesmereUIQuestTracker.objFold = {}
     EllesmereUIQuestTracker.RefitChrome = noop
     local visibility = assert(source:match("function UpdateVisibility%(%)%s*(.-)\nend"))
@@ -509,12 +562,9 @@ if file then
     EllesmereUIQuestTracker.DB = function() return {} end
     root.SetAlpha = function(self, value) self.alpha = value end
     environment.C_TradeSkillUI.GetRecipesTracked = function() return sourceHeight > 0 and { 42 } or {} end
-    local visibilityChunk = assert(loadstring("return function() " .. visibility .. " end"))
-    setfenv(visibilityChunk, environment)
-    environment.UpdateVisibility = visibilityChunk()
-    local chunk = assert(loadstring("return function()\n" .. body .. "\nend", "installed Ellesmere Render"))
-    setfenv(chunk, environment)
-    local render = chunk()
+    environment.UpdateVisibility = LoadNative("return function() " .. visibility .. " end",
+    "installed Ellesmere visibility")
+    local render = LoadNative("return function()\n" .. body .. "\nend", "installed Ellesmere Render")
     local complete
     local function NativeFold(frame, _, height, done, snap)
         complete = function()
@@ -604,6 +654,85 @@ if file then
         assert(host:SetModuleContainer(a, target)); flush()
         assert(#setters == 1 and motion.Fold ~= NativeFold)
     end
+
+    -- Exercise the shared adapter with the Retail section dispatcher and
+    -- kept-frame layout. Row data and Blizzard's frames are simulated.
+    local function ReadNativeFile(name)
+        local installed = assert(io.open(addonPath .. "/EllesmereUIQuestTracker_" .. name .. ".lua", "r"))
+        local code = installed:read("*a")
+        installed:close()
+        return code
+    end
+    local sections = ReadNativeFile("Sections")
+    local sectionHeight = 90
+    environment.listed = {}
+    environment.Run = function(draw, y) return draw(y) end
+    environment.Achievements = function(y)
+        environment.anyRows = sectionHeight > 0
+        return y + sectionHeight
+    end
+    local function NoRows(y) return y end
+    for _, name in ipairs({ "Collections", "Activities", "Endeavors", "Steps", "Bonus", "WorldQuests" }) do
+        environment[name] = NoRows
+    end
+    environment.SyncEvents = noop
+    for _, name in ipairs({ "AddSections", "SectionsAny" }) do
+        LoadNative(assert(sections:match("(function EQT%." .. name .. "%(.-\nend)"), "Installed " .. name .. " changed"),
+            "installed Ellesmere Retail sections")
+    end
+    sourceHeight = 0
+    render(); flush()
+    expect(root:IsVisible() and target:IsVisible() and quest:GetHeight() == sectionHeight,
+        "Retail sections alone did not keep the combined tracker visible")
+    expect(quest.points[1][5] == -306 and scroll:GetScrollChild():GetHeight() == 306 + sectionHeight,
+        "Retail sections did not share scrolling below the guide")
+
+    local kept = ReadNativeFile("Kept")
+    local push = 0
+    local deferred, refreshKeptFrames
+    environment._G = { EUI_CustomQuestTracker = root }
+    environment.sweep = {}
+    environment.keptShown = true
+    environment.Push = function() return push end
+    environment.GetNumAutoQuestPopUps = function() return push > 0 and 1 or 0 end
+    environment.popupEvents = false
+    environment.evt = { RegisterEvent = noop, UnregisterEvent = noop }
+    environment.MarkDirty = function() C_Timer.After(0, refreshKeptFrames) end
+    environment.ns = { CombatQueue = { Defer = function(_, callback) deferred = callback end } }
+    EllesmereUI.IsUnlockAnchored = function() return false end
+    EllesmereUIQuestTracker.CustomRows = { Mark = function() return 1, held:IsVisible() and 1 or 0 end }
+    EllesmereUIQuestTracker.SyncPosition = function() C_Timer.After(0, render) end
+    refreshKeptFrames = LoadNative("return function()\n"
+        .. assert(kept:match("local function Flush%(%)%s*(.-)\nend"), "Installed kept-frame layout changed")
+        .. "\nend", "installed Ellesmere kept-frame layout")
+    local originalRange, updates = custom.GetScrollRange(scroll), a.updates
+    custom.SetScrollOffset(scroll, originalRange)
+    held:Show()
+    combat, push = true, 60
+    refreshKeptFrames()
+    flush()
+    expect(deferred == environment.MarkDirty and root.keptPush == 0 and custom.GetScrollRange(scroll) == originalRange,
+        "Retail's kept-frame move ran while a secure item was held in combat")
+    custom.SetScrollOffset(scroll, 125)
+    expect(scroll:GetVerticalScroll() == originalRange, "Retail scrolled past a held secure item")
+    combat = false
+    deferred()
+    flush()
+    expect(root.keptPush == 60 and root:GetHeight() == 100
+        and custom.GetScrollRange(scroll) == originalRange + 60 and scroll:GetVerticalScroll() == originalRange,
+        "Retail viewport shrink broke the combined scroll range or position")
+    custom.SetScrollOffset(scroll, custom.GetScrollRange(scroll))
+    push = 0
+    refreshKeptFrames()
+    flush()
+    expect(root.keptPush == 0 and root:GetHeight() == 160 and scroll:GetVerticalScroll() == originalRange,
+        "Retail viewport recovery did not clamp to the combined range")
+    render(); flush()
+    expect(a.updates == updates and #pending == 0, "Native Retail layout rebuilt unchanged guide rows")
+    held:Hide()
+    sectionHeight = 0
+    render(); flush()
+    expect(not root:IsVisible() and not target:IsVisible(), "Empty Retail sections kept the tracker visible")
     host.RemoveModule(a); flush()
 end
 print("Ellesmere combined layout, scroll interactions, provider lifecycle and restoration fixtures passed")

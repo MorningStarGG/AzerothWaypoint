@@ -1,5 +1,5 @@
 -- ============================================================
--- Ellesmere Forever tracker host
+-- Ellesmere custom tracker host
 -- ============================================================
 --
 -- Places AWP guide modules alongside Ellesmere's own quest list on Forever.
@@ -22,7 +22,13 @@ function Host.IsSelected()
     local ns = eui and eui._ModuleNS and eui._ModuleNS.EllesmereUIQuestTracker
     if not ns or type(ns.UseCustomTracker) ~= "function" then return false end
     local ok, custom = pcall(ns.UseCustomTracker)
-    return ok and custom == true
+    if not ok or custom ~= true then return false end
+    -- The Retail development tracker also mutes Blizzard's tracker. Keep
+    -- it out of both docking paths until the released Retail host is tested.
+    if not NS.IsWoWForever() then
+        return false, "Tracker Viewer docking is unavailable with Ellesmere UI's Retail development tracker."
+    end
+    return true
 end
 
 function Host.GetRoot() return rawget(_G, "EUI_CustomQuestTracker") end

@@ -136,6 +136,8 @@ CFG.ICON_SPECS                   = {
     apr_guide                   = { texture = "Interface\\AddOns\\APR\\APR-Core\\assets\\APR_logo.blp", tint = { r = 0.22, g = 0.75, b = 1, a = 1 }, iconOffsetX = 0, iconOffsetY = 1, iconSize = 16 },
     wowpro_guide                = { texture = "Interface\\AddOns\\WoWPro\\Textures\\TriRing.tga", tint = { r = 0.8, g = 0.78, b = 0.95, a = 1 }, iconOffsetX = 0, iconOffsetY = 1, iconSize = 16 },
     questierouter_guide         = { texture = "Interface\\AddOns\\Questie\\Icons\\questie.png", tint = DEFAULT_TINT, iconOffsetX = 0, iconOffsetY = 1, iconSize = 24 },
+    beeline_guide               = { texture = "Interface\\AddOns\\Beeline\\Media\\logo.tga", tint = DEFAULT_TINT, iconOffsetX = 0, iconOffsetY = 1, iconSize = 24 },
+    auroraguide_guide           = { texture = "Interface\\AddOns\\AuroraGuide\\Media\\icon", tint = DEFAULT_TINT, iconOffsetX = 0, iconOffsetY = 1, iconSize = 24 },
 
     -- WhoWhere NPC search results
     npc_auctioneer              = { atlas = "Auctioneer", tint = NPC_AUCTIONEER_TINT, iconOffsetY = 0.5 },

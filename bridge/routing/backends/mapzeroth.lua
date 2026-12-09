@@ -1109,8 +1109,8 @@ local function ApplyFinalMetadata(leg, request)
     end
 end
 
--- PlaceAt can put a zone-map pin on the city map before planning. Only the
--- actual terminal movement to that placed node may represent both points.
+-- PlaceAt can project a destination onto a city or neighboring zone. Only
+-- the actual terminal movement to that placed node may represent both points.
 local function IsProjectedDestination(leg, request, placed)
     local final = request.final
     if not leg or not placed or leg.mapID == final.mapID or leg.mapID ~= placed.mapID
@@ -1124,9 +1124,12 @@ local function IsProjectedDestination(leg, request, placed)
     local mapType = Enum and Enum.UIMapType and Enum.UIMapType.Zone
     if not mapType or not C_Map or not C_Map.GetMapInfo or not C_Map.GetMapInfoAtPosition then return false end
     local parent = C_Map.GetMapInfo(final.mapID)
+    if not parent or parent.mapType ~= mapType then return false end
     local child = C_Map.GetMapInfoAtPosition(final.mapID, final.x, final.y)
-    return parent and child and parent.mapType == mapType and child.mapType == mapType
-        and child.mapID == placed.mapID and RouteSpecials.SameWalkingEndpoint(leg, final, nil, nil, true)
+    local city = child and child.mapType == mapType and child.mapID == placed.mapID
+    local zone = not city and NS.ResolveMapClickDestination
+        and NS.ResolveMapClickDestination(final.mapID, final.x, final.y)
+    return (city or zone == placed.mapID) and RouteSpecials.SameWalkingEndpoint(leg, final, nil, nil, true)
 end
 
 local function AppendExactDestination(legs, request, placed)
@@ -1378,6 +1381,41 @@ local function NativeMayResume(addon, generation)
     return nativeAddon == addon and not ownsNativeNavigation and generation == ownershipGeneration
 end
 
+-- Quick Search rows may represent several entrances or inns. Price just the
+-- row's candidates before AWP plans and owns the trip to the chosen point.
+local function ResolveSearchEntry(addon, entry)
+    if type(entry) ~= "table" or entry.hostile or type(entry.name) ~= "string" or entry.name == "" then return end
+    local nodeIDs = type(entry.nodeIDs) == "table" and entry.nodeIDs or { entry.nodeID }
+    local points, ids = {}, {}
+    for _, id in ipairs(nodeIDs) do
+        local ok, node = Call(addon.World, "GetNode", id)
+        local point = ok and CopyPoint(node)
+        if point and point.mapID > 0 and point.mapID < math.huge and point.mapID % 1 == 0 and not ids[id] then
+            point.id = id
+            points[#points + 1], ids[id] = point, true
+        end
+    end
+    if #points == 0 then return end
+    if #nodeIDs == 1 then return points[1] end
+
+    local startOK, start = Call(addon, "GetPlayerStart")
+    local ctx = startOK and start and BuildContext(addon)
+    if not ctx then return end
+    if IsCombatLocked() then
+        ctx.cooldownRemaining, ctx.itemCooldownRemaining = UnavailableCooldown, UnavailableCooldown
+    end
+    local built, session = Call(addon.Journey, "Build", ctx, start)
+    if not built or not session then return end
+    local priced, costs = Call(addon.Journey, "CostsTo", session, ids)
+    if not priced or type(costs) ~= "table" then return end
+    local best, bestCost
+    for _, point in ipairs(points) do
+        local cost = costs[point.id]
+        if Finite(cost) and cost >= 0 and (not bestCost or cost < bestCost) then best, bestCost = point, cost end
+    end
+    return best
+end
+
 local function Pack(...) return { n = select("#", ...), ... } end
 
 local function QuestFollowSuppressed()
@@ -1455,6 +1493,20 @@ local function InstallNativeNavigationGuards(addon)
     panel.RouteToQuest = function(self, questID, ...)
         if not ownsNativeNavigation then return nativeFollow(self, questID, ...) end
         return NS.Internal.BlizzardTakeovers.RouteFollowedQuest(questID, "mapzeroth")
+    end
+    local routeToEntry = panel.RouteToEntry
+    if type(routeToEntry) == "function" then
+        panel.RouteToEntry = function(self, entry, ...)
+            if not ownsNativeNavigation then return routeToEntry(self, entry, ...) end
+            local point = ResolveSearchEntry(addon, entry)
+            if not point then
+                NS.Msg("Could not find a usable destination for that Mapzeroth search result.")
+                return false
+            end
+            point.title = entry.name
+            point.meta = { sourceAddon = "Mapzeroth" }
+            return NS.Internal.ServiceSearch.Publish(point, "mapzeroth")
+        end
     end
 
     local waypointChanged = prompt.OnWaypointChanged
@@ -1589,17 +1641,8 @@ function backend.Initialize()
     local frame = CreateFrame("Frame")
     backend._eventFrame = frame
     for index = 1, #EVENTS do pcall(frame.RegisterEvent, frame, EVENTS[index]) end
-    if not Addon() then frame:RegisterEvent("ADDON_LOADED") end
     frame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
-    frame:SetScript("OnEvent", function(self, event, arg1, _, spellID)
-        if event == "ADDON_LOADED" then
-            if arg1 == "Mapzeroth" then
-                self:UnregisterEvent(event)
-                backend.RefreshNativeNavigationOwnership()
-                Private.RegisterOptionsCallback(OnRouteOptionChanged)
-            end
-            return
-        end
+    frame:SetScript("OnEvent", function(_, event, _, _, spellID)
         if event == "PLAYER_REGEN_ENABLED" then return end
         if event == "UNIT_SPELLCAST_SUCCEEDED" then
             if Private.IsMakeCampSpell(spellID) then backend.OnPlanInvalidated("mapzeroth_camp_changed") end

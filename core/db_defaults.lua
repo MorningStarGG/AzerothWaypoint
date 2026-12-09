@@ -112,6 +112,9 @@ local DB_DEFAULTS = {
 
 for _, provider in ipairs(C.GUIDE_PROVIDERS) do
     local prefix = "guideTrackerViewer" .. provider.suffix
+    for _, option in ipairs(C.GUIDE_VIEWER_GUIDANCE) do
+        if not option.providers or option.providers[provider.key] then DB_DEFAULTS[prefix .. option.suffix] = true end
+    end
     DB_DEFAULTS[prefix .. "Enabled"] = false
     DB_DEFAULTS[prefix .. "HideNative"] = false
     if provider.key == "questierouter" then

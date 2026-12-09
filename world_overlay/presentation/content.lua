@@ -33,6 +33,7 @@ local GOSSIP_ICON_TYPE_DEFS = CFG.GOSSIP_ICON_TYPE_DEFS
 local QUEST_ICON_TYPE_DEFS = CFG.QUEST_ICON_TYPE_DEFS
 local ResolveQuestTypeDetails = M.ResolveQuestTypeDetails
 local ResolveQuestType = M.ResolveQuestType
+local IsReadableNavigationNumber = M.IsReadableNavigationNumber
 
 local function NormalizeTextFallback(value)
     if type(NS.NormalizeWaypointTitle) == "function" then
@@ -1747,7 +1748,7 @@ local function GetTargetDistance()
 
     if overlay.usingCorpseFrame or C_SuperTrack.IsSuperTrackingUserWaypoint() then
         distance = C_Navigation.GetDistance()
-        if type(distance) == "number" and distance > 0 then
+        if IsReadableNavigationNumber(distance) and distance > 0 then
             M.cachedDistance = distance
             M.cachedDistanceTime = now
             return distance

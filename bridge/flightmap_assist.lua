@@ -111,11 +111,8 @@ end
 -- A taxi slot belongs to the open window. Recheck the offer and its route
 -- immediately before taking it, then allow one successful selection per open.
 local function IsAutoTakeAllowedForMatch(match, settings)
-    if not match or not match.departureVerified then return false end
-    local mode = settings and settings.autoTakeMode or C.FLIGHT_MAP_AUTO_TAKE_DISABLED
-    if mode == C.FLIGHT_MAP_AUTO_TAKE_DISABLED then
-        return false
-    end
+    if not match or not match.departureVerified or not settings then return false end
+    local mode = settings.autoTakeMode
     if not match.slotIndex then
         return false
     end
@@ -132,24 +129,25 @@ local function IsAutoTakeAllowedForMatch(match, settings)
 end
 
 local function MaybeAutoTake(frame, match, settings)
-    if not IsAutoTakeAllowedForMatch(match, settings) then
+    local openSerial = TaxiWindow.GetOpenSerial(frame)
+    if not openSerial or assist.autoTakeSerial == openSerial or not IsAutoTakeAllowedForMatch(match, settings) then return end
+    if match.intent and (IsShiftKeyDown and IsShiftKeyDown()
+            or NS.Internal.GuideFlightConflict and NS.Internal.GuideFlightConflict()) then
         return
     end
-    local openSerial = TaxiWindow.GetOpenSerial(frame)
-    if not openSerial or assist.autoTakeSerial == openSerial then return end
     local current = ResolveRouteMatch(frame, assist)
     if not current or not current.departureVerified or current.authority ~= match.authority
+        or current.intent ~= match.intent or current.generation ~= match.generation
         or current.window ~= match.window or current.leg ~= match.leg or current.slotIndex ~= match.slotIndex
         or current.nodeID ~= match.nodeID or TaxiWindow.GetOpenFrame() ~= frame
         or TaxiWindow.GetOpenSerial(frame) ~= openSerial then
         return
     end
+    if current.intent and not TaxiWindow.CanAffordGuideTicket(current.node) then return end
     assist.autoTakeSerial = openSerial
     local name = match.node and match.node.name
     if TaxiWindow.Take(match.slotIndex, match.nodeID, name) then
         if name and NS.RecordFlightMapCatalogRecent then NS.RecordFlightMapCatalogRecent(name) end
-    else
-        assist.autoTakeSerial = nil
     end
 end
 
@@ -171,11 +169,9 @@ local function RefreshInternal(reason)
         return false
     end
 
-    if AnchorMarker(frame, match) then
-        MaybeAutoTake(frame, match, settings)
-        return true
-    end
-    return false
+    local shown = AnchorMarker(frame, match)
+    MaybeAutoTake(frame, match, settings)
+    return shown
 end
 
 function NS.RefreshFlightMapAssist()

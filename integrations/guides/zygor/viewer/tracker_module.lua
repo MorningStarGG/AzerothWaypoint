@@ -205,6 +205,8 @@ local function CreateModuleFrame()
         Controls.UpdateHeaderControls(self, step, stepCount)
 
         local activeStickies = Shared.GetActiveStickySteps(Z, step)
+        local settings = NS.GetGuideTrackerViewerSettings("zygor")
+        local commonRender = NS.Internal.GuideTrackerViewer.Render
         for index, stickyStep in ipairs(activeStickies) do
             local stickyRows = Rows.BuildDockedGoalRowsWithStickyContext(Z, stickyStep, activeStickies)
             if #stickyRows > 0 then
@@ -213,10 +215,11 @@ local function CreateModuleFrame()
                 if stickyBlock then
                     local stickyHeaderText = Rows.GetStickyStepHeaderText(stickyStep, stickyRows)
                     local sectionRows = stickyRows
-                    stickyRows = Rows.PromoteStickyHeaderRow(stickyRows, stickyHeaderText)
                     Render.PrepareBlockForLayout(stickyBlock, false, true)
                     stickyBlock._awpOwnerStepIndex = stickyNum
                     Render.SetBlockHeaderText(stickyBlock, stickyHeaderText)
+                    stickyRows = commonRender.SectionRows(stickyBlock, stickyRows, settings, stickyHeaderText)
+                    stickyRows = Rows.PromoteStickyHeaderRow(stickyRows, stickyHeaderText)
                     local details = NS.Internal.GuideTrackerViewer.QuestDetails
                     if details then details.BindSection(stickyBlock, "zygor", sectionRows) end
                     local stickyLineCount = Render.RenderRowsIntoBlock(self, stickyBlock, stickyRows)
@@ -229,6 +232,7 @@ local function CreateModuleFrame()
         block._awpOwnerStepIndex = Z.CurrentStepNum
 
         local dockedRows = Rows.BuildDockedGoalRows(step)
+        dockedRows = commonRender.SectionRows(block, dockedRows, settings, headerText)
         local lineCount = Render.RenderRowsIntoBlock(self, block, dockedRows)
 
         -- SetHeader/AddObjective maintain block.height from actual font-string

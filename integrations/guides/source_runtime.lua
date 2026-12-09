@@ -98,12 +98,13 @@ end
 -- Snapshot signatures and rows
 -- ============================================================
 
-function Runtime.Signature(snapshot)
-    local parts = { snapshot.state or "absent", snapshot.id or "", snapshot.title or "",
+function Runtime.Signature(snapshot, trackDestination)
+    local parts = { snapshot.state or "absent", snapshot.message or "", snapshot.id or "", snapshot.title or "",
         snapshot.current or 0, snapshot.total or 0, snapshot.displayCurrent or "", snapshot.displayTotal or "", snapshot
     .fraction or "", snapshot.decorationSig or "" }
     local target = snapshot.target
     if snapshot.controlsSig then parts[#parts + 1] = "controls:" .. snapshot.controlsSig end
+    local targetStart = #parts + 1
     if target then
         for _, key in ipairs({ "mapID", "x", "y", "title", "subtext", "semanticKind", "semanticQuestID", "semanticTravelType", "guideStepIdentity", "ownerTask", "ownerObjective" }) do
             parts[#parts + 1] = tostring(target[key] or "")
@@ -116,6 +117,7 @@ function Runtime.Signature(snapshot)
     else
         parts[#parts + 1] = "no_target"
     end
+    local routeSignature = trackDestination and table.concat(parts, "\031", targetStart) or nil
     if snapshot.handoffQuestIDs then
         parts[#parts + 1] = snapshot.handoffAction .. ":" .. table.concat(snapshot.handoffQuestIDs, ",")
     end
@@ -137,18 +139,29 @@ function Runtime.Signature(snapshot)
             parts[#parts + 1] = row.kind or ""
             parts[#parts + 1] = row.action or ""
             parts[#parts + 1] = row.role or ""
+            if row.purpose or row.sectionGuidance then parts[#parts + 1] = (row.purpose or "") ..
+                "/" .. (row.sectionGuidance or "") end
             parts[#parts + 1] = row.colorRole or ""
             parts[#parts + 1] = row.tooltipTitle or ""
+            if row.nativeQuest or row.subQuest then
+                parts[#parts + 1] = (row.subQuest and "subquest:" or "quest:") ..
+                tostring(row.subQuest or row.nativeQuest)
+            end
             if row.tooltipID then
                 parts[#parts + 1] = tostring(row.tooltipKind) .. ":" .. row.tooltipID
             end
             for _, tip in ipairs(row.tips or {}) do
                 parts[#parts + 1] = tip.text or ""; parts[#parts + 1] = tip.colorRole or ""
+                if tip.purpose then parts[#parts + 1] = tip.purpose end
             end
-            for _, tip in ipairs(row.hoverTips or {}) do parts[#parts + 1] = tip.text or "" end
+            for _, tip in ipairs(row.hoverTips or {}) do
+                parts[#parts + 1] = tip.text or ""
+                if tip.purpose then parts[#parts + 1] = tip.purpose end
+                if tip.right then parts[#parts + 1] = tip.right end
+            end
         end
     end
-    return table.concat(parts, "\031")
+    return table.concat(parts, "\031"), routeSignature
 end
 
 function Runtime.PlainText(text)
@@ -156,18 +169,23 @@ function Runtime.PlainText(text)
     return P.NormalizeText(text:gsub("|H.-|h(.-)|h", "%1"):gsub("|T.-|t", ""):gsub("|A.-|a", ""))
 end
 
-function Runtime.Rows(title, note, action, status, location)
-    local text = Runtime.PlainText(title)
+function Runtime.NoteTips(note, title, location, purpose)
     local tips = {}
     if type(note) == "string" then
         for paragraph in note:gsub("\\n", "\n"):gmatch("[^\r\n]+") do
             local clean = Runtime.PlainText(paragraph)
             clean = P.TrimLocationSuffix(clean, location)
-            if clean and not P.RepeatsAction(clean, text, location) then
-                tips[#tips + 1] = { text = clean, kind = "tip", status = "passive", fullHeight = true }
+            if clean and not P.RepeatsAction(clean, title, location) then
+                tips[#tips + 1] = { text = clean, kind = "tip", status = "passive", purpose = purpose, fullHeight = true }
             end
         end
     end
+    return tips
+end
+
+function Runtime.Rows(title, note, action, status, location, purpose)
+    local text = Runtime.PlainText(title)
+    local tips = Runtime.NoteTips(note, text, location, purpose)
     if not text then return tips end
     return P.GroupTipRows({ {
         text = text,
@@ -223,17 +241,20 @@ function Runtime.Create(config)
         end
         nextSnapshot.steps = nextSnapshot.steps or {}
         if nextSnapshot.id ~= snapshot.id then api.epoch = api.epoch + 1 end
-        local signature = Runtime.Signature(nextSnapshot)
+        local signature, routeSignature = Runtime.Signature(nextSnapshot, config.routeFromDestination)
         local changed = signature ~= snapshot.signature
+        local routingChanged = changed and (not config.routeFromDestination or routeSignature ~= snapshot.routeSignature
+            or snapshot.state ~= nextSnapshot.state or snapshot.id ~= nextSnapshot.id)
         if changed then
             api.generation = api.generation + 1
+            nextSnapshot.routeSignature = routeSignature
             nextSnapshot.signature, nextSnapshot.epoch, nextSnapshot.generation = signature, api.epoch, api.generation
             snapshot = nextSnapshot
             api.counters.built = api.counters.built + 1
         else
             api.counters.reused = api.counters.reused + 1
         end
-        if not alreadyEvaluatingRoute and NS.ScheduleGuideProviderEvaluation and (changed or intent) then
+        if not alreadyEvaluatingRoute and NS.ScheduleGuideProviderEvaluation and (routingChanged or intent) then
             NS.ScheduleGuideProviderEvaluation(config.key, reason,
                 intent and { explicit = true, allowProviderSwitch = true } or nil)
         end

@@ -80,6 +80,7 @@ local GetPinpointTextMetrics = M.GetPinpointTextMetrics
 local LayoutPinpointText = M.LayoutPinpointText
 local IsWaypointPinpointTransition = M.IsWaypointPinpointTransition
 local GetTargetDistance = M.GetTargetDistance
+local IsReadableNavigationNumber = M.IsReadableNavigationNumber
 local EnsureWaypointFrame = M.EnsureWaypointFrame
 local EnsurePinpointFrame = M.EnsurePinpointFrame
 local EnsureNavigatorFrame = M.EnsureNavigatorFrame
@@ -628,7 +629,8 @@ end
 local function GetPinpointHostHalfHeight()
     local navFrame = derived.navFrame
     if navFrame then
-        return (navFrame:GetHeight() or 0) * 0.5
+        local height = navFrame:GetHeight()
+        if IsReadableNavigationNumber(height) then return height * 0.5 end
     end
     return 0
 end
@@ -660,7 +662,7 @@ local function GetPinpointHostContextGapY()
 
     local screenBottom = UIParent:GetBottom()
     local screenTop = UIParent:GetTop()
-    if type(hostTopY) ~= "number"
+    if not IsReadableNavigationNumber(hostTopY)
         or type(screenBottom) ~= "number"
         or type(screenTop) ~= "number"
         or screenTop <= screenBottom
@@ -1279,6 +1281,10 @@ local function UpdateNavigatorFrame(iconSpec, alphaOverride)
         return
     end
 
+    -- The navigation frame can change between layout and animation updates.
+    local navX, navY = navFrame:GetCenter()
+    if not IsReadableNavigationNumber(navX) or not IsReadableNavigationNumber(navY) then return end
+
     local cache = _frameCache.navigator
     local newScale = _settings.worldOverlayNavigatorSize
     if cache.scale ~= newScale then
@@ -1306,11 +1312,6 @@ local function UpdateNavigatorFrame(iconSpec, alphaOverride)
     end
 
     local centerX, centerY = GetNavigatorScreenCenter()
-    local navX, navY = navFrame:GetCenter()
-    if type(navX) ~= "number" or type(navY) ~= "number" then
-        return
-    end
-
     local posX = navX - centerX
     local posY = navY - centerY
     local denominator = math.sqrt((cache.majorAxisSquared * posY * posY) + (cache.minorAxisSquared * posX * posX))

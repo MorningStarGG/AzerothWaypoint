@@ -127,7 +127,7 @@ local function ResolveTrainingIcon(apr, step, destination)
         return
     end
     local spell = step.LearnProfession or
-    rule and (rule.spellID or rule.spellIDs and #rule.spellIDs == 1 and rule.spellIDs[1])
+        rule and (rule.spellID or rule.spellIDs and #rule.spellIDs == 1 and rule.spellIDs[1])
     return P.TrainingSpellIcon(spell) or step.LearnProfession and P.ProfessionIcon(P.Profession(nil, spell))
 end
 
@@ -174,6 +174,7 @@ local function ExtractNativeTarget(APR, step, stepIndex, presentation)
         iconHintKind = kind,
         iconHintQuestID = questID,
         destinationServiceIcon = not kind and ResolveTrainingIcon(APR, step, destination) or nil,
+        authoredFlight = presentation.stepKey == "UseFlightPath" and not step.GetFP or nil,
         aprStepKey = presentation.stepKey,
         aprQuestIDs = presentation.questIDs,
         aprTitleSource = presentation.titleSource,
@@ -246,7 +247,12 @@ local function Changed(checkQuests)
         for key, row in pairs(a and a.currentStep and a.currentStep[name] or {}) do
             observation:Push(key)
             observation:Push(row.font and row.font:GetText())
-            for _, sub in ipairs(row.subTexts or {}) do observation:Push(sub.text) end
+            observation:Push(row.questID)
+            observation:Push(row.isScenario)
+            for _, sub in ipairs(row.subTexts or {}) do
+                observation:Push(sub.text)
+                observation:Push(sub.questID)
+            end
         end
     end
     if type(C_Map) == "table" and C_Map.GetBestMapForUnit then observation:Push(C_Map.GetBestMapForUnit("player")) end
@@ -298,6 +304,27 @@ end
 local function NativeText(value)
     local text = R.PlainText(value)
     return text and text:gsub("^%-%s+", "") or nil
+end
+
+-- Extra lines describe the entire APR step. Associate a contact with its
+-- quest only when the marker names that quest and the instruction agrees.
+local function QuestContact(step, presentation)
+    local action, id = presentation.handoffAction, presentation.primaryQuestID
+    if not action or not id or not presentation.questIDs or #presentation.questIDs ~= 1
+        or type(step.RaidIcon) ~= "table" then
+        return
+    end
+    local data = rawget(_G, "APRData")
+    local names = data and data.NPCList
+    if type(names) ~= "table" or type(presentation.subtext) ~= "string" then return end
+    for _, marker in ipairs(step.RaidIcon) do
+        if type(marker) == "table" and marker.questID == id and not marker.objectiveIndex then
+            local name = R.PlainText(R.Scalar(names[marker.npcID]))
+            if P.IsQuestContactLine(presentation.subtext, action, name) then
+                return P.QuestContactHeading("Talk to " .. name, marker.npcID, step)
+            end
+        end
+    end
 end
 
 -- ============================================================
@@ -440,18 +467,34 @@ local function ReadSnapshot()
     local progress = details and details.progress or {}
     s.displayCurrent, s.total = progress.step or index, progress.total or 0
     local main = { title = s.title, ownerStepIndex = index, rows = {} }
+    local contact = QuestContact(step, presentation)
+    local attachedContact
     for _, entry in ipairs(details and details.questSteps or {}) do
         local action, status, questID, kind, id = RowFacts(a, step, entry, presentation)
         AddQuestFactID(questFacts, questID)
         local rows = R.Rows(NativeText(entry.text), nil, action, status)
+        local native = a.currentStep.questsList and a.currentStep.questsList[entry.key]
+        local nativeQuest = native and R.Scalar(native.questID)
+        if contact and not attachedContact and #rows > 0 and questID == presentation.primaryQuestID
+            and action == presentation.handoffAction then
+            main.rows[#main.rows + 1] = contact
+            attachedContact = true
+        end
         for _, row in ipairs(rows) do
             row.tooltipKind, row.tooltipID = kind, id
+            if native and (tonumber(nativeQuest) or R.Scalar(native.isScenario) == true) then
+                row.hoverStepKey, row.hoverRoute, row.nativeQuest = index, s.id, nativeQuest
+            end
             row.objectiveKey, row.questID = entry.key, questID; main.rows[#main.rows + 1] = row
         end
         for _, sub in ipairs(entry.subSteps or {}) do
             AddQuestFactID(questFacts, sub.questID)
             for _, row in ipairs(R.Rows(NativeText(sub.text), nil, "complete")) do
                 row.questID, row.objectiveKey = sub.questID, entry.key
+                local subQuest = R.Scalar(sub.questID)
+                if tonumber(subQuest) then
+                    row.hoverStepKey, row.hoverRoute, row.subQuest = index, s.id, subQuest
+                end
                 main.rows[#main.rows + 1] = row
             end
         end
@@ -462,8 +505,10 @@ local function ReadSnapshot()
         local professionPrimary = key == "SkillGoal" or key == "LearnSkill" or key == "LearnProfession" or
             key == "BuyMerchant"
         if not professionPrimary then
-            main.rows = R.Rows(presentation.title, presentation.subtext,
-                actionNames[key] or "goal")
+            local note = presentation.subtext
+            if contact then note = nil end
+            main.rows = R.Rows(presentation.title, note, actionNames[key] or "goal", nil, nil, "instruction")
+            if contact then table.insert(main.rows, 1, contact) end
         end
         for _, row in ipairs(main.rows) do
             if row.kind == "goal" then row.questID, row.questIDs = presentation.primaryQuestID, presentation.questIDs end
@@ -475,17 +520,24 @@ local function ReadSnapshot()
                 for _, row in ipairs(R.Rows(nil, presentation.subtext)) do main.rows[#main.rows + 1] = row end
             end
         end
-        if #main.rows == 0 then main.rows = R.Rows(presentation.title, presentation.subtext, "goal") end
+        if #main.rows == 0 then main.rows = R.Rows(presentation.title, presentation.subtext, "goal", nil, nil,
+                "instruction") end
     else
+        local primary = main.rows[#main.rows]
         local notes = {}
         for _, extra in ipairs(details and details.extraLines or {}) do
-            if type(extra.text) == "string" then notes[#notes + 1] = extra.text end
+            if type(extra.text) == "string" and not (attachedContact and
+                    P.SameText(NativeText(extra.text), presentation.subtext)) then
+                -- APR also publishes mandatory waypoint and item commands in extraLines.
+                local purpose = type(extra.key) == "string" and extra.key:match("^NOTE_%d+$") and "tip" or "instruction"
+                for _, tip in ipairs(R.NoteTips(extra.text, primary.text, nil, purpose)) do notes[#notes + 1] = tip end
+            end
         end
         if #notes > 0 then
-            local primary = table.remove(main.rows)
-            for _, row in ipairs(R.Rows(primary.text, table.concat(notes, "\n"), primary.action, primary.status)) do
-                row.objectiveKey, row.questID = primary.objectiveKey, primary.questID
-                if row.kind == "goal" then row.tooltipKind, row.tooltipID = primary.tooltipKind, primary.tooltipID end
+            table.remove(main.rows)
+            primary.tips = notes
+            for _, tip in ipairs(notes) do tip.objectiveKey, tip.questID = primary.objectiveKey, primary.questID end
+            for _, row in ipairs(P.GroupTipRows({ primary })) do
                 main.rows[#main.rows + 1] = row
             end
         end
@@ -511,6 +563,41 @@ local API = R.Create({
 })
 NS.Internal.APRProvider = API
 API.GetRuntime = GetAPR
+
+-- APR's formatter owns the localized quest, storyline and scenario fields.
+-- Resolve the native row at hover time so objective counts and text are live.
+local function NativeTooltipRow(row)
+    local a = GetAPR()
+    if not a or a.ActiveRoute ~= row.hoverRoute or GetCurrentStepIndex(a) ~= row.hoverStepKey then return end
+    local entries = a.currentStep and a.currentStep.questsList
+    local native = entries and entries[row.objectiveKey]
+    if native and type(a.AddQuestTooltipDetails) == "function" then
+        if row.subQuest then
+            for _, sub in ipairs(native.subTexts or {}) do
+                if R.Scalar(sub.questID) == row.subQuest then return a, sub end
+            end
+        elseif R.Scalar(native.questID) == row.nativeQuest and
+            (not native.GetScript or native:GetScript("OnEnter")) then
+            return a, native
+        end
+    end
+end
+
+local function AppendQuestDetails(tooltip, row)
+    local a, native = NativeTooltipRow(row)
+    if a and native then
+        a:AddQuestTooltipDetails(tooltip, R.Scalar(native.questID), {
+            addHeader = false,
+            isScenario = R.Scalar(native.isScenario),
+            objectiveIndex = R.Scalar(native.objectiveIndex),
+            objectiveText = R.PlainText(R.Scalar(native.objectiveText)),
+        })
+    end
+end
+
+function API.GetRowHoverTips(row)
+    if NativeTooltipRow(row) then return nil, AppendQuestDetails end
+end
 
 function API.GetRowMenuAction(snapshot, row)
     local a = GetAPR()
@@ -757,6 +844,25 @@ local function GetDebugLines(genericLines)
     return lines
 end
 
+local function FlightInstruction(target)
+    local a, s = GetAPR(), API.GetSnapshot()
+    if not a or s.state ~= "ready" or a.routeValidationPending or a.routeValidationFailed
+        or not s.target or s.target.guideStepIdentity ~= target.guideStepIdentity then
+        return
+    end
+    local step, index = GetCurrentStep(a)
+    if not step or step ~= observedNativeStep or index ~= s.current or a.ActiveRoute ~= s.id then return end
+    if step.UseFlightPath and s.target.aprStepKey == "UseFlightPath" and not step.GetFP then
+        return step, tonumber(step.NodeID)
+    end
+    -- APR also emits live taxi guidance. Its service detours and discovery
+    -- probes are separate from the current guide step.
+    if Navigation and Navigation.GetGuideDestination(a) and R.Call(a.navigation, "IsNavigating") then
+        local leg = R.Call(a.navigation, "GetActiveStep")
+        if leg and leg.kind == "taxi" and not leg.discoverTaxiNode then return leg, tonumber(leg.toNodeID) end
+    end
+end
+
 guideAdapter = {
     structuredPresentation = true,
     label = "Azeroth Pilot Reloaded",
@@ -767,6 +873,7 @@ guideAdapter = {
     isLoaded = IsLoaded,
     getVisibilityState = GetVisibilityState,
     getActivationToken = GetActivationToken,
+    getFlightInstruction = FlightInstruction,
     extractTarget = ExtractTarget,
     getDebugLines = GetDebugLines,
     installHooks = InstallHooks,

@@ -176,6 +176,7 @@ local function ExtractNativeTarget(WoWPro, guideID, stepIndex, presentation)
         title = title,
         rawTitle = rawTitle or title,
         subtext = presentation.subtext,
+        authoredFlight = WoWPro.action[stepIndex] == "F" or nil,
         source = "wowpro.step#" .. tostring(stepIndex),
         kind = "guide_goal",
         guideProvider = PROVIDER,
@@ -204,14 +205,14 @@ local function ExtractNativeTarget(WoWPro, guideID, stepIndex, presentation)
             local recipe = tonumber(WoWPro.recipe[stepIndex])
             if recipe then
                 target.destinationServiceIcon = common.KnownProfessionServiceIcon(
-                common.Profession(tonumber(line), recipe), target)
+                    common.Profession(tonumber(line), recipe), target)
             end
         elseif action == "M" then
             local craft = WoWPro.craft and WoWPro.craft[stepIndex]
             local recipe = type(craft) == "string" and craft:match("^(%d+)")
             if recipe then
                 target.destinationServiceIcon = common.KnownProfessionServiceIcon(
-                common.Profession(tonumber(line), tonumber(recipe)), target, true)
+                    common.Profession(tonumber(line), tonumber(recipe)), target, true)
             end
         end
     end
@@ -220,6 +221,7 @@ end
 
 local actionNames = {
     A = "accept",
+    a = "accept",
     T = "turnin",
     t = "turnin",
     C = "complete",
@@ -237,7 +239,8 @@ local actionNames = {
     N = "info"
 }
 local observation = R.CreateObservation()
-local destinationFields = { "action", "QID", "step", "note", "questtext", "sobjective", "map", "zone", "waypcomplete" }
+local destinationFields = { "action", "QID", "step", "note", "target", "questtext", "sobjective", "map", "zone",
+"waypcomplete" }
 local professionFields = { "prof", "craft", "mats", "item", "recipe", "spell", "note" }
 local missingMaterialNames, materialRevision = {}, 0
 
@@ -410,14 +413,28 @@ local function ReadSnapshot()
     end
     s.handoffAction = destination.handoffAction
     s.handoffQuestIDs = s.handoffAction and destination.questIDs or nil
+    local previousContact, previousIndex
     for _, i in ipairs(indices) do
         ObserveRowQuestIDs(i)
         local presentation = i == owner and destination or Presentation.ResolveStep(w, i, false, guide.guidetype)
         local status = progress.skipped and progress.skipped[i] and "skipped"
             or progress.completion and progress.completion[i] and "complete" or "incomplete"
         local note = Expand(w, w.note and w.note[i])
-        if guide.guidetype == "Profession" and (not note or note == "") then note = CraftNote(w, i) end
-        local rows = R.Rows(presentation.title, note, actionNames[w.action[i]] or "goal", status)
+        local craftInstruction = guide.guidetype == "Profession" and (not note or note == "")
+        if craftInstruction then note = CraftNote(w, i) end
+        local action = actionNames[w.action[i]] or "goal"
+        local title, contact = presentation.title, nil
+        local name = presentation.handoffAction and w.target and R.PlainText(w.target[i])
+        local first, rest
+        if name and note then first, rest = note:gsub("\\n", "\n"):match("^([^\r\n]+)[\r\n]*(.*)$") end
+        if name and P.IsQuestContactLine(first, action, name) then
+            if P.SameText(title, first) then title = presentation.subtext end
+            local x, y = ParseFirstCoordPair(w.map and w.map[i])
+            local stop = x and y and (w.zone and w.zone[i] or guide.zone)
+            contact = P.QuestContactHeading("Talk to " .. name, name, stop, x, y)
+            note = rest
+        end
+        local rows = R.Rows(title, note, action, status, nil, craftInstruction and "instruction" or nil)
         for _, row in ipairs(rows) do
             row.ownerStepIndex, row.questID = i, presentation.primaryQuestID
             if row.kind == "goal" then
@@ -426,8 +443,14 @@ local function ReadSnapshot()
             end
         end
         if w.sticky and w.sticky[i] == true and i ~= index then
+            if contact then table.insert(rows, 1, contact) end
+            previousContact, previousIndex = nil, nil
             s.steps[#s.steps + 1] = { title = presentation.title, ownerStepIndex = i, sticky = true, rows = rows }
         else
+            if contact and (previousIndex ~= i - 1 or not P.SameQuestContact(previousContact, contact)) then
+                main.rows[#main.rows + 1] = contact
+            end
+            previousContact, previousIndex = contact, i
             for _, row in ipairs(rows) do main.rows[#main.rows + 1] = row end
         end
     end
@@ -810,6 +833,22 @@ NS.RegisterGuideTargetProvider(PROVIDER, {
     isLoaded = IsLoaded,
     getVisibilityState = GetVisibilityState,
     getActivationToken = GetActivationToken,
+    getFlightInstruction = function(target)
+        local w, s = GetWoWPro(), API.GetSnapshot()
+        if not w or s.state ~= "ready" or not s.target or s.target.guideStepIdentity ~= target.guideStepIdentity then return end
+        local i = GetCurrentStepIndex(w)
+        if w.ActiveStepIndex and w.ActiveStepIndex() ~= i then return end
+        local guide = GetCurrentGuideID(w)
+        if not guide or s.id ~= guide or i ~= s.current or w.action[i] ~= "F"
+            or target.guideStepIdentity ~= guide .. "\031" .. i then
+            return
+        end
+        local name = w.step[i]
+        -- Only F is an authored flight. WoWPro also tries the title of a
+        -- boat step at a taxi window, Booty Bay, for example, has both.
+        -- The live ticket matcher resolves names against the current offers.
+        if type(name) == "string" and name ~= "" then return w.Guides[guide], nil, name end
+    end,
     extractTarget = ExtractTarget,
     getDebugLines = GetDebugLines,
     installHooks = InstallHooks,

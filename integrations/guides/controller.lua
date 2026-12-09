@@ -239,13 +239,23 @@ function Pad.RefreshGuideAction()
     UpdateStatus()
 end
 
+local function RefreshFocusedAction(record)
+    Pad.contextButton, Pad.contextLabel = nil, nil
+    if not record or not record.guide or InCombatLockdown() then return end
+    local actions = Pad.GuideActionList(record.guide, record)
+    if #actions == 0 then return end
+    Prepare("context", record.guide, actions)
+    Pad.contextButton = "AWPControllerContextAction"
+    Pad.contextLabel = #actions > 1 and "Choose action" or actions[1].label
+end
+
 function Pad.GuideActionsChanged(key)
     if Actions.models[key] then requested[key] = nil end
     Pad.RefreshGuideAction()
     if Pad.focus then
         local record = Pad.controls[Pad.focus]
         if record and record.guide == key and not InCombatLockdown() then
-            Pad.OnFocus(Pad.focus, record); Pad.RefreshBindings()
+            RefreshFocusedAction(record); Pad.RefreshBindings()
         end
     end
 end
@@ -319,14 +329,9 @@ function Pad.BindGuideHeader(module, block, key)
     record.moreAvailable = function() return type(module.OnBlockHeaderClick) == "function" end
 end
 
-function Pad.OnFocus(_, record)
-    Pad.contextButton, Pad.contextLabel = nil, nil
-    if not record or not record.guide or InCombatLockdown() then return end
-    local actions = Pad.GuideActionList(record.guide, record)
-    if #actions == 0 then return end
-    Prepare("context", record.guide, actions)
-    Pad.contextButton = "AWPControllerContextAction"
-    Pad.contextLabel = #actions > 1 and "Choose action" or actions[1].label
+function Pad.OnFocus(button, record)
+    if Common.Render and Common.Render.FocusTooltip then Common.Render.FocusTooltip(record and record.guide and button) end
+    RefreshFocusedAction(record)
 end
 
 -- ============================================================

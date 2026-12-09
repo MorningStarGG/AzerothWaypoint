@@ -6,6 +6,12 @@ NS.Internal.WorldOverlay = NS.Internal.WorldOverlay or {}
 
 local M = NS.Internal.WorldOverlay
 
+-- Blizzard can return secret numbers from navigation and frame geometry.
+-- Check before comparing, doing arithmetic, or caching a reading.
+function M.IsReadableNavigationNumber(value)
+    return type(value) == "number" and not (issecretvalue and issecretvalue(value))
+end
+
 -- A selected user waypoint can coexist with Blizzard's higher-priority corpse.
 -- Only the highest-priority target owns the native navigation frame.
 function M.CorpseOwnsNavigationFrame()

@@ -414,7 +414,7 @@ local function FollowDetachedAlpha(worldMap)
     if ui.companion:GetAlpha() ~= alpha then ui.companion:SetAlpha(alpha) end
 end
 
-local function LayoutDetachedQueue(rediscover, opening)
+local function LayoutDetachedQueue(rediscover, opening, poll)
     if not ui.detachedHost then return end
     if ui.detachedMapClosed then
         if ui.detachedMapOpen then HideQueueTab() end
@@ -435,10 +435,12 @@ local function LayoutDetachedQueue(rediscover, opening)
     end
 
     ui.detachedMapOpen = true
-    if rediscover then discoveryElapsed = 0 end
+    if rediscover or poll then discoveryElapsed = 0 end
     local floating = MapHost.LayoutDetached(worldMap, M.GetWorldMapFrame(), ui.tab, ui.companion,
-        opening or ui.content:IsShown(), detachedObservation, rediscover)
-    ui.content.dragHandle:SetShown(floating == true)
+        opening or ui.content:IsShown(), detachedObservation, rediscover, poll)
+    if ui.content.dragHandle:IsShown() ~= (floating == true) then
+        ui.content.dragHandle:SetShown(floating == true)
+    end
     FollowDetachedAlpha(worldMap)
     if not detachedObserver then
         detachedObserver = CreateFrame("Frame", nil, UIParent)
@@ -446,15 +448,16 @@ local function LayoutDetachedQueue(rediscover, opening)
             if not WorldMapFrame or not WorldMapFrame:IsVisible() then
                 LayoutDetachedQueue(false); return
             end
-            FollowDetachedAlpha(WorldMapFrame)
             layoutElapsed, discoveryElapsed = layoutElapsed + elapsed, discoveryElapsed + elapsed
-            if layoutElapsed < 0.25 then return end
+            if layoutElapsed < 0.25 then
+                FollowDetachedAlpha(WorldMapFrame)
+                return
+            end
             layoutElapsed = 0
-            local discover = discoveryElapsed >= 1
-            LayoutDetachedQueue(discover)
+            LayoutDetachedQueue(false, false, discoveryElapsed >= 1)
         end)
     end
-    detachedObserver:Show()
+    if not detachedObserver:IsShown() then detachedObserver:Show() end
 end
 
 local function ShowQueueTabContent(options)
@@ -606,9 +609,13 @@ local function EnsureCallbacksRegistered()
             detachedRefresh:Request()
             return
         end
+        if ui.companionHost then
+            RequestHostLayout()
+            return
+        end
         HookOtherCustomMapTabs()
         ScheduleQueueTabPlacement()
-        if not ui.companionHost and not ui.settingDisplayMode and displayMode ~= nil then
+        if not ui.settingDisplayMode and displayMode ~= nil then
             HideQueueTab()
         end
     end, ui)
@@ -745,7 +752,7 @@ CreateQueueTabUI = function()
     ui.content = content
     if NS.Internal.Controller then
         NS.Internal.Controller.RegisterWindow(content,
-        { close = function() HideQueueTab() end })
+            { close = function() HideQueueTab() end })
     end
 
     content.bg = content:CreateTexture(nil, "BACKGROUND")
@@ -1062,12 +1069,14 @@ initializer:SetScript("OnEvent", function(_, event, arg1)
         return
     end
 
+    local hostLoaded = arg1 == "DaylightUI" or arg1 == "DaylightUI_Quests" or arg1 == "Spoken_Places"
+        or arg1 == "GW2_UI" or arg1 == "Mapzeroth"
+    if arg1 ~= "Blizzard_WorldMap" and not hostLoaded then return end
     if MapHost.UsesDetachedControls() then
         if WorldMapFrame and WorldMapFrame:IsVisible() then detachedRefresh:Request() end
     elseif arg1 == "Blizzard_WorldMap" then
         CreateQueueTabUI()
-    elseif arg1 == "DaylightUI" or arg1 == "DaylightUI_Quests" or arg1 == "Spoken_Places"
-        or arg1 == "GW2_UI" or arg1 == "Mapzeroth" then
+    elseif hostLoaded then
         WatchQueueHost()
         RequestHostLayout()
     end

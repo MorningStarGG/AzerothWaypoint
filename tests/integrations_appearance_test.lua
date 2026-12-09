@@ -145,13 +145,16 @@ assert(card.bg:GetAlpha() ~= 0 and card.border:GetAlpha() ~= 0 and copy.bg:GetAl
 local file = assert(io.open("interface/options/canvas.lua", "r"))
 local canvasSource = file:read("*a")
 file:close()
+local previewHelpersStart = assert(canvasSource:find("local function GetPreviewNativeSize", 1, true))
+local previewHelpersEnd = assert(canvasSource:find("local function ShowDropdownOptionPreview", previewHelpersStart, true))
 local previewStart = assert(canvasSource:find("-- Right preview panel", 1, true))
 local previewEnd = assert(canvasSource:find("-- Center scroll frame", previewStart, true))
 local layoutStart = assert(canvasSource:find("local function UpdateContentLayoutForSection", 1, true))
 local layoutEnd = assert(canvasSource:find("local function CreateDropdownButton", layoutStart, true))
-local build = assert(loadstring(canvasSource:sub(previewStart, previewEnd - 1)
-.. canvasSource:sub(layoutStart, layoutEnd - 1) ..
-    "\nreturn previewColumn, previewLine, UpdateContentLayoutForSection"))
+local build = assert(loadstring(canvasSource:sub(previewHelpersStart, previewHelpersEnd - 1)
+    .. canvasSource:sub(previewStart, previewEnd - 1)
+    .. canvasSource:sub(layoutStart, layoutEnd - 1) ..
+    "\nreturn previewColumn, previewLine, UpdateContentLayoutForSection, previewDesc, ApplyPreview"))
 local body = fixture.Frame()
 appearance.Tag(body, "windows.options")
 local pageScroll = fixture.Frame(body)
@@ -162,16 +165,28 @@ setfenv(build, setmetatable({
     PREVIEW_MAX_W = 334,
     PREVIEW_MAX_H = 208,
     NAV_W = 225,
+    PAD = 16,
     COLOR_PANEL = { 0, 0, 0, 1 },
     COLOR_LINE = { 1, 1, 1, 1 },
     ICON_PATH = "Fixture",
     ColorTexture = NS.Internal.Interface.Framework.ColorTexture,
-    AnchorPreviewDescription = function() end,
     NS = NS,
 }, { __index = _G }))
 daylight.SetSetting("windows.options", "shell", true)
 fixture.Flush()
-local preview, divider, selectLayout = build()
+local preview, divider, selectLayout, caption, applyPreview = build()
+local captionText = "Customize QuestieRouter's Tracker Viewer, guide actions, original window and chat output."
+assert(applyPreview({ image = "Portrait", imageW = 313, imageH = 562, desc = captionText }))
+local imageBorder = caption.point[2]
+assert(imageBorder:GetWidth() < 130 and caption:GetWidth() == 318 and caption.wrap and caption:GetText() == captionText)
+assert(caption.point[1] == "TOP" and caption.point[3] == "BOTTOM" and caption.point[5] == -8)
+
+local sample = fixture.Frame()
+NS.Internal.WorldOverlay = { Plaques = { ShowSample = function() return sample end } }
+assert(applyPreview({ plaqueType = "waypoint", desc = "Live preview" }))
+assert(caption.point[2] == sample and caption:GetWidth() == 318 and caption:GetText() == "Live preview")
+assert(applyPreview({ image = "Landscape", imageW = 500, imageH = 210, desc = "Wide preview" }))
+assert(caption.point[2] == imageBorder and caption:GetWidth() == 318 and not sample:IsShown())
 local themedDivider
 for _, visual in pairs(appearance.visuals) do
     if visual.kind == "decoration" and visual.regions[1] == divider then themedDivider = visual.holder end

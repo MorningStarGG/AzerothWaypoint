@@ -260,9 +260,13 @@ function tooltip:SetText(text) self.text = text end
 
 function tooltip:AddLine(text) tooltipLines[#tooltipLines + 1] = text end
 
+function tooltip:AddDoubleLine(left, right) tooltipLines[#tooltipLines + 1] = left .. " / " .. right end
+
 function tooltip:SetItemByID(id) self.item = id end
 
 function tooltip:SetSpellByID(id) self.spell = id end
+
+function tooltip:SetHyperlink(link) self.hyperlink = link end
 
 function tooltip:Show() self.shown = true end
 
@@ -281,7 +285,8 @@ expect(not tooltip.shown, "Grouped tip tooltip remained open after leaving its r
 local oldLeave = tipScripts.OnLeave
 render.WireTipTooltip(tipLine, "Item", { { text = "Item note", kind = "tip" } }, "item", 42)
 tipScripts.OnEnter(tipLine)
-expect(tooltip.shown and tooltip.item == 42 and tooltipLines[1] == "Item note", "Native item data or notes were lost")
+expect(tooltip.shown and tooltip.item == 42 and tooltipLines[1] == " " and tooltipLines[2] == "Item note",
+    "Native item data or notes were lost")
 local other = {}
 tooltip.owner = other
 oldLeave(tipLine)
@@ -299,6 +304,83 @@ tipScripts.OnLeave(tipLine)
 expect(not tooltip.shown, "Spell tooltip remained open after leaving its row")
 render.WireTipTooltip(tipLine, nil, nil)
 expect(tipScripts.OnEnter == nil and tipScripts.OnLeave == nil, "Reused row retained another step's tooltip")
+local hoverRow, hoverReads = { reasonLabel = "Why now?" }, 0
+local function ResolveDetails(row)
+    expect(row == hoverRow, "Shared tooltip lost its row identity")
+    hoverReads = hoverReads + 1
+    return { { text = "Right here", kind = "tip", purpose = "reason" } }
+end
+render.ResetLineBindings(tipLine)
+render.WireTipTooltip(tipLine, "Travel", nil, nil, nil, ResolveDetails, hoverRow)
+expect(hoverReads == 0, "Hover details were evaluated while binding the row")
+tipScripts.OnEnter(tipLine)
+expect(hoverReads == 1 and tooltip.text == "Travel" and tooltipLines[2] == "Right here",
+    "Step details require grouped notes to display")
+render.WireTipTooltip(tipLine, "Travel", {
+    { text = "Right here", kind = "tip" }, { text = "Follow the north road", kind = "tip" },
+}, nil, nil, ResolveDetails, hoverRow)
+tipScripts.OnEnter(tipLine)
+expect(table.concat(tooltipLines, "|") == "Tips and notes|Follow the north road| |Why now?|Right here",
+    "Step details and ordinary notes were not combined without duplicates")
+local shownGoal = { text = "Accept the quest", inlineTips = { { text = "Elites nearby" } } }
+local function ReadGoalContext()
+    return { { text = "|cffffffffACCEPT THE QUEST|r" }, { text = "Elites nearby" }, { text = "Needs level 12" } }
+end
+render.WireTipTooltip(tipLine, shownGoal.text, nil, nil, nil, ReadGoalContext, shownGoal)
+tipScripts.OnEnter(tipLine)
+expect(tooltip.shown and table.concat(tooltipLines, "|") == "Needs level 12",
+    "The tooltip repeated its heading or an inline note")
+shownGoal.inlineTips[2] = { text = "Needs level 12" }
+tipScripts.OnEnter(tipLine)
+expect(not tooltip.shown, "A tooltip with no additional information stayed open")
+hoverRow.hoverTips = { { text = "Requires the journal", kind = "tip" } }
+render.WireTipTooltip(tipLine, "Journal", nil, "item", 42, nil, hoverRow)
+tipScripts.OnEnter(tipLine)
+expect(tooltip.item == 42 and tooltipLines[2] == "Requires the journal", "Lost native item tooltip or its guide context")
+local reasonRow = { reasonLabel = "Why now?" }
+local focusReads = 0
+render.WireTipTooltip(tipLine, "Accept Ironband's Excavation", {
+    { text = "Carry the pick", purpose = "tip" }, { text = "Three levels above you", purpose = "warning" },
+}, nil, nil, function()
+    focusReads = focusReads + 1
+    return { { text = "Three nearby steps", purpose = "reason" },
+        { text = "Carry the pick",     purpose = "detail" },
+        { text = "Quest level 18",     right = "340 XP",     purpose = "detail" },
+        { text = "Loch Modan",         right = "37.2, 47.4", purpose = "detail" } }
+end, reasonRow)
+tipScripts.OnLeave(tipLine)
+render.FocusTooltip(tipLine)
+expect(table.concat(tooltipLines, "|") ==
+    "Warnings|Three levels above you| |Tips and notes|Carry the pick| |Details|Quest level 18 / 340 XP|Loch Modan / 37.2, 47.4| |Why now?|Three nearby steps",
+    "Guide facts, advice and recommendation reasons lost their order or separation")
+render.FocusTooltip(tipLine)
+expect(focusReads == 1, "Unchanged controller focus rebuilt the tooltip")
+render.FocusTooltip(nil)
+expect(not tooltip.shown, "Leaving guide focus left its tooltip open")
+local achievement = {
+    text = "Complete the achievement",
+    resolveHover = function()
+        return { { text = "Location", right = "Ironforge 50.9, 26.4", purpose = "detail" } }, nil, "achievement:42"
+    end
+}
+render.WireTipTooltip(tipLine, achievement.text, nil, nil, nil, nil, achievement)
+tipScripts.OnEnter(tipLine)
+expect(tooltip.hyperlink == "achievement:42" and tooltipLines[2] == "Location / Ironforge 50.9, 26.4")
+tipScripts.OnLeave(tipLine)
+local formatted = 0
+render.WireTipTooltip(tipLine, "Scenario", nil, nil, nil, function()
+    return nil, function(tip, row)
+        expect(row == hoverRow, "Quest formatter received another row")
+        formatted = formatted + 1
+        tip:AddLine("Current objective")
+    end
+end, hoverRow)
+expect(formatted == 0)
+tipScripts.OnEnter(tipLine)
+expect(formatted == 1 and tooltipLines[1] == "Current objective")
+render.ResetLineBindings(tipLine)
+expect(not tooltip.shown and not tipScripts.OnEnter and not tipLine._awpResolveTips and not tipLine._awpTipRow,
+    "Reused row retained its previous detail tooltip or resolver")
 print("Shared module construction, collapse, KT header and rendering fixtures passed")
 
 -- Exercise the actual Zygor observer hooks through the provider dispatcher.
@@ -325,7 +407,8 @@ local Z = {
 NS.IsZygorLoaded = function() return true end
 NS.ZGV = function() return Z end
 NS.GetZygorAssetPath = function(path) return path end
-NS.ExtractGuideRouteTargetFromZygor = function() return { mapID = 1, x = 0.2, y = 0.3 } end
+local zygorTarget = { mapID = 1, x = 0.2, y = 0.3 }
+NS.ExtractGuideRouteTargetFromZygor = function() return zygorTarget end
 assert(loadfile("integrations/guides/zygor/zygor_provider.lua"))()
 NS.StartGuideRoutingEvaluation()
 flush()
@@ -387,4 +470,21 @@ Z.CurrentGuide = { title = "Zygor Finished Loading" }
 messages.GUIDE_CHANGED(); hooks[Z.Tabs].LoadGuideToTab(); scripts.OnShow(); flush()
 expect(NS.GetActiveGuideProvider() == "polestar" and db.activeGuideProvider == "polestar",
     "Zygor finishing initialization replaced Polestar")
+do
+    local adapter = NS.GetGuideTargetProvider("zygor")
+    local approach = { action = "talk", temporary = true }
+    local fly = { action = "fly", landing = "Fixture Landing", map = 2, x = .3, y = .4, sub_talk = approach }
+    Z.CurrentStep = { goals = { approach, fly } }
+    NS.GetGuideResolverCacheToken = function() return 1, 1 end
+    NS.ResolveGuideContentSnapshot = function() return { semanticKind = "travel" } end
+    zygorTarget = { mapID = 1, x = .2, y = .3, title = "Talk to master", source = "step.goal#1" }
+    local target = adapter.extractTarget()
+    local owner, _, name, map, x, y = adapter.getFlightInstruction(target)
+    expect(owner == fly and name == fly.landing and map == 2 and x == .3 and y == .4,
+        "Zygor's temporary departure NPC displaced its authored landing")
+    fly.IsComplete = function() return true end
+    expect(not adapter.getFlightInstruction(target), "Completed Zygor goal retained a flight")
+    Z.CurrentStep = { goals = { approach, fly } }
+    expect(not adapter.getFlightInstruction(target), "Superseded Zygor step retained its flight")
+end
 print("AFK/cinematic provider authority fixtures passed")

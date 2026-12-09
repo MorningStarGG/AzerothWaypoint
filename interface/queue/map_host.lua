@@ -22,9 +22,14 @@ end
 
 local function GetJournal(questMap)
     local journal = rawget(_G, "DaylightUIQuestJournal")
-    if questMap and type(journal) == "table" and type(journal.GetParent) == "function" and journal:GetParent() == questMap then
-        return journal
-    end
+    if not questMap or type(journal) ~= "table" or type(journal.GetParent) ~= "function" then return end
+
+    -- Daylight uses the quest log as the parent in Gamepad mode and its own
+    -- holder over that same log in mouse mode.
+    local parent = journal:GetParent()
+    if parent == questMap then return journal end
+    local holder = rawget(_G, "DaylightUIQuestJournalHolder")
+    if holder and parent == holder and questMap == rawget(_G, "QuestMapFrame") then return journal end
 end
 
 local function HasGW2MapSkin(worldMap)
@@ -35,6 +40,8 @@ end
 function MapHost.UsesCompanion(worldMap, questMap)
     if HasGW2MapSkin(worldMap) then return true end
     local journal = NS.IsWoWForever() and GetJournal(questMap)
+    -- Its holder can hide while another addon owns the selected tab. The
+    -- journal's own shown state still reflects whether it is enabled.
     return journal and journal:IsShown() or false
 end
 
@@ -95,6 +102,11 @@ function MapHost.Watch(worldMap, questMap, requestLayout, onMapHide)
         end
     end
     WatchFrame(questMap, requestLayout, "OnShow", "OnHide", "OnSizeChanged")
+    if questMap then
+        WatchFrame(questMap.QuestsTab, requestLayout, "OnShow", "OnHide")
+        WatchFrame(questMap.EventsTab, requestLayout, "OnShow", "OnHide")
+        WatchFrame(questMap.MapLegendTab, requestLayout, "OnShow", "OnHide")
+    end
     WatchFrame(journal, requestLayout, "OnShow", "OnHide")
     WatchFrame(rawget(_G, "SpokenPlacesPanel"), requestLayout, "OnShow", "OnHide", "OnSizeChanged")
     WatchFrame(rawget(_G, "SpokenPlacesPanelToggle"), requestLayout, "OnShow", "OnHide")
@@ -147,59 +159,100 @@ local function MapAttachment(frame, roots, own, seen, origin, depth)
     return match
 end
 
-local function DiscoverDetachedNeighbors(observation, worldMap, questMap, tab, panel)
-    local scratch = observation.discovery
-    if not scratch then
-        scratch = { roots = {}, own = {}, found = {}, chrome = {}, seen = {} }
-        observation.discovery = scratch
-    end
-    local roots, own, found, chrome, seen = scratch.roots, scratch.own, scratch.found, scratch.chrome, scratch.seen
-    local neighbors = observation.neighbors or {}
-    observation.neighbors = neighbors
-    for frame in pairs(neighbors) do neighbors[frame] = nil end
-    local function RegisterRoot(host)
-        if not host then return end
-        roots[host] = true
-        if host.FrameGlow then chrome[host.FrameGlow] = true end
-    end
-    -- Native focus art and the map backdrop never reserve a side slot.
-    if worldMap.BlackoutFrame then chrome[worldMap.BlackoutFrame] = true end
-    RegisterRoot(worldMap)
-    RegisterRoot(questMap)
-    RegisterRoot(worldMap.BorderFrame)
-    RegisterRoot(worldMap.MiniBorderFrame)
-    own[tab] = true
-    if panel then own[panel] = true end
+-- A newly created tab changes its parent's child count. An existing frame
+-- can also be reanchored without a notification. Revisit those candidates
+-- in slices and periodically reconcile membership for equal-count swaps.
+local function IsMapNeighbor(scan, frame)
+    return IsReadable(frame) and type(frame.IsVisible) == "function"
+        and (not frame.GetObjectType or frame:GetObjectType() ~= "GameTooltip")
+        and (not frame.GetFrameStrata or frame:GetFrameStrata() ~= "TOOLTIP")
+        and MapAttachment(frame, scan.roots, scan.own, scan.seen, scan.visit, 12) == 1
+end
 
-    -- Each candidate has its own traversal mark. Shared anchors must be
-    -- reconsidered for the next candidate, and may change by the next scan.
-    local function IsMapNeighbor(frame)
-        return IsReadable(frame) and type(frame.IsVisible) == "function"
-            and (not frame.GetObjectType or frame:GetObjectType() ~= "GameTooltip")
-            and (not frame.GetFrameStrata or frame:GetFrameStrata() ~= "TOOLTIP")
-            and MapAttachment(frame, roots, own, seen, frame, 12) == 1
-    end
-    local function Inspect(frame, attached)
-        if found[frame] or roots[frame] or own[frame] or chrome[frame] then return end
-        found[frame] = true
-        local ok, matches = pcall(IsMapNeighbor, frame)
-        if ok and matches then neighbors[frame] = attached end
+local function InspectNeighbor(observation, scan, frame)
+    scan.visit = scan.visit + 1
+    local ok, matches = pcall(IsMapNeighbor, scan, frame)
+    local attached
+    if ok and matches then attached = scan.members[frame] end
+    observation.neighbors[frame] = attached
+end
+
+local function DiscoverDetachedNeighbors(observation, worldMap, questMap, tab, panel, force, poll)
+    local scan = observation.discovery
+    if not scan or scan.world ~= worldMap or scan.quest ~= questMap
+        or scan.border ~= worldMap.BorderFrame or scan.mini ~= worldMap.MiniBorderFrame then
+        if scan and scan.world == worldMap and scan.quest == questMap and not (force or poll) then return end
+        scan = {
+            world = worldMap,
+            quest = questMap,
+            border = worldMap.BorderFrame,
+            mini = worldMap.MiniBorderFrame,
+            roots = { [worldMap] = true },
+            own = { [tab] = true },
+            counts = {},
+            members = {},
+            cursor = 1,
+            seen = setmetatable({}, { __mode = "k" }),
+            visit = 0,
+            polls = 0
+        }
+        if questMap then scan.roots[questMap] = true end
+        if scan.border then scan.roots[scan.border] = true end
+        if scan.mini then scan.roots[scan.mini] = true end
+        if panel then scan.own[panel] = true end
+        observation.discovery, observation.neighbors = scan, {}
+        force = true
     end
 
-    local function InspectChildren(attached, ...)
-        for index = 1, select("#", ...) do
-            Inspect(select(index, ...), attached)
+    local refresh = force
+    if poll then
+        scan.polls = scan.polls + 1
+        refresh = refresh or scan.polls >= 8 or scan.counts[UIParent] ~= UIParent:GetNumChildren()
+        for root in pairs(scan.roots) do
+            if scan.counts[root] ~= root:GetNumChildren() then refresh = true end
         end
     end
-    for host in pairs(roots) do
-        if host.GetChildren then InspectChildren(true, host:GetChildren()) end
+    if refresh then
+        scan.polls = 0
+        local members, list, chrome = {}, {}, {}
+        if worldMap.BlackoutFrame then chrome[worldMap.BlackoutFrame] = true end
+        for root in pairs(scan.roots) do
+            if root.FrameGlow then chrome[root.FrameGlow] = true end
+        end
+        local function Collect(parent, attached)
+            local children = { parent:GetChildren() }
+            scan.counts[parent] = #children
+            for _, child in ipairs(children) do
+                if not (scan.roots[child] or scan.own[child] or chrome[child]) then
+                    members[child] = attached
+                    list[#list + 1] = child
+                end
+            end
+        end
+        for root in pairs(scan.roots) do Collect(root, true) end
+        Collect(UIParent, false)
+        local previous = scan.members
+        scan.members, scan.list = members, list
+        for frame in pairs(observation.neighbors) do
+            if members[frame] == nil then observation.neighbors[frame] = nil end
+        end
+        for frame, attached in pairs(members) do
+            if force or previous[frame] ~= attached then InspectNeighbor(observation, scan, frame) end
+        end
     end
-    InspectChildren(false, UIParent:GetChildren())
-    for frame in pairs(roots) do roots[frame] = nil end
-    for frame in pairs(own) do own[frame] = nil end
-    for frame in pairs(found) do found[frame] = nil end
-    for frame in pairs(chrome) do chrome[frame] = nil end
-    for frame in pairs(seen) do seen[frame] = nil end
+    if poll and not force then
+        for frame in pairs(observation.neighbors) do InspectNeighbor(observation, scan, frame) end
+    end
+    if not force then
+        local list = scan.list
+        local budget = math.min(32, math.ceil(#list / 32))
+        for i = 1, budget do
+            if scan.cursor > #list then scan.cursor = 1 end
+            local frame = list[scan.cursor]
+            scan.cursor = scan.cursor + 1
+            if observation.neighbors[frame] == nil then InspectNeighbor(observation, scan, frame) end
+        end
+    end
 end
 
 -- ============================================================
@@ -211,10 +264,11 @@ local function SurroundsMap(rect, map)
         and rect.bottom <= map.bottom + GAP and rect.top >= map.top - GAP
 end
 
--- Keep all layout math in UIParent units, and skip widgets with temporarily
--- unavailable or restricted geometry. Never change an obstacle's anchors.
+-- A map skin can remove all the art while the tab still receives clicks or
+-- hover. Both map layouts must leave that hit area available.
 local function ReadObstacle(frame, uiScale, rect)
-    if not IsReadable(frame) or frame:GetEffectiveAlpha() <= 0 then return end
+    if not IsReadable(frame) then return end
+    if frame:GetEffectiveAlpha() <= 0 and not frame:IsMouseClickEnabled() and not frame:IsMouseMotionEnabled() then return end
     rect = GetRect(frame, uiScale, rect)
     if rect and rect.right > rect.left and rect.top > rect.bottom
         and rect.left > -math.huge and rect.right < math.huge
@@ -395,7 +449,7 @@ local function ObserveLayoutInputs(inputs, ...)
     return changed
 end
 
-function MapHost.LayoutDetached(worldMap, questMap, tab, host, panelOpen, observation, rediscover)
+function MapHost.LayoutDetached(worldMap, questMap, tab, host, panelOpen, observation, rediscover, poll)
     if not observation.bounds then
         observation.bounds, observation.inputs = {}, {}
         observation.obstacleRects, observation.obstacles = {}, {}
@@ -407,15 +461,11 @@ function MapHost.LayoutDetached(worldMap, questMap, tab, host, panelOpen, observ
     if not screen or not map then
         tab:Hide(); return
     end
-    if rediscover or not observation.neighbors or observation.worldMap ~= worldMap or observation.questMap ~= questMap then
-        observation.worldMap, observation.questMap = worldMap, questMap
-        DiscoverDetachedNeighbors(observation, worldMap, questMap, tab, host)
-        for frame in pairs(observation.obstacleRects) do
-            if observation.neighbors[frame] == nil then
-                local removed = observation.obstacleRects[frame]
-                if removed.included then observation.obstacleCount = nil end
-                observation.obstacleRects[frame] = nil
-            end
+    DiscoverDetachedNeighbors(observation, worldMap, questMap, tab, host, rediscover, poll)
+    for frame, rect in pairs(observation.obstacleRects) do
+        if observation.neighbors[frame] == nil then
+            if rect.included then observation.obstacleCount = nil end
+            observation.obstacleRects[frame] = nil
         end
     end
 
@@ -483,24 +533,33 @@ local function PlaceAt(frame, relative, rect, left, top, uiScale)
     frame:SetPoint("TOPLEFT", relative, "TOPLEFT", (left - rect.left) / scale, (top - rect.top) / scale)
 end
 
-local function CollectSideTabs(parent, tab, panel, edge, uiScale, tabs)
-    if not parent then return end
+local function CollectSideTabs(worldMap, questMap, tab, panel, edge, uiScale)
+    local roots = { [worldMap] = true }
+    if worldMap.BorderFrame then roots[worldMap.BorderFrame] = true end
+    if questMap then roots[questMap] = true end
+    local own = { [tab] = true }
+    if panel then own[panel] = true end
+    local tabs, seen, reach = {}, {}, edge.right
     local spoken = rawget(_G, "SpokenPlacesPanel")
-    local toggle = rawget(_G, "SpokenPlacesPanelToggle")
     local mapzeroth = GetMapzerothFrame()
-    for _, child in ipairs({ parent:GetChildren() }) do
-        if child ~= tab and child ~= panel and child ~= spoken and child ~= mapzeroth and child:GetEffectiveAlpha() > 0 then
-            local rect = GetRect(child, uiScale)
-            if rect and rect.left >= edge.right - 12 and rect.right > edge.right
-                and rect.top - rect.bottom < (edge.top - edge.bottom) / 2
-                and rect.bottom < edge.top and rect.top > edge.bottom
-            then
-                -- Spoken already places its own toggle below AWP when both are shown.
-                rect.followsTabs = child == toggle
-                tabs[#tabs + 1] = rect
+    for parent in pairs(roots) do
+        for _, child in ipairs({ parent:GetChildren() }) do
+            if not own[child] and not roots[child] and child ~= spoken and child ~= mapzeroth then
+                local ok, rect = pcall(ReadObstacle, child, uiScale)
+                if ok and rect and rect.left >= edge.right - 12 and rect.right > edge.right
+                    and rect.top - rect.bottom < (edge.top - edge.bottom) / 2
+                    and rect.bottom < edge.top and rect.top > edge.bottom
+                then
+                    reach = math.max(reach, rect.right)
+                    -- A tab anchored to ours moves with us. The same tab may
+                    -- instead be anchored to the legend and occupy its own slot.
+                    local readable, attachment = pcall(MapAttachment, child, roots, own, seen, child, 12)
+                    if not readable or attachment ~= -1 then tabs[#tabs + 1] = rect end
+                end
             end
         end
     end
+    return tabs, reach
 end
 
 function MapHost.Layout(worldMap, questMap, tab, panel)
@@ -522,32 +581,13 @@ function MapHost.Layout(worldMap, questMap, tab, panel)
         top = map.top,
         bottom = map.bottom,
     }
-    local tabs = {}
-    CollectSideTabs(worldMap, tab, panel, edge, uiScale, tabs)
-    CollectSideTabs(worldMap.BorderFrame, tab, panel, edge, uiScale, tabs)
-    CollectSideTabs(questMap, tab, panel, edge, uiScale, tabs)
-
+    local tabs, reach = CollectSideTabs(worldMap, questMap, tab, panel, edge, uiScale)
     local scale = tab:GetEffectiveScale() / uiScale
     local tabWidth, tabHeight = tab:GetWidth() * scale, tab:GetHeight() * scale
-    local tabTop = math.min(edge.top - 60, screen.top)
-    local reach = edge.right
-    for _, rect in ipairs(tabs) do
-        reach = math.max(reach, rect.right)
-    end
-
-    -- Find an empty slot using geometry. Anchoring to another addon's tab can form a cycle.
-    local previousTop
-    repeat
-        previousTop = tabTop
-        for _, rect in ipairs(tabs) do
-            if not rect.followsTabs and Overlaps(rect, edge.right, edge.right + tabWidth, tabTop, tabTop - tabHeight) then
-                tabTop = rect.bottom - GAP
-            end
-        end
-    until tabTop == previousTop
-
     local tabLeft = edge.right
-    if tabLeft + tabWidth > screen.right or tabTop - tabHeight < math.max(edge.bottom, screen.bottom) then
+    local tabTop = FreeTabTop(tabs, tabLeft, tabWidth, tabHeight, math.min(edge.top - 60, screen.top),
+        math.max(edge.bottom, screen.bottom))
+    if not tabTop or tabLeft + tabWidth > screen.right then
         tabLeft = math.max(screen.left, canvasRight - tabWidth)
         tabTop = math.min(math.max((canvas.top + canvas.bottom + tabHeight) / 2, screen.bottom + tabHeight), screen.top)
     else

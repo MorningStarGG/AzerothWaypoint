@@ -22,28 +22,41 @@ NS.Internal.Appearance = {
     Text = function() end,
     RegisterReflow = function(_, fn) reflow = fn end,
 }
-for _, method in ipairs({"Raise", "SetSpacing", "SetMultiLine", "SetTextInsets", "SetHighlightColor", "HighlightText"}) do
+for _, method in ipairs({ "Raise", "SetSpacing", "SetMultiLine", "SetTextInsets", "SetHighlightColor", "HighlightText" }) do
     Frame[method] = function() end
 end
 function Frame:GetJustifyH() return "LEFT" end
+
 function Frame:GetJustifyV() return "TOP" end
+
 function Frame:UpdateScrollChildRect()
     self.range = math.max(0, self:GetScrollChild():GetHeight() - self:GetHeight())
 end
+
 function Frame:CalculateScreenAreaFromCharacterSpan(first, after)
     local text = self:GetText()
     assert(not text:find("[[help:", 1, true), "Link markup leaked into displayed text")
     assert(first < after and after <= #text + 1)
     local width = (after - first) * 5
     if text:sub(first, after - 1) == "Wrapped link" and self:GetWidth() < 800 then
-        return {{left = 500, bottom = 14, width = 35, height = 14}, {left = 0, bottom = 0, width = 25, height = 14}}
+        return { { left = 500, bottom = 14, width = 35, height = 14 }, { left = 0, bottom = 0, width = 25, height = 14 } }
     end
-    return {{left = first * 5, bottom = 0, width = width, height = 14}}
+    return { { left = first * 5, bottom = 0, width = width, height = 14 } }
 end
 
 NS.Constants = {}
+local integrationReads = 0
+NS.GetIntegrationInfo = function()
+    integrationReads = integrationReads + 1; return {}, {}
+end
 assert(loadfile("docs/help_pages.lua"))()
 assert(loadfile("interface/help_frame.lua"))()
+assert(integrationReads == 0, "Loading Help expanded integration descriptions")
+NS.ShowHelp("integrations")
+f.Flush()
+NS.ShowHelp("integrations")
+f.Flush()
+assert(integrationReads == 1, "Integration content should be built once on first use")
 local pages = NS.HELP_PAGES
 local ids = {}
 for index, page in ipairs(pages) do
@@ -104,9 +117,9 @@ pages[#pages + 1] = {
     id = "link_test",
     title = "Test",
     blocks = {
-        { type = "text", text = "prÃ© [[help:link_test#bottom|Wrapped link]]. [[help:overview|Ã©]]" },
-        { type = "note", text = "[[help:missing|Unknown page]], [[help:overview#missing|Unknown section]]. /awp test on|off" },
-        { type = "heading", id = "bottom", text = "Bottom" },
+        { type = "text",    text = "prÃ© [[help:link_test#bottom|Wrapped link]]. [[help:overview|Ã©]]" },
+        { type = "note",    text = "[[help:missing|Unknown page]], [[help:overview#missing|Unknown section]]. /awp test on|off" },
+        { type = "heading", id = "bottom",                                                                                      text = "Bottom" },
     },
 }
 local root = Open("link_test", 160)
@@ -123,7 +136,8 @@ assert(pad.CanFocus(primary) and not pad.CanFocus(fragment), "Wrapped link creat
 assert(not pad.CanFocus(primary.selection), "Invisible selection overlay took controller focus")
 root.scroll:UpdateScrollChildRect()
 fragment:GetScript("OnMouseWheel")(fragment, -1)
-assert(root.scroll:GetVerticalScroll() == math.min(48, root.scroll:GetVerticalScrollRange()), "Link consumed the mouse wheel")
+assert(root.scroll:GetVerticalScroll() == math.min(48, root.scroll:GetVerticalScrollRange()),
+    "Link consumed the mouse wheel")
 root.scroll:SetVerticalScroll(0)
 assert(root.headingOffsets.bottom > root.scroll:GetVerticalScrollRange(), "The test must exercise clamping")
 fragment:HardwareClick()
@@ -134,7 +148,8 @@ assert(#pageOptions == #pages, "Inline links leaked into the page picker")
 
 root.scroll:SetWidth(950)
 reflow(root)
-assert(root.linkPool[1] == primary and not fragment:IsShown(), "Reflow changed the logical button or left a stale fragment")
+assert(root.linkPool[1] == primary and not fragment:IsShown(),
+    "Reflow changed the logical button or left a stale fragment")
 root.linkPool[2]:HardwareClick()
 assert(root.currentPageIndex == ids.overview and not primary:IsShown(), "A link survived on a different page")
 

@@ -41,7 +41,8 @@ local function plan(points, tx, ty)
     return record
 end
 do
-    local road = plan({ { x = 0, y = 0, z = 0 }, { x = 40, y = 0, z = 0 }, { x = 40, y = 65, z = 0 }, { x = 90, y = 65, z = 0 } },
+    local road = plan(
+        { { x = 0, y = 0, z = 0 }, { x = 40, y = 0, z = 0 }, { x = 40, y = 65, z = 0 }, { x = 90, y = 65, z = 0 } },
         90, 65)
     local beforePlans, beforeSearches = plans, searches
     dofile("tests/walking_corner_replay.lua")(function(px, py)
@@ -100,6 +101,23 @@ y = 100; tick(); fixture.fixture.drain()
 assert(record.currentLegIndex == 3 and routing.presentationState.iconHintKind == "quest",
     "Final leg did not restore quest presentation")
 assert(record.mapID == 1 and record.x == .5 and record.y == .1, "Destination authority changed")
+
+do
+    local publish, calls = NS.RecomputeCarrier, 0
+    NS.RecomputeCarrier = function(...)
+        calls = calls + 1; return publish(...)
+    end
+    x = 500
+    tick()
+    for i = 1, 50 do
+        x = 500 + i % 2; tick()
+    end
+    assert(calls == 1, "Movement inside the final arrival circle republished the carrier")
+    x = 450; tick()
+    x = 500; tick()
+    assert(calls == 2, "Returning to the destination did not publish arrival again")
+    NS.RecomputeCarrier = publish
+end
 
 -- Duplicate/collinear samples are removed without skipping actual turns.
 -- A near miss can join the adjacent outgoing segment without visiting the
@@ -181,7 +199,7 @@ x = 470; tick()
 x = 490; tick()
 assert(record.currentLegIndex == 1 and record.currentLeg.x == .48, "Required endpoint accepted swept passage")
 
--- Combat invalidates pre-combat movement observations; actual post-combat
+-- Combat invalidates pre-combat movement observations, actual post-combat
 -- arrival still works through the normal strict-distance path.
 x, y = 0, 0
 record = plan({ { x = 0, y = 0 }, { x = 100, y = 0 }, { x = 200, y = 1 }, { x = 500, y = 100 } }, 500, 100)
@@ -435,4 +453,4 @@ CaveWalk(166)
 local legs = record.legs
 assert(legs[#legs - 1].x == .35 and legs[#legs - 1].polestarTo.z == 166 and legs[#legs].mapID == 2)
 print(
-"Fixed Polestar corners, shared carrier presentation, passage/lift legs, async safety, combat and idle churn passed")
+    "Fixed Polestar corners, shared carrier presentation, passage/lift legs, async safety, combat and idle churn passed")

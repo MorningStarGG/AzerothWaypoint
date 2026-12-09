@@ -94,6 +94,7 @@ local viewer = Common.SourceViewer.Register({
     isLoaded = function() return API.GetRuntime() ~= nil end,
     history = true,
     dynamicTasks = true,
+    taskMenuShortcuts = true,
     headerActions = {
         left = {
             atlas = "common-search-magnifyingglass",

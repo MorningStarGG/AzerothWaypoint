@@ -1,5 +1,64 @@
 # Changelog
 
+## 5.2.0
+
+This update adds Beeline and AuroraGuide support on WoW Forever, improves guide-directed flights, and brings clearer quest instructions and tooltips to Tracker Viewers. It also expands Mapzeroth integration and fixes controller, World Overlay, and waypoint queue issues.
+
+### Beeline (WoW Forever)
+
+- Added a Tracker Viewer for Beeline's adaptive leveling routes, with progress, upcoming steps, notes, and supported quest-item and targeting buttons.
+- Use **Preview This Step** to look ahead without changing guide progress, **Do This Step** to ask Beeline to follow that step, or **Return to Active Step** to leave the preview. Right-click a step for **Why This Step?**, **Show on Map**, and Beeline's complete, skip, or undo actions.
+- Beeline side trips, such as class quests, can be started with **Do It Now** or dismissed. **Back to Plan** returns to the main leveling route. The guide menu can also show nearby hand-ins, dungeon details, and reasons for changing zones when Beeline provides them.
+
+### AuroraGuide (WoW Forever)
+
+- Added a Tracker Viewer for AuroraGuide, with progress, upcoming steps, notes, and supported quest-item and targeting buttons.
+- Use **Choose Quest** to pin a visible recommendation or open the full **Leveling Plan**. You can also select **Guide to This Quest** from a quest row. **Resume Automatic Guidance** clears the pinned quest and returns to automatic ordering.
+- Hover over recommendations to see their reasons, locations, and available quest details. Progress reflects completed quests, while AuroraGuide's **Preview** setting determines how many upcoming steps appear in the Tracker Viewer. **Compact** at the top of AuroraGuide's window shows only the current recommendation in both views.
+- Use **Navigation Compatibility** to review AuroraGuide's arrow, automatic waypoint, and tracker visibility settings.
+
+### Guide Flights and Navigation Compatibility
+
+- If the selected Travel Planner recommends walking but the active guide calls for a flight, AWP can direct you to a known flight master, suggest a closer departure, and check the available flights before boarding. If the requested flight is unavailable, AWP replans toward the guide's destination.
+- **Auto Take Flight Paths** can automatically take a guide-requested flight after verifying its departure and fare. **Exact** requires a confirmed flight node, **Strong** can also use a unique destination-name match. Hold Alt or Shift to choose the flight manually.
+- When another guide manages automatic flights, AWP highlights the intended destination instead of selecting the flight itself.
+- **Navigation Compatibility** now groups automatic flight settings for supported guides. While AWP controls navigation, Polestar and Beeline pause their own automatic flight selection. Beeline also pauses its automatic flight-map opening through flight-master dialogue. Their saved preferences resume when AWP releases navigation.
+- Fixed a startup error caused by registering an unavailable flight-path event. Newly learned flight paths can also update a guide's departure options.
+
+### Mapzeroth 1.8.0 and 2.5.0
+
+- Selecting a result from Mapzeroth's **Quick Search** now hands the trip to AWP when AWP controls navigation. That trip uses Mapzeroth for route planning without changing your preferred Travel Planner.
+- On WoW Forever, **Search Nearby** can use Mapzeroth's trainer-rank data to find someone who teaches your next profession rank. Eligible books and quest sources remain available when they teach that rank and your character meets their requirements.
+- Fixed destinations near zone boundaries so Mapzeroth quests and waypoints retain a single arrival point, along with their original names and quest details.
+
+### Tracker Viewer Improvements
+
+- Quest pickups and turn-ins now group related quests beneath their known contact, followed by directions and notes. Consecutive quests for the same visit can share a heading, while separate visits remain distinct.
+- New **Tracker Viewer > Inline Guidance** options let you control whether short notes and tips appear directly in the Viewer or in tooltips. Beeline, AuroraGuide, and Polestar also have warning options, AuroraGuide and Polestar have recommendation-reason options. These settings are enabled by default.
+- Hover over a row, or focus it with a controller, to read tooltips that organize warnings, tips, details, and recommendation reasons. Zygor can show its own goal tooltips, APR can show live quest details and objective counts, and RestedXP, Dugi, and Polestar can provide additional guide notes.
+- **Polestar:** Quest-item buttons remain available in the Tracker Viewer and Guide Actions even when Polestar's native window is hidden. Eligible goals also offer **Next Target** and **Next Spawn Spot** on right-click.
+- **QuestieRouter:** Skip a single quest from its row or all quests from a grouped task heading. Restore quests from the guide dropdown and add notes from the task menu. Map previews for current and upcoming tasks preserve the active waypoint and route in QuestieRouter and Beeline.
+- Fixed a case where actions from an open Tracker Viewer menu could affect a different step if the guide advanced before the action was selected.
+
+### Controller and UI Compatibility
+
+- On WoW Forever, fixed controller errors when focus moves across restricted Blizzard controls, such as trade money fields. AWP now also checks the current selection before restoring guide focus or displaying action hints after a menu closes.
+- Settings preview captions now use the full preview-column width, so longer names such as QuestieRouter fit beneath narrow screenshots. Updated in-game Help for Beeline, AuroraGuide, and the new Tracker Viewer options.
+
+### World Overlay and Waypoint Queues
+
+- Improved World Overlay handling when Blizzard restricts navigation distance or screen-position information, including in battlegrounds. Verified waypoints can still appear even when a distance label is unavailable.
+- With DaylightUI 2.8 in, the waypoint queue opens beside the map and preserves the selected quest-log tab when not using a controller, even when DaylightUI temporarily hides its journal to display another addon's panel.
+- Adjusted the world map's **Waypoint Queues** tab to avoid overlapping neighboring clickable or hover-sensitive controls, including transparent **Quests** and **Map Legend** tabs and Spoken's map button, in both mouse and controller modes.
+
+### Performance
+
+- AWP now starts each Travel Planner integration when its addon loads. Loading an unrelated addon no longer prompts AWP to recheck planners, guide actions, or the world map tab.
+- Waypoint queues reuse unchanged route steps and TomTom pins. Moving around within the final waypoint's arrival radius no longer triggers repeated arrival updates. Leaving the area and returning still registers a new arrival.
+- Tracker Viewers stay docked as guide progress changes and can update objective counts in place. When combat starts, AWP skips the extra redraw for guides that have no inline action buttons to hide. Click protection on Blizzard quest headers also reuses its existing buttons while those headers stay in place.
+- On WoW Forever with a controller, the **Waypoint Queues** tab remembers nearby map buttons and checks for moved buttons in small batches. It also picks up tabs created after the map opens.
+- The **Integrations** Help page builds its list the first time you open it, reducing work at login.
+
 ## 5.1.2
 
 This update adds trainer and workshop icons to guide waypoints and improves integration with Kaliel's Tracker, Azeroth Pilot Reloaded, and RestedXP.

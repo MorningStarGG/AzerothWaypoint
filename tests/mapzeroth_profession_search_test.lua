@@ -8,7 +8,7 @@ local skill = 125
 local forever = true
 NS.IsWoWForever = function() return forever end
 local useNativeSkill, worldReads, costReads = false, 0, 0
-local professionLabels = { [3273] = "First Aid", [2259] = "Alchimie", [7620] = "Fishing" }
+local professionLabels = { [3273] = "First Aid", [2259] = "Alchimie", [7620] = "Fishing", [7411] = "Enchanting" }
 local prices = {}
 
 UnitFactionGroup = function() return faction end
@@ -23,27 +23,37 @@ C_Spell = { GetSpellInfo = function(id) return { name = professionLabels[id] } e
 C_Map = { GetMapInfo = function() return { name = "Test zone" } end }
 
 local addon = {
-    RULESET = "forever", L = {}, CLASS_TOKENS = {}, PROFESSION_TRAINER_REACH = 2,
+    RULESET = "forever",
+    L = {},
+    CLASS_TOKENS = {},
+    PROFESSION_TRAINER_REACH = 2,
     PROFESSION_TIER_SKILL = { { 0, 75 }, { 50, 150 }, { 125, 225 }, { 200, 300 } },
     IsSpellKnown = function(id) return learned[id] == true end,
     GetPlayerStart = function() return { id = "test_start" } end,
     TravelGraph = { Build = function() return {} end, AddStart = function() return true end },
-    Pathfinder = { FindCosts = function(_, _, _, _, _, ids)
-        costReads = costReads + 1
-        assert(type(ids) == "table" and next(ids), "The search priced the whole map")
-        local result = {}
-        for id in pairs(ids) do result[id] = prices[id] end
-        return result, {}
-    end },
+    Pathfinder = {
+        FindCosts = function(_, _, _, _, _, ids)
+            costReads = costReads + 1
+            assert(type(ids) == "table" and next(ids), "The search priced the whole map")
+            local result = {}
+            for id in pairs(ids) do result[id] = prices[id] end
+            return result, {}
+        end
+    },
 }
 function addon:RegisterLocale(_, strings) for key, value in pairs(strings) do self.L[key] = value end end
+
 function addon:HasString(key) return self.L[key] ~= nil end
+
 function addon:GetPlayerContext()
     return {
-        faction = faction, level = level, knowsSpell = self.IsSpellKnown,
+        faction = faction,
+        level = level,
+        knowsSpell = self.IsSpellKnown,
         professionSkill = function() if useNativeSkill then return skill end end,
     }
 end
+
 for _, file in ipairs({ "Data/Forever/Professions.lua", "Data/Forever/Pois.lua", "Data/Forever/TownNames_enUS.lua",
     "World.lua", "NodeNames.lua", "Trainers.lua", "Journey.lua" }) do
     assert(loadfile(root .. file))("Mapzeroth", addon)
@@ -92,13 +102,34 @@ Search.InvalidateCapabilities()
 prices = { TRAINER_ALCHEMY_2391 = 50, TRAINER_ALCHEMY_3184 = 1, TRAINER_ALCHEMY_3347 = 80 }
 local alchemy = ranks()[1]
 assert(alchemy.label == "Alchimie" and alchemy.query.profession == "alchemy")
-assert(Search.ResolveQuery("next rank alchimie") == alchemy.query and Search.ResolveQuery("trainer alchemy").service == "trainer")
+assert(Search.ResolveQuery("next rank alchimie") == alchemy.query and
+Search.ResolveQuery("trainer alchemy").service == "trainer")
 f.command("next rank alchemy")
 local expected = addon.World:GetNode("TRAINER_ALCHEMY_2391")
 assert(f.calls[4].map == expected.mapID and f.calls[4].x == expected.x, "The cheapest eligible trainer was not selected")
 prices = {}
 f.command("next rank alchemy")
 assert(#f.calls == 4 and f.messages[#f.messages]:find("could be reached", 1, true))
+
+faction, learned, skill = "Alliance", { [7411] = true }, 75
+Search.InvalidateCapabilities()
+local feathermoon = assert(addon.World:GetNode("TRAINER_ENCHANTING_7949"))
+local tower = assert(addon.World:GetNode("TRAINER_ENCHANTING_11072"))
+local before = costReads
+local enchanting = ranks()[1]
+assert(enchanting.query.profession == "enchanting" and costReads == before and worldReads == 1)
+prices = { [feathermoon.id] = 1, TRAINER_ENCHANTING_1317 = 100 }
+assert(Search.Request(enchanting.query) and f.calls[5].x == feathermoon.x and f.calls[5].map == feathermoon.mapID)
+
+learned, skill = { [7412] = true }, 150
+local trainer = assert(feathermoon.npcs[1])
+prices[tower.id], trainer.teaches = 200, { 7413 }
+f.command("next rank enchanting")
+assert(f.calls[6].x == tower.x and f.calls[6].map == tower.mapID, "A spell list overrode a titled trainer's rank limit")
+trainer.teaches = nil
+tower.npcs[1].tier, tower.npcs[1].teaches = nil, nil
+f.command("next rank enchanting")
+assert(#f.calls == 6, "A trainer was selected with no evidence that it teaches the next rank")
 
 forever = false
 assert(ranks() == nil, "Retail exposed the Forever search")

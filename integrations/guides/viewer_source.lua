@@ -16,7 +16,9 @@ function SourceViewer.Register(config)
     if Common.QuestDetails then Common.QuestDetails.RegisterSource(key, api.GetSnapshot) end
     local definition = NS.Constants.GUIDE_PROVIDER_BY_KEY[key]
     local Host, Controls, Render = Common.Host, Common.Controls, Common.Render
-    local module, lastChat, hideReason
+    local module, hideReason
+    local lastChatGuide, lastChatStep
+    local laidOutSnapshot, progressLines, progressRows
     if api.GetRowActionState and Common.Actions then
         Common.Actions.RegisterRowProvider(key, { available = api.GetRowActionState, run = api.RunRowAction })
     end
@@ -30,8 +32,11 @@ function SourceViewer.Register(config)
         if not called then return false, "Native guide action failed: " .. tostring(ok) end
         return ok, reason, suggested
     end
-    local function Run(action, requested)
-        local s = api.GetSnapshot()
+    local function Run(action, requested, snapshot)
+        local s = snapshot or api.GetSnapshot()
+        if snapshot and api.IsCurrent and not api.IsCurrent(s.id, s.current, s.epoch) then
+            return Report(false, "The guide step changed.")
+        end
         local ok, reason, suggested = Invoke(action, s.id, s.current, requested, s.epoch)
         if reason == "choose_step" then
             local name = "AWP_GUIDE_STEP_" .. key:upper()
@@ -104,21 +109,47 @@ function SourceViewer.Register(config)
         for index = #list, 1, -1 do if list[index] == entry.id then table.remove(list, index) end end
         Common.SetOpenGuides(key, list); return true
     end
-    local function Menu(anchor, guidesOnly, taskAction)
-        if not MenuUtil or not MenuUtil.CreateContextMenu then return end
-        NS.Internal.Menus.CreateContextMenu(anchor or UIParent, function(_, root)
+    local function AddGuideActivation(root, snapshot)
+        local following = NS.GetActiveGuideProvider() == key and not NS.GetManualAuthority()
+        local label = following and (definition.label .. " is active") or ("Make " .. definition.label .. " Active")
+        root:CreateButton(label, function()
+            if snapshot.state == "ready" and not InCombatLockdown() then Run("active", snapshot.taskKey, snapshot) end
+        end):SetEnabled(not following and snapshot.state == "ready" and not InCombatLockdown())
+    end
+    local function Menu(anchor, scope, taskAction, snapshot, row)
+        if not MenuUtil or not MenuUtil.CreateContextMenu then return false, "The guide menu is unavailable." end
+        snapshot = snapshot or api.GetSnapshot()
+        local opened = NS.Internal.Menus.CreateContextMenu(anchor or UIParent, function(_, root)
             root:CreateTitle(definition.title)
+            if scope == "header" then AddGuideActivation(root, snapshot) end
+            if api.AddStepMenu and scope ~= "guides" then
+                api.AddStepMenu(root, snapshot, row, anchor, scope)
+                if row then
+                    if scope == "context" and Common.QuestDetails then Common.QuestDetails.AddMenu(root, anchor) end
+                    return
+                end
+            end
+            local guidesOnly = scope == "guides" or scope == "primary"
             if not guidesOnly and Common.QuestDetails then Common.QuestDetails.AddMenu(root, anchor) end
             if taskAction then Common.Actions.AddRowMenuEntry(root, taskAction, anchor) end
+            if api.AddMapMenu and (not guidesOnly or taskAction) then api.AddMapMenu(root, snapshot, row, anchor) end
             if not guidesOnly then
                 if config.dynamicTasks then
-                    api.AddTaskMenu(root)
-                else
-                    for _, item in ipairs({ { "Make Active",                     "active" }, { "Route This Step", "route" },
-                        { config.skipHeader and "Skip Step" or "Mark Step Complete", "complete" },
-                        { "Skip Step",                                               "skip" }, { "Recheck Progress", "reload" } }) do
+                    api.AddTaskMenu(root, snapshot, row, anchor)
+                elseif not api.AddStepMenu then
+                    if scope == "context" then
+                        root:CreateButton("Make Active", function() Run("active", nil, snapshot) end):SetEnabled(not
+                        InCombatLockdown())
+                    end
+                    for _, item in ipairs({ { "Route to Current Step", "route" },
+                        { "Skip Current Step",     "skip" }, { "Recheck Progress", "reload" } }) do
                         local action = item[2]
-                        root:CreateButton(item[1], function() Run(action) end):SetEnabled(not InCombatLockdown())
+                        root:CreateButton(item[1], function() Run(action, nil, snapshot) end):SetEnabled(not
+                            InCombatLockdown())
+                    end
+                    if not config.skipHeader then
+                        root:CreateButton("Mark Current Step Complete", function() Run("complete", nil, snapshot) end)
+                            :SetEnabled(not InCombatLockdown())
                     end
                 end
                 root:CreateDivider()
@@ -131,14 +162,18 @@ function SourceViewer.Register(config)
             if config.history then
                 Common.Tabs.AddMenu(key, root, anchor)
             else
-                root:CreateButton("Open Route Browser", function() Run("chooser") end)
+                root:CreateButton(config.chooserLabel or "Open Route Browser", function() Run("chooser") end)
             end
             root:CreateButton("Open " .. definition.label .. " Settings", function() Run("settings") end)
             if hideReason then root:CreateTitle(hideReason) end
         end)
+        if opened then return true end
+        return false, "The guide menu is unavailable."
     end
     local function Layout(self)
         local s = api.GetSnapshot()
+        laidOutSnapshot, progressLines = s, s.rowTextSource and {} or nil
+        progressRows = nil
         if config.resetLayout then config.resetLayout(self, s) end
         Controls.SetModuleHeader(self, key, definition.title)
         Controls.Update(self, s.state == "ready" and (s.displayCurrent or s.current) or nil,
@@ -150,7 +185,7 @@ function SourceViewer.Register(config)
                 self.hasContents = false; return
             end
             local state = s.state == "loading" and "loading guide..." or s.state == "paused" and "paused" or
-                "no guide selected"
+                s.state == "unavailable" and "unavailable" or s.id and "no current step" or "no guide selected"
             Controls.SetBlockHeaderText(block, definition.label .. " (" .. state .. ")")
             Controls.SetStepCheckbox(block, block.HeaderText, nil)
             local line = Render.AddObjective(block, 1,
@@ -167,9 +202,10 @@ function SourceViewer.Register(config)
             end
             Render.EnsureBlockHeight(block, 42); self:LayoutBlock(block); self.hasContents = true; return
         end
+        local settings = Settings()
         local decorated = config.beforeLayout and config.beforeLayout(self, s)
         if config.dynamicTasks and s.steps[1] and s.steps[1].taskKey then
-            local hideTitle = decorated or Settings().hideGuideTitle
+            local hideTitle = decorated or settings.hideGuideTitle
             Controls.SetGuideTitleTooltip(self, s.title, hideTitle)
             if not hideTitle then
                 local heading = self:GetBlock("Awp" .. definition.suffix .. "GuideTitle")
@@ -195,14 +231,15 @@ function SourceViewer.Register(config)
                 end
                 Controls.SetBlockHeaderText(block, heading, not isTask and not section.sticky, decorated)
                 local guide, index, epoch = s.id, s.current, s.epoch
-                local taskAction = isTask and {
+                local taskAction = isTask and (not config.nativeTaskControls or section.questID) and {
                     provider = key,
                     action = "pin",
                     guide = guide,
                     current = index,
                     task = section.taskKey,
                     epoch = epoch,
-                    label = "Make This Task Active"
+                    origin = s.taskKey,
+                    label = config.taskLabel or "Make This Task Active"
                 } or nil
                 block._awpTaskAction = taskAction
                 Controls.SetStepCheckbox(block, block.HeaderText,
@@ -210,24 +247,40 @@ function SourceViewer.Register(config)
                         checked = false,
                         tooltip = config.skipHeader and "Skip Step" or "Mark Step Complete",
                         detail = config.skipHeader and "Uses APR's native skip and undo behavior." or
-                            "Uses WoWPro's native completion behavior.",
+                            "Uses the guide's native completion behavior.",
                         onClick = function() Report(Invoke("complete", guide, index, nil, epoch)) end,
                     } or nil)
-                for i, row in ipairs(section.rows) do
+                local rows, sourceRows = Render.SectionRows(block, section.rows, settings, heading)
+                if progressLines then progressRows = sourceRows or rows end
+                for i, row in ipairs(rows) do
                     local line = Render.AddObjective(block, i, row)
-                    if line then
-                        Render.WireTipTooltip(line, row.tooltipTitle, row.tips, row.tooltipKind, row.tooltipID)
+                    if progressLines then progressLines[i] = line end
+                    if line and row.guidanceOnly then
+                        Render.WireTipTooltip(line, row.tooltipTitle, row.tips, nil, nil, nil, row)
+                    elseif line and (row.role == "support" or row.role == "heading") then
+                        line:EnableMouse(false)
+                    elseif line then
+                        local resolveTips = row.hoverStepKey and api.GetRowHoverTips
+                        local tooltipTitle = row.tooltipTitle or resolveTips and row.text
+                        Render.WireTipTooltip(line, tooltipTitle, row.tips, row.tooltipKind, row.tooltipID, resolveTips,
+                            row)
                         local owner = row.ownerStepIndex
                         local function OpenRowMenu(anchor)
-                            Menu(anchor, false, api.GetRowMenuAction and api.GetRowMenuAction(s, row))
+                            Menu(anchor, "context", api.GetRowMenuAction and api.GetRowMenuAction(s, row), s, row)
                         end
                         line:EnableMouse(true)
                         if taskAction and Common.Actions then
                             Common.Actions.BindRowAction(line, taskAction,
-                                not section.preview and function(anchor) Menu(anchor, false) end or nil,
-                                function(anchor, descriptor) Menu(anchor, true, descriptor) end)
-                        elseif not section.preview then
-                            if api.GetRowMenuAction then line._awpMoreMenu = OpenRowMenu end
+                                function(anchor) Menu(anchor, "context", taskAction, s, row) end,
+                                function(anchor, descriptor) Menu(anchor, "primary", descriptor, s, row) end)
+                        elseif api.AddStepMenu then
+                            Common.Actions.BindRowMenu(line, OpenRowMenu, function(anchor)
+                                Menu(anchor, "primary", nil, s, row)
+                            end)
+                        elseif not section.preview or config.nativeTaskControls then
+                            if api.GetRowMenuAction or config.nativeTaskControls then
+                                line._awpMoreMenu = OpenRowMenu
+                            end
                             line:SetScript("OnMouseUp", function(_, button)
                                 if button == "RightButton" then
                                     OpenRowMenu(line)
@@ -236,12 +289,12 @@ function SourceViewer.Register(config)
                                 end
                             end)
                         end
-                        if Common.QuestDetails then
+                        if Common.QuestDetails and not api.AddStepMenu then
                             Common.QuestDetails.WireRow(line, OpenRowMenu)
                         end
                     end
                 end
-                Render.EnsureBlockHeight(block, #section.rows > 0 and 28 or 22)
+                Render.EnsureBlockHeight(block, #rows > 0 and 28 or 22)
                 if self:LayoutBlock(block) == false and isTask then break end
             elseif isTask then
                 break
@@ -290,17 +343,21 @@ function SourceViewer.Register(config)
             onPrevious = function(anchor) return Click(left, "previous", anchor) end,
             onNext = function(anchor) return Click(right, "next", anchor) end,
             onSettings = function() Run("menu") end,
-            onMenu = function(anchor) Menu(anchor, false) end
+            onMenu = function(anchor) Menu(anchor, "header") end
         })
         function module:LayoutContents() Layout(self) end
 
         function module:OnBlockHeaderClick(block, button)
             if button == "LeftButton" and block._awpTaskAction then
-                Menu(block, true, block._awpTaskAction)
+                local s = laidOutSnapshot
+                Menu(block, "primary", block._awpTaskAction, s, s.steps[block._awpOwnerStepIndex])
             elseif button == "LeftButton" and not config.history then
                 Run("chooser")
+            elseif config.dynamicTasks then
+                local s = laidOutSnapshot
+                Menu(block, "context", block._awpTaskAction, s, s.steps[block._awpOwnerStepIndex])
             else
-                Menu(block, button == "LeftButton")
+                Menu(block, button == "LeftButton" and "guides" or "header")
             end
         end
 
@@ -324,7 +381,10 @@ function SourceViewer.Register(config)
                 if not covered then wanted, hideReason = false, reason or "Native action coverage is not ready." end
             end
             return config.frames(), wanted
-        end
+        end,
+        onApplied = config.cloakFloatingControls and function(hidden)
+            Common.GuideActions.SetViewerHidesControls(key, hidden)
+        end or nil,
     })
     if Common.GuideActions and Common.GuideActions.RegisterViewerCloak then
         Common.GuideActions.RegisterViewerCloak(key, function() cloak:Schedule() end)
@@ -389,8 +449,19 @@ function SourceViewer.Register(config)
     end
     if config.dynamicTasks then
         controls.tasks, controls.automatic = function() return Run("tasks") end, function() return Run("automatic") end
-        controls.commandLabels = { skip = "skip (native task menu)" }
-        controls.menuLabels = { skip = "Native Task Actions" }
+        if config.taskMenuShortcuts then
+            local function OpenTaskMenu(anchor)
+                if type(anchor) ~= "table" then anchor = module and module:IsVisible() and module or nil end
+                return Menu(anchor, "header")
+            end
+            controls.tasks, controls.skip = OpenTaskMenu, OpenTaskMenu
+            controls.commandLabels = { skip = "skip (open task menu)" }
+            controls.menuLabels = { skip = "Task Actions" }
+        elseif config.nativeTaskControls then
+            -- Its third native button can release a pin, postpone a flight or
+            -- report a missing NPC. The row menu names the actual operation.
+            controls.skip = nil
+        end
     end
     if config.headerActions then
         controls.getActionState = function(action)
@@ -414,6 +485,44 @@ function SourceViewer.Register(config)
             refresh = function() controller:MarkDirty() end,
             isAttached = function() return controller:IsAttached() end
         })
+    -- Sources with a stable row structure can update counts without rebinding
+    -- inline controls. If wrapping changes, let the host lay out the rows.
+    local function UpdateProgressText(s)
+        if not progressLines or s.rowTextSource ~= laidOutSnapshot.rowTextSource
+            or s.signature == laidOutSnapshot.signature then
+            return false
+        end
+        local rows, old = NS.Internal.GuidePresentation.ViewerRows(s.steps[1].rows, Settings()), progressRows
+        if not old or #old ~= #rows then return false end
+        for i, row in ipairs(rows) do
+            if row.text ~= old[i].text then
+                local line = progressLines[i]
+                local font = line and line.Text
+                if not font or not line:IsShown() or font:GetText() ~= old[i].text then return false end
+            end
+        end
+        for i, row in ipairs(rows) do
+            if row.text ~= old[i].text then
+                local font = progressLines[i].Text
+                local height = font:GetStringHeight()
+                font:SetText(row.text)
+                if font:GetStringHeight() ~= height then
+                    for index = 1, i do
+                        if rows[index].text ~= old[index].text then progressLines[index].Text:SetText(old[index].text) end
+                    end
+                    return false
+                end
+            end
+        end
+        for i, row in ipairs(rows) do
+            local line = progressLines[i]
+            if line and line._awpTipRow and old[i] ~= row then
+                line._awpTipRow, line._awpTipTitle, line._awpTips = row, row.tooltipTitle or row.text, row.tips
+            end
+        end
+        laidOutSnapshot, progressRows = s, rows
+        return true
+    end
     local lastGuide
     api.Subscribe(function(s, changed)
         if config.history and s.state == "ready" and s.id ~= lastGuide then
@@ -422,10 +531,26 @@ function SourceViewer.Register(config)
             lastGuide = nil
         end
         if changed then
-            Apply(); controller:MarkDirty()
-            local chatKey = s.id and s.id .. ":" .. (s.taskKey or s.current)
-            if Settings().chatOutputOnChange and s.id and lastChat ~= chatKey then
-                lastChat = chatKey; controls.output()
+            local settings = Settings()
+            if settings.enabled and config.isLoaded() then
+                if controller:IsAttached() then
+                    if not UpdateProgressText(s) then controller:MarkDirty() end
+                else
+                    controller:Attach()
+                end
+            elseif controller.requested then
+                controller:Detach()
+            end
+            -- Native windows can be created on the first step, even with the
+            -- docked viewer disabled. Only cloaked guides need that check.
+            if settings.hideNative then cloak:Schedule() end
+            if lastChatGuide ~= s.id then lastChatGuide, lastChatStep = s.id, nil end
+            if s.state == "ready" and s.id and settings.chatOutputOnChange then
+                local step = s.taskKey or s.current
+                if step and step ~= lastChatStep then
+                    lastChatStep = step
+                    controls.output()
+                end
             end
         end
     end)

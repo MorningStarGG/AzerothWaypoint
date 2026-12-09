@@ -252,6 +252,7 @@ local function ExtractTarget(opts)
         iconHintKind = presentation.semanticKind == "travel" and presentation.semanticTravelType
             or questID and "quest" or "guide",
         iconHintQuestID = questID,
+        authoredFlight = dugi.actions[stepIndex] == "F" or nil,
         dugiAction = presentation.action,
         dugiStepIndex = stepIndex,
         dugiDestinationSource = fallback,
@@ -715,6 +716,26 @@ NS.RegisterGuideTargetProvider(PROVIDER, {
     isLoaded = IsLoaded,
     getVisibilityState = GetVisibilityState,
     getActivationToken = GetActivationToken,
+    getFlightInstruction = function(target)
+        local d, i = GetDugi(), GetCurrentIndex()
+        local guide = d and GetGuideTitle(d)
+        if not guide or not i or not d.actions or d.actions[i] ~= "F"
+            or target.guideStepIdentity ~= guide .. "\031" .. i then
+            return
+        end
+        local presentation = Presentation.ResolveStep(d, i)
+        local f = presentation and presentation.facts
+        if not f or f.state == "X" or f.state == "C" or f.useItemID
+            or type(f.tags) == "string" and f.tags:find("|V|", 1, true) then
+            return
+        end
+        -- Dugi also uses F for mounted movement. A taxi destination can be
+        -- resolved from observed/master data, including the live map offers.
+        local window = NS.Internal.TaxiWindow
+        if window and window.HasGuideLanding and window.HasGuideLanding(f.rawTitle, target.mapID) then
+            return guide, nil, f.rawTitle
+        end
+    end,
     extractTarget = ExtractTarget,
     getDebugLines = GetDebugLines,
     installHooks = InstallHooks,

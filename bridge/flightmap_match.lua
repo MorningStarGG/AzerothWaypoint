@@ -270,42 +270,76 @@ end
 -- Guide flight suggestions
 -- ============================================================
 
-local GUIDE_TRANSPORT_TYPES = {
-    taxi = true,
-    flight = true,
-    portal = true,
-    ship = true,
-    boat = true,
-    zeppelin = true,
-    tram = true,
-    transport = true,
-    hearth = true,
-    teleport = true,
-}
+-- Only ordinary walking and the final destination may yield to a guide.
+-- Carrier describes who owns the arrow, even a plain walk can be a carrier.
+function TaxiWindow.IsWalkingItinerary(legs, first)
+    if not legs or not legs[first or 1] then return false end
+    for i = first or 1, #legs do
+        local leg = legs[i]
+        if (leg.kind ~= "walk" and leg.kind ~= "destination" and leg.kind ~= "travel")
+            or leg.routeTravelType and leg.routeTravelType ~= "travel"
+            or leg.specialAction or leg.taxi or leg.arrivalGate or leg.transportDestination
+            or leg.leaveInstanceMapID or leg.sanctumDestination or leg.sanctumCrossing or leg.sanctumContinuation
+            or leg.walking and leg.walking.required and i < #legs then
+            return false
+        end
+    end
+    return true
+end
+
+-- Taxi names on Chinese clients can separate the settlement and zone
+-- with a full-width comma (U+FF0C).
+local function GuideNameComponents(name)
+    return (name:gsub("\239\188\140", ","))
+end
 
 local function GuideFlightNameMatches(name, requested)
     if not requested or type(name) ~= "string" then return false end
     if NormalizeName(name) == requested then return true end
-    for component in name:gmatch("[^,]+") do
+    for component in GuideNameComponents(name):gmatch("[^,]+") do
         if NormalizeName(component) == requested then return true end
     end
     return false
 end
 
+-- The settlement (first component) can identify a ticket. A zone on its
+-- own can help highlight an offer, but never authorizes buying it.
+function TaxiWindow.GuideSettlementName(name)
+    return NormalizeName(GuideNameComponents(name):match("^[^,]+"))
+end
+
+function TaxiWindow.GuideTicketName(name, requested)
+    if not requested or type(name) ~= "string" then return false end
+    return NormalizeName(name) == requested or TaxiWindow.GuideSettlementName(name) == requested
+end
+
+TaxiWindow.NormalizeGuideFlightName = NormalizeName
+
+function TaxiWindow.GuideFlightsAllowed(record, backendID)
+    if not record or record.authority ~= "guide" or record.suppressed or not backendID and record._guideFlightsDisabled
+        or UnitIsDeadOrGhost and UnitIsDeadOrGhost("player")
+        or UnitOnTaxi and UnitOnTaxi("player") or UnitInVehicle and UnitInVehicle("player") then
+        return false
+    end
+    local backend = NS.GetRoutingBackend and NS.GetRoutingBackend(backendID or record.backend)
+    return not backend or not backend.AllowsGuideFlight or backend.AllowsGuideFlight(record)
+end
+
 local function MatchGuideFlight(record, window, assist)
     if record and (record._coreRoutePending or record._corePlanning) then return nil, "planning_pending" end
-    local legs = record and record.legs
-    if legs then
-        for index = record.currentLegIndex or 1, #legs do
-            local leg = legs[index]
-            if leg.specialAction or leg.taxi or leg.routeLegKind == "carrier"
-                or GUIDE_TRANSPORT_TYPES[leg.kind] or GUIDE_TRANSPORT_TYPES[leg.routeTravelType] then
-                return nil, "backend_transport_instruction"
-            end
-        end
+    if not record or record.authority ~= "guide" or record.suppressed then return nil, "no_guide_walking_route" end
+    if assist.checkedLegs ~= record.legs or assist.checkedIndex ~= record.currentLegIndex
+        or assist.checkedGeneration ~= record._routeAcceptedPlanGeneration then
+        assist.checkedLegs, assist.checkedIndex = record.legs, record.currentLegIndex
+        assist.checkedGeneration = record._routeAcceptedPlanGeneration
+        assist.walkingOnly = TaxiWindow.IsWalkingItinerary(record.legs, record.currentLegIndex)
     end
+    if not assist.walkingOnly then
+        return nil, "no_guide_walking_route"
+    end
+    if not TaxiWindow.GuideFlightsAllowed(record) then return nil, "flight_restricted" end
     local intent = NS.GetActiveGuideTravelIntent and NS.GetActiveGuideTravelIntent()
-    if not intent or intent.kind ~= "flight" or not intent.destinationName then return nil, "no_guide_flight" end
+    if not intent or intent.kind ~= "flight" or intent.routeEligible == false then return nil, "no_guide_flight" end
     -- Native guide intent and the taxi snapshot must both still be current.
     -- Cache misses as well as matches to avoid rescanning an unchanged window.
     local cache = assist.guideMatchCache
@@ -313,11 +347,12 @@ local function MatchGuideFlight(record, window, assist)
         cache = { intent = intent, window = window }
         local name = NormalizeName(intent.destinationName)
         local count = 0
-        for _, node in ipairs(window.visible) do
+        for _, node in ipairs(window.reachable) do
             local matched = intent.nodeID and node.nodeID == intent.nodeID
                 or not intent.nodeID and GuideFlightNameMatches(node.name, name)
             if matched then
                 count = count + 1; cache.node = node
+                cache.boardable = intent.nodeID ~= nil or TaxiWindow.GuideTicketName(node.name, name)
             end
         end
         if count ~= 1 then
@@ -330,7 +365,11 @@ local function MatchGuideFlight(record, window, assist)
     if not node then return nil, cache.reason end
     local provider = NS.GetGuideTargetProvider and NS.GetGuideTargetProvider(NS.GetActiveGuideProvider())
     return {
-        confidence = "guide",
+        confidence = intent.nodeID and "exact" or "strong",
+        authority = record,
+        generation = record._routeAcceptedPlanGeneration,
+        window = window,
+        departureVerified = window.source ~= nil and cache.boardable,
         source = "guide",
         providerLabel = provider and provider.label or "Guide",
         intent = intent,
@@ -360,7 +399,7 @@ function TaxiWindow.ResolveRouteMatch(frame, assist)
     end
     local window = TaxiWindow.GetSnapshot(frame)
     if not window then return nil, "map_hidden" end
-    local reachable, reachableByID = window.visible, window.visibleByID
+    local reachable, reachableByID = window.reachable, window.reachableByID
     local currentTaxi = record and record.currentLeg and record.currentLeg.taxi
     if currentTaxi and currentTaxi.offerSerial then
         if not TaxiWindow.IsCurrentOffer(window, currentTaxi.offerSerial, currentTaxi.offerMap, currentTaxi.offerSource) then

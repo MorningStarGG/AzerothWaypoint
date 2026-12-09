@@ -107,6 +107,7 @@ function Common.CreateNativeFrameCloak(config)
         end
         for frame, saved in pairs(self.saved) do if not keep[frame] then self:Restore(frame, saved) end end
         self.writing = false
+        if config.onApplied then config.onApplied(next(self.saved) ~= nil) end
         return true
     end
 

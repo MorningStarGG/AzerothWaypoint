@@ -18,6 +18,7 @@ function Progress.Reset(frame)
     frame.key, frame.x, frame.y, frame.z = nil, nil, nil, nil
     frame.leg, frame.generation, frame.revision = nil, nil, nil
     frame.observedAt = nil
+    frame.arrivedLeg, frame.arrivedGeneration = nil, nil
     frame.mode, frame.followGround = nil, nil
     frame.skipRecord, frame.skipGeneration, frame.skipLeg = nil, nil, nil
 end
@@ -139,10 +140,20 @@ function Progress.Refresh(record)
                 end
             end
             local final = current.currentLeg
-            local distance = not advanced and not self.manualArrival and final and current.legs and
-                current.currentLegIndex == #current.legs
+            local distance = not self.manualArrival and final and not final.guideBoarding
+                and current.legs and current.currentLegIndex == #current.legs
                 and NS.GetPlayerWaypointDistance and NS.GetPlayerWaypointDistance(final.mapID, final.x, final.y)
-            if advanced or carrierChanged or RouteAreaNumber(distance) and distance <= (final.arrivalRadius or 15) then
+            -- Walking within the arrival circle is one arrival. Rearm after
+            -- leaving it or accepting a different final leg.
+            local inside = RouteAreaNumber(distance) and distance <= (final.arrivalRadius or 15)
+            local arrived = inside and (self.arrivedLeg ~= final or self.arrivedGeneration ~= generation
+                or self.arrivedMap ~= final.mapID or self.arrivedX ~= final.x or self.arrivedY ~= final.y)
+            self.arrivedLeg = inside and final or nil
+            if inside then
+                self.arrivedGeneration, self.arrivedMap, self.arrivedX, self.arrivedY = generation, final.mapID, final.x,
+                final.y
+            end
+            if advanced or carrierChanged or arrived then
                 -- Recompute publishes this result, without polling the same
                 -- movement observation a second time.
                 self.skipRecord, self.skipGeneration, self.skipLeg = current, current._routeAcceptedPlanGeneration,

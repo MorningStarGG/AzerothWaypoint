@@ -3,9 +3,12 @@ assert(loadfile("tests/addon_load_order_test.lua"))()
 local ns = AzerothWaypointNS
 local m, routing = ns.Internal.WorldOverlay, ns.State.routing
 local now, ghost, canSet = 100, true, false
+---@type number?, number
 local corpseX, corpseY = .77, .59
 local distance, corpseReads, hostWrites = 100, 0, 0
-local nextX, nextY, userPoint, tracked
+---@type number?, number?
+local nextX, nextY
+local userPoint, tracked
 local mapID = 1426
 Enum.SuperTrackingType = { Corpse = 1, UserWaypoint = 2 }
 local priority = Enum.SuperTrackingType.Corpse
@@ -74,6 +77,7 @@ ns.State.init.playerLoggedIn = true
 
 -- Keep host selection, mode selection, artwork suppression and content
 -- resolution real. Capture the existing renderer's input without drawing UI.
+local updateNavigator = m.UpdateNavigatorFrame
 for _, name in ipairs({ "EnsureWaypointFrame", "EnsurePinpointFrame", "EnsureNavigatorFrame",
     "ApplyOverlayAdornmentStyleToAll", "HideAllFrames", "RenderNativeOverlayVisuals" }) do
     m[name] = function() end
@@ -87,8 +91,12 @@ ns.InitializeNativeWorldOverlay = m.EnsureDriverRoot
 local setting = "worldOverlayShowCorpseDuringWalking"
 assert(ns.GetWorldOverlaySetting(setting) == false)
 
-local authority = { identity = ns.BuildCorpseIdentity(mapID, corpseX, corpseY), title = "My Corpse", sourceAddon =
-"TomTom" }
+local authority = {
+    identity = ns.BuildCorpseIdentity(mapID, corpseX, corpseY),
+    title = "My Corpse",
+    sourceAddon =
+    "TomTom"
+}
 local function publish(role, x, y, title)
     local uid = {}
     routing.tomTomArrowTarget = uid
@@ -162,6 +170,41 @@ distance, now = 20, now + 1
 publish("destination", .77, .59, "My Corpse")
 verifyCorpse("pinpoint")
 
+-- A restricted number still has numeric type in WoW. Simulate that at the
+-- API boundary and verify the next readable update recovers normally.
+local restrictedNumber = 19.875
+local restrictNavigation = true
+issecretvalue = function(value) return restrictNavigation and value == restrictedNumber end
+distance, now = restrictedNumber, now + .16
+assert(m.GetTargetDistance() == nil and m.cachedDistance == nil, "Restricted distance entered the overlay cache")
+ns.UpdateNativeWorldOverlay()
+assert(m.derived.mode == "hidden" and stockIcon:GetAlpha() == .8)
+distance, now = 20, now + .16
+ns.UpdateNativeWorldOverlay()
+verifyCorpse("pinpoint")
+
+screenX = restrictedNumber
+local navigator = CreateFrame("Frame", nil, UIParent)
+function navigator:SetPoint() error("The navigator used a restricted frame center") end
+
+m.overlay.navigator = navigator
+updateNavigator(m.Config.ICON_SPECS.corpse)
+m.overlay.navigator = nil
+ns.UpdateNativeWorldOverlay()
+assert(m.derived.mode == "hidden" and stockIcon:GetAlpha() == .8)
+screenX = 320
+ns.UpdateNativeWorldOverlay()
+verifyCorpse("pinpoint")
+
+nextX, nextY = restrictedNumber, corpseY
+m.InvalidateCorpseFrameProof()
+ns.UpdateNativeWorldOverlay()
+assert(m.derived.mode == "hidden" and stockIcon:GetAlpha() == .8)
+nextX, nextY, now = corpseX, corpseY, now + .51
+ns.UpdateNativeWorldOverlay()
+verifyCorpse("pinpoint")
+restrictNavigation = false
+
 -- Native redirect, missing corpse coordinates, and a disappearing frame.
 nextX, nextY = .5, .5
 m.InvalidateCorpseFrameProof()
@@ -210,4 +253,15 @@ ns.SyncWorldOverlay({}, mapID, .5, .5, "Guide after resurrection", "guide", "gui
 assert(userPoint and userPoint.position.x == ns.StabilizeCoordForUserWaypoint(.5)
     and tracked and m.derived.mode == "waypoint")
 assert(hostWrites == 3 and not m.overlay.corpseOverlayVisible)
-print("Corpse overlay direct and walking modes, stock artwork restoration, and native waypoint handoff passed")
+
+-- An exact user waypoint can still use its readable placement even when the
+-- navigation distance is unavailable. It recovers distance on the next read.
+nextX, nextY = userPoint.position.x, userPoint.position.y
+restrictNavigation = true
+distance, now = restrictedNumber, now + .16
+ns.UpdateNativeWorldOverlay()
+assert(m.derived.mode == "waypoint" and m.derived.distance == nil and hostWrites == 3)
+distance, now = 100, now + .16
+ns.UpdateNativeWorldOverlay()
+assert(m.derived.mode == "waypoint" and m.derived.distance == 100 and hostWrites == 3)
+print("Corpse and waypoint modes, restricted navigation values, and native artwork restoration passed")

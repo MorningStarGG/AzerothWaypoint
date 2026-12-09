@@ -33,13 +33,19 @@ function Actions.RunRowAction(descriptor)
     return true, message
 end
 
-function Actions.AddRowMenuEntry(root, descriptor, anchor)
+function Actions.CreateBoundMenuButton(root, label, anchor, run)
     local menu = anchor and anchor._awpMoreMenu
-    local item = root:CreateButton(descriptor.label, function()
+    return root:CreateButton(label, function()
         if anchor and (anchor._awpMoreMenu ~= menu or anchor.IsVisible and not anchor:IsVisible()) then
             if NS.Msg then NS.Msg("The guide entry changed. Open its menu again.") end
             return
         end
+        return run()
+    end)
+end
+
+function Actions.AddRowMenuEntry(root, descriptor, anchor)
+    local item = Actions.CreateBoundMenuButton(root, descriptor.label, anchor, function()
         local ok, reason = Actions.RunRowAction(descriptor)
         if not ok and reason and NS.Msg then NS.Msg(reason) end
     end)

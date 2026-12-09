@@ -981,7 +981,7 @@ local function NormalizeAcceptedLegs(record, backendID, legs, reason)
     local backend = GetBackendObject(backendID)
     if backend and backend.preserveItinerary then return legs end
     for _, leg in ipairs(legs) do
-        if leg.fixedWalkingGeometry or leg.sanctumCrossing then return legs end
+        if leg.fixedWalkingGeometry or leg.sanctumCrossing or leg.guideBoarding then return legs end
     end
     if ShouldCollapseCurrentMapSetupRoute(record, legs, reason) then
         local directLeg = MakeDirectDestinationLeg(record, backendID)
@@ -1151,6 +1151,7 @@ local function FingerprintLeg(leg)
         parts[#parts + 1] = leg.sanctumCrossing.id
         parts[#parts + 1] = leg.sanctumResume and "resume" or "continue"
     end
+    if leg.guideBoarding then parts[#parts + 1] = "boarding/" .. leg.guideBoarding end
     if leg.sanctumDestination then parts[#parts + 1] = leg.sanctumDestination end
     if leg.sanctumContinuation then parts[#parts + 1] = "sanctum_pending" end
     return table.concat(parts, ":")
@@ -1384,7 +1385,9 @@ function NS.RouteViaBackend(mapID, x, y, title, meta, opts)
 
     local authority = opts and opts.authority or "manual"
     local explicitBackend = authority == "manual" and NS.GetRouteBackendOverride(meta)
-    local preferred = explicitBackend or opts and opts.backendOverride or NS.GetSelectedBackendID()
+    local preferredTripBackend = opts and opts.preferredBackend
+    local preferred = explicitBackend or preferredTripBackend or opts and opts.backendOverride or
+        NS.GetSelectedBackendID()
     local backend = GetBackendObject(preferred)
     if not backend then return false end
 
@@ -1430,6 +1433,9 @@ function NS.RouteViaBackend(mapID, x, y, title, meta, opts)
         end
         local record = NS.BuildManualAuthorityRecord(mapID, x, y, title, meta, backend.id)
         if not record then return false end
+        -- A search may prefer a planner for this trip and its refreshes.
+        -- Explicit backend overrides require a successful plan from that backend.
+        record._preferredTripBackend = preferredTripBackend
         if NS.ClearPendingGuideSelection then NS.ClearPendingGuideSelection() end
         record._nativeMapWaypoint = opts and opts.nativeMapWaypoint
         if type(queueContext) == "table" then
@@ -1736,6 +1742,13 @@ function NS.ReplaceActiveRouteLegs(record, expectedLeg, generation, replacements
     for _, leg in ipairs(replacements) do
         if not IsValidLeg(leg) then return false end
         legs[#legs + 1] = leg
+    end
+    local held = record.legs[lastIndex]
+    if held.guideBoarding then
+        local last = legs[#legs]
+        if not IsSameRouteCoord(held.mapID, held.x, held.y, last.mapID, last.x, last.y) then return false end
+        last.guideBoarding, last.title = held.guideBoarding, held.title
+        last.kind, last.routeLegKind, last.routeTravelType = held.kind, held.routeLegKind, held.routeTravelType
     end
     for i = lastIndex + 1, #record.legs do legs[#legs + 1] = record.legs[i] end
     if not NS.AcceptBackendPlan(record, record.backend, legs, record.backend .. "_plan") then return false end
@@ -2148,6 +2161,7 @@ function Progress.PollLeg(record, source, sampledMode, key, x, y, z, observedAt)
     if Progress.IsBlocked(record) then return false end
     Progress.EnsureLeg(record)
     local leg = record.currentLeg
+    if leg and leg.guideBoarding then return false end
     if leg and (leg.sanctumContinuation
             or leg.sanctumDestination and not ArrivalGateMatches(leg)) then
         return false
@@ -2449,12 +2463,15 @@ function NS.SetRoutingEnabled(enabled)
     local mapzeroth = GetBackendObject("mapzeroth")
     local syncOwnership = mapzeroth and mapzeroth.RefreshNativeNavigationOwnership
     local apr = NS.Internal.APRNavigation
+    local beeline = NS.Internal.BeelineNavigation
     -- Hold the native prompt until AWP has released its carrier on disable.
     if enabled and syncOwnership then syncOwnership() end
     if enabled and apr then apr.RefreshOwnership() end
+    if enabled and beeline then beeline.RefreshOwnership() end
     NS.RecomputeCarrier()
     if not enabled and syncOwnership then syncOwnership() end
     if not enabled and apr then apr.RefreshOwnership() end
+    if not enabled and beeline then beeline.RefreshOwnership() end
 end
 
 -- ============================================================
@@ -2462,18 +2479,11 @@ end
 -- ============================================================
 
 function NS.InitializeRoutingCore()
-    NS.InitializeRoutePlanning()
     local db = NS.GetDB()
     if db then
         state.routing.selectedBackend = db.routingBackend or "direct"
     end
-
-    for _, id in ipairs(BackendCatalog.initialization) do
-        local backend = GetBackendObject(id)
-        if backend and type(backend.Initialize) == "function" then
-            SafeCall(backend.Initialize)
-        end
-    end
+    NS.InitializeRoutePlanning()
 
     NS.TickUpdate = function()
         if state.routing.queueAfterCorpse then NS.ResumeQueueAfterCorpse() end

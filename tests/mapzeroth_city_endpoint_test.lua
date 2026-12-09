@@ -1,23 +1,33 @@
 local fixture = assert(loadfile("tests/mapzeroth_presentation_test.lua"))()
 local NS, routing, backend = fixture.NS, fixture.routing, fixture.backend
 
--- Load the installed PlaceAt implementation with equivalent coordinates on
--- the Dun Morogh and Ironforge maps. AWP still owns the original destination.
+-- Use installed PlaceAt for both a city projection and neighboring zones.
+-- AWP still owns the original destination.
 local NativePath = dofile("tests/native_path.lua")
 local addon = MapzerothAddon
 local function vector(x, y)
     return { GetXY = function() return x, y end }
 end
 CreateVector2D = vector
-Enum = { UIMapType = { Zone = 3, Dungeon = 4 } }
-addon.World.GetContainerForMap = function() return true end
+Enum = { UIMapType = { Continent = 2, Zone = 3, Dungeon = 4 } }
+assert(loadfile("core/map_coordinates.lua"))()
+local outside, inside = {}, {}
+function addon.World:GetContainerForMap(id)
+    if id == self.destinationMap then return inside end
+    return outside
+end
+
 addon.RoadData = nil
 for _, client in ipairs({ "forever", "retail" }) do
     local zone, city = 27, 87
     if client == "forever" then zone, city = 1426, 1455 end
-    local cityType, worldAvailable, intent = Enum.UIMapType.Zone, true, nil
+    addon.World.destinationMap = city
+    inside.parent = outside
+    local continent = 13
+    local cityType, worldAvailable, intent, neighboring = Enum.UIMapType.Zone, true, nil, false
+    local canTranslate = true
     local function mapXY(id, x, y)
-        if id == zone then return x * 1000, y * 1000 end
+        if id == zone or id == continent then return x * 1000, y * 1000 end
         return 400 + x * 200, 400 + y * 200
     end
     NS.IsWoWForever = function() return client == "forever" end
@@ -26,15 +36,32 @@ for _, client in ipairs({ "forever", "retail" }) do
         if worldAvailable then return 0, mapXY(id, x, y) end
     end
     C_Map = {
-        GetMapInfo = function(id) return { mapID = id, mapType = id == zone and Enum.UIMapType.Zone or cityType } end,
-        GetMapInfoAtPosition = function(id) if id == zone then return C_Map.GetMapInfo(city) end end,
+        GetMapInfo = function(id)
+            if id == continent then return { mapID = id, mapType = Enum.UIMapType.Continent, parentMapID = 0 } end
+            return { mapID = id, mapType = id == zone and Enum.UIMapType.Zone or cityType, parentMapID = continent }
+        end,
+        GetMapInfoAtPosition = function(id)
+            if (not neighboring and id == zone) or (neighboring and id == continent) then return C_Map.GetMapInfo(city) end
+        end,
         GetWorldPosFromMapPos = function(id, point) return 0, vector(mapXY(id, point:GetXY())) end,
         GetMapPosFromWorldPos = function(_, point, id)
-            assert(id == city)
             local x, y = point:GetXY()
+            if id == continent then return id, vector(x / 1000, y / 1000) end
+            assert(id == city)
             return city, vector((x - 400) / 200, (y - 400) / 200)
         end,
     }
+    LibStub = function()
+        if canTranslate then
+            return {
+                TranslateZoneCoordinates = function(_, x, y, from, to)
+                    local wx, wy = mapXY(from, x, y)
+                    local _, pos = C_Map.GetMapPosFromWorldPos(0, vector(wx, wy), to)
+                    return pos:GetXY()
+                end
+            }
+        end
+    end
     addon.TravelGraph.WorldPosition = function(point)
         local x, y = mapXY(point.mapID, point.x, point.y)
         return x, y, 0
@@ -57,7 +84,7 @@ for _, client in ipairs({ "forever", "retail" }) do
     local function plan(method, offset, hasCorner)
         addon.Journey.PlanEntry = function(_, _, entry)
             local placed = entry.dest
-            assert(placed.mapID == city, "Mapzeroth did not plan on the city map")
+            assert(placed.mapID == city, "Mapzeroth did not plan on the projected map")
             local path = { start }
             if hasCorner then path[#path + 1] = { mapID = city, x = .2, y = .4 } end
             path[#path + 1] = { id = placed.id, mapID = city, x = placed.x + offset, y = placed.y }
@@ -102,5 +129,16 @@ for _, client in ipairs({ "forever", "retail" }) do
     cityType = Enum.UIMapType.Zone
     intent = { entrance = { mapID = zone, x = .5, y = .5 }, travelType = "dungeon" }
     assert(#plan("walk", 0).legs == 2, "Instance routing lost its separate final destination")
+
+    intent, neighboring = nil, true
+    inside.parent = nil
+    local crossZone = plan("walk", 0, true).legs
+    local crossZoneFinal = crossZone[#crossZone]
+    assert(#crossZone == 2 and crossZoneFinal.routeLegKind == "destination" and crossZoneFinal.mapID == zone
+        and crossZoneFinal.walking.to.mapID == city, client .. " duplicated the cross-zone arrival")
+    assert(#plan("fly", 0).legs == 1 and #plan("walk", .01).legs == 2)
+    assert(#plan("transition", 0).legs == 2, "A zone crossing was merged into the destination")
+    canTranslate = false
+    assert(#plan("walk", 0).legs == 2, "Unverified cross-zone placement was merged")
 end
-print("Mapzeroth city endpoint reconciliation passed on both clients")
+print("Mapzeroth city and neighboring-zone endpoint reconciliation passed on both clients")

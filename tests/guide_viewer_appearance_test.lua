@@ -5,6 +5,7 @@ assert(loadfile("core/routing_backends.lua"))()
 assert(loadfile("core/db_defaults.lua"))()
 assert(loadfile("core/db.lua"))()
 assert(loadfile("core/guide_settings.lua"))()
+assert(loadfile("integrations/guides/presentation.lua"))()
 local NS = AzerothWaypointNS
 local providers = { "zygor", "dugi", "rxp", "polestar" }
 local function set(key, setting, value) assert(NS.SetGuideTrackerViewerProviderSetting(key, setting, value)) end
@@ -142,8 +143,12 @@ assert(loadfile("core/scheduling.lua"))()
 assert(loadfile("integrations/guides/viewer_header_style.lua"))()
 for _, key in ipairs(providers) do
     local module = modules[key]
-    module.Header = { Background = region("AWP", .7, .8, .9, .6), Text = region(nil, .7, .8, .9, 1), Icon = region(nil,
-        .7, .8, .9, 1) }
+    module.Header = {
+        Background = region("AWP", .7, .8, .9, .6),
+        Text = region(nil, .7, .8, .9, 1),
+        Icon = region(nil,
+            .7, .8, .9, 1)
+    }
     module.buttonTexture = region(nil, .7, .8, .9, .35)
     module._awpControls = { settingsBtn = { GetNormalTexture = function() return module.buttonTexture end } }
     Common.HeaderStyle.CaptureBaseline(module)

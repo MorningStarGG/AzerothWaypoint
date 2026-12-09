@@ -10,6 +10,7 @@ local Signature = NS.Signature
 local NormalizeWaypointTitle = NS.NormalizeWaypointTitle
 
 local Clamp01 = M.Clamp01
+local IsReadableNavigationNumber = M.IsReadableNavigationNumber
 local GetTargetDistance = M.GetTargetDistance
 local UpdateArrivalState = M.UpdateArrivalState
 local ResetModeTransition = M.ResetModeTransition
@@ -85,7 +86,7 @@ local function ResolveNavigatorClampState(anchorFrame, anchorX, anchorY)
     if anchorFrame and SharedUtilGlobal and type(SharedUtilGlobal.GetFrameDistanceFromScreenEdge) == "function" then
         local threshold = wasClamped and CLAMP_THRESHOLD_EXIT or CLAMP_THRESHOLD
         local edgeDistance = SharedUtilGlobal.GetFrameDistanceFromScreenEdge(anchorFrame)
-        isClamped = type(edgeDistance) ~= "number" or edgeDistance < threshold
+        isClamped = not IsReadableNavigationNumber(edgeDistance) or edgeDistance < threshold
     else
         local left, bottom = UIParent:GetLeft() or 0, UIParent:GetBottom() or 0
         local right, top = UIParent:GetRight() or (left + UIParent:GetWidth()),
@@ -152,7 +153,7 @@ local function GetShownFrameCenter(frame)
     end
 
     local x, y = frame:GetCenter()
-    if not x or not y then
+    if not IsReadableNavigationNumber(x) or not IsReadableNavigationNumber(y) then
         return nil, nil
     end
 
@@ -185,14 +186,14 @@ local function HasUsableCachedNavTarget()
 
     if type(C_Navigation.HasValidScreenPosition) == "function" then
         local ok, hasValidScreenPosition = pcall(C_Navigation.HasValidScreenPosition)
-        if ok and hasValidScreenPosition ~= true then
+        if ok and ((issecretvalue and issecretvalue(hasValidScreenPosition)) or hasValidScreenPosition ~= true) then
             return false
         end
     end
 
     if type(C_Navigation.GetDistance) == "function" then
         local ok, distance = pcall(C_Navigation.GetDistance)
-        if ok and (type(distance) ~= "number" or distance <= 0) then
+        if ok and (not IsReadableNavigationNumber(distance) or distance <= 0) then
             return false
         end
     end
@@ -1084,6 +1085,10 @@ local function GetNativeHostRouteValidation()
     end
 
     local nextX, nextY, waypointDescription = C_Navigation.GetNextWaypointForMap(playerMapID)
+    if not IsReadableNavigationNumber(nextX) or not IsReadableNavigationNumber(nextY) then
+        nextX, nextY = nil, nil
+    end
+    if issecretvalue and issecretvalue(waypointDescription) then waypointDescription = nil end
     local validationMapID, validationX, validationY = GetRouteValidationTargetForPlayerMap(playerMapID)
     local navUsable = HasUsableCachedNavTarget()
     if type(validationMapID) == "number" then
@@ -1240,8 +1245,8 @@ local function YieldToCorpseNavigation()
 end
 
 local function MatchesCorpsePosition(mapID, x, y, expectedX, expectedY)
-    if type(x) ~= "number" or type(y) ~= "number" or (x == 0 and y == 0)
-        or type(expectedX) ~= "number" or type(expectedY) ~= "number" then
+    if not IsReadableNavigationNumber(x) or not IsReadableNavigationNumber(y) or (x == 0 and y == 0)
+        or not IsReadableNavigationNumber(expectedX) or not IsReadableNavigationNumber(expectedY) then
         return false
     end
     if IsSameWaypoint(mapID, x, y, mapID, expectedX, expectedY) then return true end
@@ -1265,6 +1270,8 @@ local function VerifyCorpsePosition(playerMapID)
     local getNextWaypoint = C_Navigation.GetNextWaypointForMap
     if playerMapID and type(getNextWaypoint) == "function" then
         local nextX, nextY = getNextWaypoint(playerMapID)
+        -- An unreadable point cannot confirm that the frame leads to the corpse.
+        if issecretvalue and (issecretvalue(nextX) or issecretvalue(nextY)) then return false end
         if type(nextX) == "number" and type(nextY) == "number" and (nextX ~= 0 or nextY ~= 0) then
             if playerMapID ~= target.mapID then
                 x, y = NS.ProjectWaypointOntoMap(target.mapID, x, y, playerMapID)

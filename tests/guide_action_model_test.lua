@@ -8,43 +8,74 @@ assert(loadfile("interface/appearance/visuals.lua"))()
 local NS = AzerothWaypointNS
 local Frame = getmetatable(f.Frame())
 function Frame:GetAttribute(key) return self.attributes and self.attributes[key] end
+
 function Frame:SetAttribute(key, value)
     assert(not self.secure or not f.combat, "Protected binding changed during combat")
     self.attributes = self.attributes or {}; self.attributes[key] = value
     self.attributeWrites = (self.attributeWrites or 0) + 1
 end
+
 function Frame:GetScript(key) return self.scripts and self.scripts[key] end
+
 function Frame:CreateTexture() return f.Frame(self) end
+
 function Frame:CreateFontString() return f.Frame(self) end
+
 function Frame:SetTexture(value) self.texture, self.atlas = value, nil end
+
 function Frame:GetTexture() return self.texture end
+
 function Frame:SetHighlightTexture() end
+
 function Frame:SetText(value) self.text = value end
+
 function Frame:SetWordWrap(value) self.wrap = value end
+
 function Frame:CanWordWrap() return self.wrap == true end
+
 function Frame:SetMaxLines(value) self.maxLines = value end
+
 function Frame:GetMaxLines() return self.maxLines or 2 end
+
 function Frame:RegisterForClicks() end
+
 function Frame:SetBackdrop() end
+
 function Frame:SetBackdropColor() end
+
 function Frame:SetBackdropBorderColor() end
+
 function Frame:SetMovable() end
+
 function Frame:SetClampedToScreen() end
+
 function Frame:RegisterForDrag() end
+
 function Frame:StartMoving() end
+
 function Frame:StopMovingOrSizing() end
+
 function Frame:ClearAllPoints() self.points, self.point = nil, nil end
+
 function Frame:SetPoint(point, ...)
     self.points = self.points or {}
     self.point = { point, ... }
     for index, previous in ipairs(self.points) do
-        if previous[1] == point then self.points[index] = self.point; return end
+        if previous[1] == point then
+            self.points[index] = self.point; return
+        end
     end
     self.points[#self.points + 1] = self.point
 end
+
 function Frame:GetNumPoints() return self.points and #self.points or 0 end
+
 function Frame:GetPoint(index) return unpack(self.points and self.points[index or 1] or {}) end
-function Frame:Click(button, down) self.clicks = self.clicks or {}; self.clicks[#self.clicks + 1] = { button, down } end
+
+function Frame:Click(button, down)
+    self.clicks = self.clicks or {}; self.clicks[#self.clicks + 1] = { button, down }
+end
+
 local create = CreateFrame
 _G.CreateFrame = function(kind, name, parent, template)
     local frame = create(kind, name, parent, template)
@@ -54,14 +85,14 @@ _G.CreateFrame = function(kind, name, parent, template)
     end
     return frame
 end
-local Common = { }
+local Common = {}
 NS.Internal.GuideTrackerViewer = Common
 Common.CreateNativeFrameCloak = function(config)
     return { Refresh = function(self) self.frames, self.wanted = config.resolve() end }
 end
 local settings = { apr = { enabled = true, inline = true, types = {} }, wowpro = { enabled = false, types = {} } }
 NS.GetGuideActionSettings = function(key) return settings[key] or { types = {} } end
-NS.GetGuideTrackerViewerProviderSettings = function() return {visibleTasks = 1} end
+NS.GetGuideTrackerViewerProviderSettings = function() return { visibleTasks = 1 } end
 NS.ApplyGuideTrackerViewerSettings = function() end
 local layouts = 0
 NS.RefreshGuideTrackerViewerProvider = function() layouts = layouts + 1 end
@@ -73,7 +104,8 @@ assert(loadfile("integrations/guides/guide_actions.lua"))()
 local A = Common.GuideActions
 local guide, step, item, unsupported = "guide", 5, 123, false
 local extraItems = 0
-local native = f.Frame(); native:Show(); native:SetAttribute("type", "macro"); native:SetAttribute("macrotext", "/native procedure")
+local native = f.Frame(); native:Show(); native:SetAttribute("type", "macro"); native:SetAttribute("macrotext",
+    "/native procedure")
 native:SetScript("PostClick", function() end)
 local collectorRuns = 0
 A.Register("apr", {
@@ -93,6 +125,15 @@ local model, panel = A.models.apr, A.panels.apr
 assert(#model.actions == 2 and panel:IsShown() and panel.standard[1]:GetAttribute("item") == "item:123")
 assert(panel.standard[1].template == "SecureActionButtonTemplate" and panel.standard[2].secure)
 assert(A.CanHideNative("apr", true))
+local cloak = A.providers.apr.cloak
+A.SetViewerHidesControls("apr", true)
+assert(cloak.wanted and cloak.frames[1] == native)
+settings.apr.hideNative = true
+A.SetViewerHidesControls("apr", false)
+assert(cloak.wanted and cloak.frames[1] == native, "Restoring the guide card ignored the action visibility setting")
+settings.apr.hideNative = false
+cloak:Refresh()
+assert(not cloak.wanted and #cloak.frames == 0)
 for _ = 1, 100 do A.Request("apr") end
 f.Flush()
 assert(collectorRuns == 2 and A.models.apr == model and A.counters.reused == 1, "Unchanged burst rebuilt its model")
@@ -128,7 +169,10 @@ f.Fire("PLAYER_REGEN_ENABLED"); f.Flush()
 assert(panel.standard[1]:GetAttribute("item") == "item:456" and not panel._awpPending)
 assert(not A.InvokeNative("apr", model.actions[2], "LeftButton", false), "Old owner survived step change")
 local styled = {}
-NS.Internal.Appearance.StyleButton = function(button, surface, facet, nativeArt) styled[button] = { surface, facet, nativeArt } end
+NS.Internal.Appearance.StyleButton = function(button, surface, facet, nativeArt)
+    styled[button] = { surface, facet,
+        nativeArt }
+end
 local line = f.Frame(); line:SetSize(180, 18)
 line.Text = f.Frame(line); line.Text:SetWidth(180); line.Text:SetPoint("TOPLEFT", line, "TOPLEFT", 8, 0)
 line.Text.GetStringHeight = function(self)
@@ -169,7 +213,9 @@ narrow.Text = f.Frame(narrow); narrow.Text:SetWidth(41); narrow.Text:SetPoint("L
 local narrowBlock = { height = 18 }
 A.BeginLayout(module); A.BindRow(narrow, "apr", 6, module, narrowBlock)
 local _, _, _, x, y = narrow._awpInlineActions.buttons[2]:GetPoint()
-assert(x == 0 and y == -50 and narrowBlock.height == -y + narrow._awpInlineActions.buttons[2]:GetHeight() and narrow.Text:GetWidth() == 41,
+assert(
+    x == 0 and y == -50 and narrowBlock.height == -y + narrow._awpInlineActions.buttons[2]:GetHeight() and
+    narrow.Text:GetWidth() == 41,
     "Buttons on a narrow row did not move below the text and wrap")
 A.ReleaseRow(narrow)
 
@@ -186,6 +232,7 @@ function stepBlock:AddObjective(id, text, _, _, _, _, _, height)
     self.height = self.height + height
     return self.strip
 end
+
 A.BeginLayout(stepModule); A.BindRow(second, "polestar", 6, stepModule, stepBlock)
 assert(not second._awpInlineActions, "Step-level group bound to an unrelated goal")
 A.LayoutStepStrip(stepModule, stepBlock)
@@ -215,7 +262,8 @@ A.BeginLayout(stepModule); A.BindRow(second, "polestar", 6, stepModule, stepBloc
 A.LayoutStepStrip(stepModule, stepBlock)
 local bottomButton = stepBlock.strip._awpInlineActions.buttons[3]
 local _, _, _, _, offsetY = bottomButton:GetPoint()
-assert(stepBlock.strip:GetHeight() == bottomButton:GetHeight() - offsetY and offsetY < 0 and AnchorOffset(bottomButton) == 0,
+assert(
+    stepBlock.strip:GetHeight() == bottomButton:GetHeight() - offsetY and offsetY < 0 and AnchorOffset(bottomButton) == 0,
     "A stale wide row prevented wrapping in a genuinely narrow host")
 A.ReleaseRow(stepBlock.strip)
 stepBlock.parentModule, stepBlock.rowWidth = nil, nil
@@ -242,6 +290,7 @@ function leadingBlock:AddObjective(id, text, _, _, _, _, _, height)
     self.height = self.height + row:GetHeight() + 4
     return row
 end
+
 A.BeginLayout(stepModule)
 local firstObjective = Common.Render.AddObjective(leadingBlock, 1, { text = "Polestar objective", stepIndex = 6 })
 local strip = leadingBlock.rows[1]
@@ -255,10 +304,16 @@ A.ReleaseRow(strip)
 
 -- Group headings keep the step strip's single owner. They cannot claim a
 -- goal button, and an above-objectives strip cannot collide with the heading.
-for _, position in ipairs({"above", "below"}) do
+for _, position in ipairs({ "above", "below" }) do
     settings.polestar.groupPosition = position
-    local grouped = { parentModule = stepModule, _awpOwnerStepIndex = 6,
-        _awpHiddenGuideTitle = true, height = 0, rows = {}, AddObjective = leadingBlock.AddObjective }
+    local grouped = {
+        parentModule = stepModule,
+        _awpOwnerStepIndex = 6,
+        _awpHiddenGuideTitle = true,
+        height = 0,
+        rows = {},
+        AddObjective = leadingBlock.AddObjective
+    }
     A.BeginLayout(stepModule)
     local heading = Common.Render.AddObjective(grouped, 1, { text = "NPC", kind = "tip", role = "heading" })
     local objective = Common.Render.AddObjective(grouped, 2, { text = "Quest", kind = "goal", stepIndex = 6 })
@@ -292,7 +347,9 @@ A.LayoutStepStrip(mixedModule, stepBlock)
 assert(#stepBlock.strip._awpInlineActions.buttons == 1
     and stepBlock.strip._awpInlineActions.buttons[1]._awpAction == groupedAction)
 mixedModule.lastBlock = stepBlock
-assert(A.GetTrailingPadding(mixedModule) == stepBlock.strip:GetHeight() - stepBlock.strip._awpInlineActions.buttons[1]:GetHeight(),
+assert(
+    A.GetTrailingPadding(mixedModule) ==
+    stepBlock.strip:GetHeight() - stepBlock.strip._awpInlineActions.buttons[1]:GetHeight(),
     "A trailing action strip did not report its bottom padding")
 mixedModule.lastBlock = leadingBlock
 assert(A.GetTrailingPadding(mixedModule) == 0, "An earlier action strip reduced the final gap")
@@ -308,7 +365,15 @@ assert(line._awpInlineActions.buttons[1] == framedButton and not styled[framedBu
 A.ReleaseRow(line)
 
 A.BeginLayout(module); A.BindRow(line, "apr", 6, module)
-f.combat = true; A.ReleaseRow(line); A.BindRow(line, "apr", 6, module)
+f.combat = true
+do
+    local refresh, calls = NS.RefreshGuideTrackerViewerProvider, {}
+    NS.RefreshGuideTrackerViewerProvider = function(key) calls[key] = (calls[key] or 0) + 1 end
+    f.Fire("PLAYER_REGEN_DISABLED")
+    NS.RefreshGuideTrackerViewerProvider = refresh
+    assert(calls.apr == 1 and not calls.wowpro, "Combat must refresh the provider with inline actions")
+end
+A.ReleaseRow(line); A.BindRow(line, "apr", 6, module)
 assert(not line._awpInlineActions.buttons[1]:IsShown(), "Inline actions remained active in combat")
 f.combat = false
 unsupported = true; A.Request("apr"); f.Flush()
@@ -316,7 +381,8 @@ assert(not A.CanHideNative("apr", true), "Unsupported required helper was hidden
 settings.apr.types.items = false
 A.Request("apr", true); f.Flush()
 assert(not panel.standard[1]:IsShown() and not settings.wowpro.types.items, "Filter leaked to another provider")
-assert(A.CreateBuilder("apr", guide, step) == A.CreateBuilder("apr", guide, step), "Builder was allocated on every observation")
+assert(A.CreateBuilder("apr", guide, step) == A.CreateBuilder("apr", guide, step),
+    "Builder was allocated on every observation")
 unsupported = false; settings.apr.types.items = true; settings.apr.enabled = false
 A.Request("apr", true); f.Flush()
 assert(not A.CanHideNative("apr", true), "Merely enabling inline mode claimed coverage without rendered controls")
@@ -358,7 +424,8 @@ local beforeCollect, beforeLayout = collectorRuns, layouts
 A.Request("apr", true); f.Flush()
 local nativeCloak = A.providers.apr.cloak
 assert(nativeCloak.wanted and nativeCloak.frames[1] == native and A.CanHideNative("apr"))
-assert(collectorRuns == beforeCollect and layouts == beforeLayout + 1, "Turning off inline actions failed to clear the layout")
+assert(collectorRuns == beforeCollect and layouts == beforeLayout + 1,
+    "Turning off inline actions failed to clear the layout")
 unsupported, step = true, 7
 settings.apr.types.helpers = false
 A.Request("apr", true); f.Flush()
@@ -367,30 +434,40 @@ assert(nativeCloak.wanted and collectorRuns == beforeCollect and layouts == befo
     "Hide-only updates collected a model, redrew guides, or restored the native controls")
 settings.apr.hideNative = false
 A.Request("apr", true); f.Flush()
-assert(not nativeCloak.wanted and not A.CanHideNative("apr"), "Whole-frame coverage bypass survived the explicit hide setting")
+assert(not nativeCloak.wanted and not A.CanHideNative("apr"),
+    "Whole-frame coverage bypass survived the explicit hide setting")
 -- Use the real QuestieRouter snapshot and action collector with the shared
 -- objective renderer, including the item and quest from the Forever report.
-local winterhoof = {kind = "objective", questIds = {754},
-    lines = {{text = "Cleanse the Winterhoof Water Well"}},
-    point = {uiMapId = 1412, x = .53, y = .66}}
-local mulgore = {key = "mulgore", quests = {754}}
+local winterhoof = {
+    kind = "objective",
+    questIds = { 754 },
+    lines = { { text = "Cleanse the Winterhoof Water Well" } },
+    point = { uiMapId = 1412, x = .53, y = .66 }
+}
+local mulgore = { key = "mulgore", quests = { 754 } }
 local qr = {
     ready = true,
-    db = {enabled = true},
+    db = { enabled = true },
     Planner = {
         GetGuide = function() return mulgore end,
-        PinStep = function() end, UnpinStep = function() end, SetGuide = function() end,
-        plan = {guide = mulgore, steps = {winterhoof}},
+        PinStep = function() end,
+        UnpinStep = function() end,
+        SetGuide = function() end,
+        plan = { guide = mulgore, steps = { winterhoof } },
     },
-    Bridge = {QuestieDB = {QueryQuestSingle = function(questID, field)
-        assert(questID == 754)
-        if field == "sourceItemId" then return 5411 end
-        if field == "requiredSourceItems" then return {9001} end
-    end}},
+    Bridge = {
+        QuestieDB = {
+            QueryQuestSingle = function(questID, field)
+                assert(questID == 754)
+                if field == "sourceItemId" then return 5411 end
+                if field == "requiredSourceItems" then return { 9001 } end
+            end
+        }
+    },
     On = function() end,
 }
 local qrItems, qrTargets = f.Frame(), f.Frame()
-qr.ActiveFrames = {items = qrItems, targets = qrTargets}
+qr.ActiveFrames = { items = qrItems, targets = qrTargets }
 local function QRItem(id)
     local button = f.Frame(qrItems)
     button.itemId = id
@@ -400,18 +477,18 @@ local function QRItem(id)
 end
 local extraItem = QRItem(9001)
 extraItem:Hide()
-qrItems.buttons = {QRItem(5411), QRItem(5415), extraItem}
+qrItems.buttons = { QRItem(5411), QRItem(5415), extraItem }
 local qrTarget = f.Frame(qrTargets)
-qrTarget.entry = {kind = "friendly"}
+qrTarget.entry = { kind = "friendly" }
 qrTarget:SetAttribute("type1", "macro")
 qrTarget:SetAttribute("macrotext1", "/targetexact Guide NPC")
-qrTargets.buttons = {qrTarget}
+qrTargets.buttons = { qrTarget }
 _G.QuestieRouter = qr
 NS.IsAddonLoaded = function() return true end
 NS.RegisterExternalWaypointSource = function() end
 NS.RegisterGuideTargetProvider = function() end
-settings.questierouter = {inline = true, groupPosition = "below", types = {friendly = false}}
-for _, file in ipairs({"runtime", "questierouter_presentation", "questierouter_provider", "actions"}) do
+settings.questierouter = { inline = true, groupPosition = "below", types = { friendly = false } }
+for _, file in ipairs({ "runtime", "questierouter_presentation", "questierouter_provider", "actions" }) do
     assert(loadfile("integrations/guides/questierouter/" .. file .. ".lua"))()
 end
 local qrAPI = NS.Internal.QuestieRouterProvider
@@ -422,7 +499,7 @@ local function DrawWinterhoof()
     local snapshot = qrAPI.RefreshNow()
     A.Request("questierouter", true)
     f.Flush()
-    local block = {parentModule = qrModule, rows = {}, height = 0, AddObjective = leadingBlock.AddObjective}
+    local block = { parentModule = qrModule, rows = {}, height = 0, AddObjective = leadingBlock.AddObjective }
     A.BeginLayout(qrModule)
     for index, row in ipairs(snapshot.steps[1].rows) do Common.Render.AddObjective(block, index, row) end
     A.LayoutStepStrip(qrModule, block)
@@ -449,7 +526,7 @@ assert(#qrRows == 2 and #qrRows[1]._awpInlineActions.buttons == 2
     and qrRows[2].Text:GetText() == winterhoof.lines[1].text, "Multiple items ignored the above-objectives setting")
 
 extraItem:Hide()
-winterhoof.lines[2] = {text = "Another unfinished objective for the same quest"}
+winterhoof.lines[2] = { text = "Another unfinished objective for the same quest" }
 settings.questierouter.groupPosition = "below"
 qrRows = DrawWinterhoof()
 assert(#qrRows == 3 and #qrRows[3]._awpInlineActions.buttons == 1,
@@ -463,4 +540,17 @@ qrRows = DrawWinterhoof()
 assert(qrRows[1].Text:GetText() == winterhoof.description and not qrRows[1]._awpInlineActions)
 assert(qrRows[2]._awpInlineActions.buttons[1]:GetPoint() == "TOPRIGHT",
     "A description row displaced the current objective's item")
+do
+    local calls = {}
+    for key, provider in pairs(A.providers) do
+        provider.install = function() calls[key] = (calls[key] or 0) + 1 end
+    end
+    local received = A.counters.received
+    for i = 1, 20 do f.Fire("ADDON_LOADED", "OtherAddon" .. i) end
+    assert(not next(calls) and received == A.counters.received)
+    f.Fire("ADDON_LOADED", "QuestieDB")
+    assert(calls.questierouter == 1)
+    calls.questierouter = nil
+    assert(not next(calls), "Quest database load installed other providers' hooks")
+end
 print("guide_action_model_test: passed")

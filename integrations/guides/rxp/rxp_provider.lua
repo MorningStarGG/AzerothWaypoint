@@ -582,7 +582,7 @@ local function FlightInstruction(rxp, current, selectedStep)
             if Numeric(map) and map > 0 and Numeric(x) and Numeric(y) and x >= 0 and x <= 1 and y >= 0 and y <= 1 then
                 node.mapID, node.x, node.y = map, x, y
             end
-            node.mapResolved = true
+            node.mapResolved = node.mapID ~= nil
         end
         if node.mapID then
             intent.mapID, intent.x, intent.y = node.mapID, node.x, node.y
@@ -751,7 +751,7 @@ local function Refresh()
                     local common = NS.Internal.GuidePresentation
                     if fact.tag == "trainer" then
                         nextTarget.destinationServiceIcon = common.KnownClassTrainerIcon(tonumber(training.id) or
-                        fact.npcID)
+                            fact.npcID)
                     elseif fact.tag == "train" and not training.reverse then
                         local spell = tonumber(training.id)
                         local icon = common.TrainingSpellIcon(spell)

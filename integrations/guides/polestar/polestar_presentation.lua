@@ -77,7 +77,7 @@ local instructionHelpers = { "SourceLine", "StarterLine", "GroupLine", "EscortLi
 local materialFields = { "bank", "mail", "toGet", "price", "listed", "age" }
 local rewardLists = { "choices", "items" }
 local groupFields = { "kind", "id", "name", "map" }
-local viewFields = { "index", "title", "note", "why", "skipped", "live", "along", "label", "section", "focus", "current" }
+local viewFields = { "index", "title", "note", "why", "travel", "chosen", "skipped", "live", "along", "label", "section", "focus", "current" }
 local function ObserveScalars(observation, values)
     if type(values) ~= "table" then observation:Push(nil); return end
     for key, value in pairs(values) do
@@ -372,10 +372,62 @@ local function SkippedQuestRow(runtime, view, goal, questID)
     }
 end
 
+-- GoalDetail and GoalSubline join native fields with a middle dot. Compare
+-- complete fields so an inline note can be omitted without losing a separate
+-- level requirement, optional marker or direction in the same native detail.
+local function ExtraGoalDetails(detail, subline, contactLine)
+    if type(detail) ~= "string" or detail == subline then return end
+    local extra
+    local separator = "  ·  "
+    local visible = {}
+    if type(subline) == "string" then
+        for part in (subline .. separator):gmatch("(.-)" .. separator) do
+            local text = P.Text(part)
+            if text then visible[text] = true end
+        end
+    end
+    for part in (detail .. separator):gmatch("(.-)" .. separator) do
+        local text = P.Text(part)
+        if text and not visible[text] and not Common.SameText(text, contactLine) then
+            extra = extra or {}
+            extra[#extra + 1] = { text = text, kind = "tip", status = "passive", purpose = "detail" }
+        end
+    end
+    return extra
+end
+
+local function GoalHover(row)
+    local goal, ui = row.hoverGoal, row.hoverUI
+    local lines = {}
+    for _, tip in ipairs(row.hoverTips or EMPTY) do lines[#lines + 1] = tip end
+    local function AddIdentity(label, value)
+        if not value or row.text:find(value, 1, true) then return end
+        for _, list in ipairs({ lines, row.inlineTips or EMPTY, row.tips or EMPTY }) do
+            for _, tip in ipairs(list) do if tip.text:find(value, 1, true) then return end end
+        end
+        lines[#lines + 1] = { text = label, right = value, kind = "tip", status = "passive", purpose = "detail" }
+    end
+    if goal.quest and goal.t ~= "accept" and goal.t ~= "turnin" then
+        AddIdentity("Quest", P.Text(P.Call(ui, "QuestTitle", goal.quest)))
+    end
+    AddIdentity("NPC", row.hoverNPC)
+    if goal.map and goal.x and goal.y then
+        -- Polestar omits continent coordinates that would be misleading inside
+        -- or outside an instance. Its formatter owns that choice.
+        local location = P.Text(P.Call(ui, "PlaceLocation", goal))
+        if location then
+            lines[#lines + 1] = { text = "Location", right = location, kind = "tip", status = "passive", purpose = "detail" }
+        end
+    end
+    return lines
+end
+
 function P.BuildStep(runtime, view, sticky)
     local step = { index = view.index, title = P.Text(view.title), sticky = sticky, rows = {}, goals = {} }
     local emitted, skippedByQuest, skippedRows = {}, {}, {}
-    local function addGoal(goal, group, foldedHeader)
+    local previousContact
+    local groupStart = 1
+    local function addGoal(goal, group, groupTitle, foldedHeader)
         if not CanShowGoal(goal) or emitted[goal] then return end
         emitted[goal] = true
         local copied, fact = P.GoalFacts(runtime, view, goal)
@@ -386,6 +438,7 @@ function P.BuildStep(runtime, view, sticky)
         -- uses the skipped status for unavailable and blocked objectives.
         local questID = goal.unavailable == "skipped" and Source.Scalar(goal.quest)
         if type(questID) == "number" and questID > 0 and questID % 1 == 0 then
+            previousContact = nil
             if not skippedByQuest[questID] then
                 skippedByQuest[questID] = true
                 skippedRows[#skippedRows + 1] = SkippedQuestRow(runtime, view, goal, questID)
@@ -397,42 +450,85 @@ function P.BuildStep(runtime, view, sticky)
         -- subline, and hover detail have distinct ownership.
         local reading = P.Call(runtime.UI, "ReadingGoal", view, goal) or goal
         local title = P.Text(P.Call(runtime.UI, "GoalLine", reading)) or fact.title
-        local subline = P.Text(P.Call(runtime.UI, "GoalSubline", reading, group and group.map))
+        local nativeSubline = P.Call(runtime.UI, "GoalSubline", reading, group and group.map)
         if not runtime.UI or type(runtime.UI.GoalSubline) ~= "function" then
-            subline = P.Text(reading.unavailableText) or P.Text(reading.note)
+            nativeSubline = reading.unavailableText or reading.note
         end
-        local detail = P.Text(P.Call(runtime.UI, "GoalDetail", reading)) or P.Text(reading.detail)
-        local hover = detail and detail ~= subline and { { text = detail, kind = "tip", status = "passive" } } or nil
+        local subline = P.Text(nativeSubline)
+        local detail = P.Call(runtime.UI, "GoalDetail", reading) or reading.detail
         if foldedHeader then
-            if subline and (not hover or not detail:find(subline, 1, true)) then
+            local hover = ExtraGoalDetails(detail, nativeSubline)
+            if subline then
                 hover = hover or {}
                 table.insert(hover, 1, { text = subline, kind = "tip", status = "passive" })
             end
             return hover
         end
         local unavailable = goal.unavailable and goal.unavailable ~= "skipped"
-        step.rows[#step.rows + 1] = { text = title, status = unavailable and "warning" or fact.status, kind = "goal",
+        local owner = goal.step or view.index
+        local contact, contactLine, contactName
+        if (fact.action == "accept" or fact.action == "turnin") and not goal.starterOf and not goal.starter
+            and fact.destinationKind == "npc" and fact.destinationName then
+            local label = "Talk to " .. fact.destinationName
+            contactName = fact.destinationName
+            local formatKey = fact.action == "turnin" and "at %s" or "from %s"
+            contactLine = (runtime.L and runtime.L[formatKey] or formatKey):format(contactName)
+            if not Common.SameText(groupTitle, fact.destinationName) and not Common.SameText(groupTitle, label) then
+                contact = Common.QuestContactHeading(label, goal.npc or fact.destinationName,
+                    goal.x and goal.y and goal.map or group, goal.x, goal.y)
+                local preceding = #step.rows >= groupStart and step.rows[#step.rows]
+                if not Common.SameQuestContact(previousContact, contact)
+                    and not (preceding and preceding.action == "talk" and Common.SameText(preceding.text, label)) then
+                    step.rows[#step.rows + 1] = contact
+                end
+            end
+            if Common.IsQuestContactLine(subline, fact.action, contactName)
+                or Common.SameText(subline, contactLine) then subline = nil end
+        end
+        previousContact = contact
+        local itemOwner = goal.t == "use" and goal.item and owner and goal.index and not unavailable
+            and (goal.status == "active" or goal.status == "pending") and ("goal:" .. owner .. ":" .. goal.index) or nil
+        local goalRow = { text = title, status = unavailable and "warning" or fact.status, kind = "goal",
             action = rowActions[fact.action] or fact.action, questID = fact.questID,
-            goalIndex = goal.index, stepIndex = goal.step or view.index,
-            tickable = goal.tickable, ticked = goal.ticked, hoverTips = hover, tooltipTitle = title, useFullHeight = true,
+            goalIndex = goal.index, stepIndex = owner,
+            objectiveKey = itemOwner, actionStepOwner = itemOwner and owner or nil,
+            tickable = goal.tickable, ticked = goal.ticked, hoverTips = ExtraGoalDetails(detail, nativeSubline, contactLine),
+            tooltipTitle = title, useFullHeight = true,
             tooltipKind = goal.spell and "spell" or goal.item and "item",
             tooltipID = goal.spell or goal.item }
+        local npc = goal.npc and P.Text(goal.npcName or (goal.subjectKind == "npc" and goal.subject))
+        if npc and not contactName and not Common.SameText(groupTitle, npc) then goalRow.hoverNPC = npc end
+        if goalRow.hoverNPC or copied.map and copied.x and copied.y
+            or copied.quest and copied.t ~= "accept" and copied.t ~= "turnin" then
+            goalRow.hoverGoal, goalRow.hoverUI, goalRow.resolveHover = copied, runtime.UI, GoalHover
+        end
+        step.rows[#step.rows + 1] = goalRow
         if subline and subline ~= title then
-            step.rows[#step.rows + 1] = { text = subline, kind = "tip", role = "support",
+            -- A native subline can combine progress, contacts and directions.
+            -- Move it to hover only when the complete line is identified advice.
+            local purpose
+            if unavailable or subline == P.Text(reading.noticeText) then purpose = "warning"
+            elseif subline == P.Text(reading.purposeText) then purpose = "reason"
+            elseif subline == P.Text(reading.note) then purpose = "tip" end
+            local support = { text = subline, kind = "tip", role = "support", purpose = purpose or "instruction",
                 status = unavailable and "warning" or "passive", fullHeight = true }
+            goalRow.inlineTips = { support }
+            step.rows[#step.rows + 1] = support
         end
     end
     for groupIndex, group in ipairs(view.groups or EMPTY) do
+        previousContact = nil
         local start = #step.rows
+        groupStart = start + 1
         local name = P.Text(P.Call(runtime.UI, "GroupName", view, group)) or P.Text(group.name)
         local header = name and group.kind == "here" and groupIndex == view.focus and DuplicateTravelHeader(view, group)
         local headingTips
         for _, index in ipairs(group.goals or EMPTY) do
             local goal = view.goals[index]
             if header and goal == header then
-                headingTips = addGoal(goal, group, true)
+                headingTips = addGoal(goal, group, name, true)
             else
-                addGoal(goal, group)
+                addGoal(goal, group, name)
             end
         end
         if name and #step.rows > start and (headingTips or name ~= step.rows[start + 1].text) then
@@ -442,18 +538,23 @@ function P.BuildStep(runtime, view, sticky)
     end
     -- Native nearby views and a step that has no groups still retain the
     -- exact goal/step identities. Do not infer extra objectives from metadata.
+    previousContact = nil
+    groupStart = #step.rows + 1
     for _, goal in ipairs(view.goals or EMPTY) do addGoal(goal) end
     for _, row in ipairs(skippedRows) do step.rows[#step.rows + 1] = row end
     local groups = {}
     local notes = P.Paragraphs(view.note)
     local why = P.Text(view.why)
-    if why then groups[#groups + 1] = { text = why, kind = "tip", status = "passive", fullHeight = true } end
+    local context = why or P.Text(view.travel) or P.Text(view.chosen)
+    if context then groups[#groups + 1] = { text = context, kind = "tip", status = "passive", fullHeight = true,
+        sectionGuidance = why and "reason" or nil, purpose = why and "reason" or "instruction" } end
     if #notes >= 3 then
         local tips = {}
         for _, text in ipairs(notes) do tips[#tips + 1] = { text = text, kind = "tip", status = "passive" } end
-        groups[#groups + 1] = { text = "Guide notes", kind = "tip", status = "passive", tips = tips }
+        groups[#groups + 1] = { text = "Guide notes", kind = "tip", status = "passive", tips = tips, sectionGuidance = "tip" }
     else
-        for _, text in ipairs(notes) do groups[#groups + 1] = { text = text, kind = "tip", status = "passive", fullHeight = true } end
+        for _, text in ipairs(notes) do groups[#groups + 1] = { text = text, kind = "tip", status = "passive",
+            fullHeight = true, sectionGuidance = "tip" } end
     end
     for _, row in ipairs(Common.GroupTipRows(groups)) do step.rows[#step.rows + 1] = row end
     return step

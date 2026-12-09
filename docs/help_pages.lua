@@ -360,13 +360,14 @@ NS.HELP_PAGES = {
                 "Auto Take Flight Paths is off by default.",
                 "- Disabled lets you select every flight yourself.",
                 "- Exact requires a confirmed match to the destination's flight node.",
-                "- Strong also accepts a reliable match by position and name.",
+                "- Strong also accepts a reliable planner match by position and name, or a guide flight with a unique destination name.",
                 "",
                 "Both automatic modes wait until the route is ready for the flight and AWP confirms the departure flight master. If AWP highlights a destination without confirming the departure, select the flight yourself.",
                 "",
                 "Hold Alt while opening the flight map to skip automatic selection for that interaction.",
             }),
-            Note("A RestedXP guide-only flight suggestion is labelled separately and always requires a manual click."),
+            Note(
+                "If your planner calls for walking, AWP can use a flight requested by the active guide. A closer flight master may be suggested. At the flight map, your Auto Take Flight Paths setting controls whether the flight is taken automatically. If another guide can take a flight automatically, AWP marks the guide flight for you to choose."),
             Heading("Use the Taxi List"),
             Capture("TaxiList", 350, 282, "Recent and reachable flights with fares and flight times."),
             Text({
@@ -384,7 +385,7 @@ NS.HELP_PAGES = {
         blocks = {
             Heading("Choose a guide"),
             Text({
-                "Supported guide addons on Retail and Forever: Zygor, Dugi, RestedXP, Azeroth Pilot Reloaded (APR) and WoWPro. Polestar and QuestieRouter are supported on Forever. Install only the guides you want to use.",
+                "Supported guide addons on Retail and Forever: Zygor, Dugi, RestedXP, Azeroth Pilot Reloaded (APR) and WoWPro. Polestar, QuestieRouter, Beeline, and AuroraGuide are supported on Forever. Install only the guides you want to use.",
                 "",
                 "Load a guide normally, or open its picker from AWP's minimap menu or Tracker Viewer. Each guide has its own settings page when loaded. Multiple guides can be open, but only one directs navigation at a time. Use Make Active or the guide's supported selection controls to switch.",
             }),
@@ -435,9 +436,33 @@ NS.HELP_PAGES = {
                 "",
                 "When Polestar asks about an escort or group quest, choose whether to attempt or skip it directly from the Viewer. Step explanations, escort notes, warnings about difficult encounters and the optional left-out quest summary are also available.",
                 "",
+                "Right-click a goal and choose Next Target or Next Spawn Spot when Polestar offers another place to do it.",
+                "",
                 "When a guide requires a higher level to continue, the Level with ... meanwhile suggestion opens the appropriate leveling guide while keeping the original guide open.",
                 "",
                 "Polestar provides optional travel planning, terrain-aware walking and nearby service searches. Configure Plan travel routes, Class teleports, Walk real paths and walking style in Polestar's own settings.",
+            }),
+            Heading("Beeline (Forever)"),
+            Text({
+                "Use Open Route Browser in the Tracker Viewer menu to choose a leveling route, zone, or side trip. Choose Make Beeline Active in the guide dropdown to follow Beeline with AWP.",
+                "",
+                "Left-click an upcoming step to choose Preview This Step or Do This Step. Preview lets you read ahead. Do This Step asks Beeline to follow it. Choose Return to Active Step to finish previewing.",
+                "",
+                "Right-click a step for Why This Step? (also shows inside the hover tooltip), Show on Map, quest details and available step actions. On a controller, use Select for the short menu and More actions for the right-click menu.",
+                "",
+                "To follow a class quest or another side trip, left-click the offer and choose Do It Now. Back to Plan in the guide menu returns you to your leveling route.",
+                "",
+                "The Tracker Viewer shows supported quest-item and targeting buttons. With Step notes enabled in Beeline, the Viewer can also summarize nearby hand-ins when three or more quests are ready to turn in.",
+            }),
+            Heading("AuroraGuide (Forever)"),
+            Text({
+                "Choose Make AuroraGuide Active in the guide dropdown to follow its automatic guidance. To pin a particular quest, use Choose Quest in the header or left-click its row and choose Guide to This Quest. Resume Automatic Guidance releases the pin.",
+                "",
+                "Hover the main step line to see why AuroraGuide suggests it, its location, and available quest details. To browse the full plan, choose Open Leveling Plan.",
+                "",
+                "Your selected travel planner routes to the quest or service. Set Preview in AuroraGuide to choose how many upcoming steps you see. Use Compact at the top of AuroraGuide's window to show only the current recommendation in both views.",
+                "",
+                "Use AWP's Navigation Compatibility to review AuroraGuide's arrow, automatic waypoints and Hide Quest Tracker settings.",
             }),
             Heading("QuestieRouter (Forever)"),
             Text({
@@ -446,7 +471,10 @@ NS.HELP_PAGES = {
                 "- Choose Task: select an eligible task to follow.",
                 "- Make This Task Active: select a task directly from its Viewer menu.",
                 "- Return to Automatic Order: let QuestieRouter resume choosing tasks for you.",
-                "- Task Actions: open QuestieRouter's own menu to skip quests.",
+                "- Show on Map opens the selected task's location, including upcoming tasks with a known location.",
+                "- Right-click a quest row or use More Actions on controller to find Skip This Quest. On a task heading with several quests, use Skip All Quests in This Task.",
+                "- Restore Skipped Quest in the guide dropdown puts a skipped quest back into QuestieRouter's plan when it is eligible.",
+                "- Add a note... opens QuestieRouter's note editor for the selected task.",
             }),
             Capture("QuestieRouterChooseTask", 240, 305, "Choose Task shows which tasks are eligible."),
             Text({
@@ -512,6 +540,8 @@ NS.HELP_PAGES = {
             Heading("Customize each Viewer", "customize_viewer"),
             Text({
                 "Open the guide's AWP settings > Tracker Viewer to customize its progress bar, text and header independently. Hide Guide Addon Name removes the addon name beside the controls. Hide Guide Title removes the current guide's title. Both names remain in the progress and guide-menu tooltips. Compact Active Indicator uses a green dot instead of the Active label. Narrow headers adapt to available space.",
+                "Under Inline Guidance, choose whether this guide shows short tips beside a step. Some guides also let you choose whether to show warnings or the reasons for a recommendation. These options start on.",
+                "Hover over an objective or focus it with your controller to read advice hidden from the tracker. Notes for the whole step appear on its heading, or on Step details when the heading is hidden. A tip count or (details) beside an objective means there is more to read.",
             }),
             Row({
                 Capture("TrackerSquareBorder", 300, 25, "Square"),
@@ -887,7 +917,7 @@ NS.HELP_PAGES = {
         id = "integrations",
         title = "Integrations",
         intro = "See what optional addons add to AzerothWaypoint.",
-        blocks = BuildIntegrationHelpBlocks(),
+        buildBlocks = BuildIntegrationHelpBlocks,
     },
     {
         id = "commands",
@@ -908,7 +938,7 @@ NS.HELP_PAGES = {
             }),
             Heading("Guide commands"),
             Text({
-                "Use /awp <provider> help to see commands supported by that guide. Guide Provider names: zygor, dugi, rxp, apr, wowpro, polestar (Forever), questierouter (Forever). Commands work even with the AWP Viewer disabled.",
+                "Use /awp <provider> help to see commands supported by that guide. Use zygor, dugi, rxp, apr, or wowpro on either client, or polestar, questierouter, beeline, or auroraguide on Forever. Commands work even with the AWP Tracker Viewer disabled.",
                 "",
                 "Examples:",
                 "/awp zygor next",

@@ -62,7 +62,7 @@ StaticPopupDialogs.AWP_TEST = {
     OnShow = function(frame, data) frame:GetEditBox():SetText(data.value) end,
     OnAccept = function(frame, data)
         if frame:GetEditBox():GetText() == "bad" then return true end; accepted = accepted + 1; assert(data.value ==
-        "full data")
+            "full data")
     end,
     OnCancel = function(_, _, why)
         cancelled = cancelled + 1; reason = why
@@ -94,6 +94,22 @@ Open(); local foreign = CreateFrame("Frame", "ForeignMenuOwner", UIParent); f.ac
 window:GetScript("OnUpdate")(window, .2); assert(not modal.GetState() and f.active == foreign,
     "dismissal stole foreign focus")
 f.active = root; Pad.Select(row, root); Pad.Observe()
+local tradeField = CreateFrame("EditBox", nil, UIParent)
+tradeField.GetParent = function() error("The modal inspected a trade field") end
+-- Native selection can change before the queued focus observation runs.
+rawget(_G, "SmartNavigation"):SelectButton(tradeField)
+Open()
+assert(modal.GetState().focus == nil, "Modal captured stale guide focus")
+modal.Close("escape"); f.Flush()
+assert(f.selected == tradeField and not Pad.focus)
+Pad.Select(row, root); Pad.Observe(); Open()
+row.CanBeAccessedInContext = function() return false end
+local getParent = row.GetParent
+row.GetParent = tradeField.GetParent
+window:GetScript("OnUpdate")(window, .2); f.Flush()
+assert(not modal.GetState() and not Pad.focus, "Modal tried to restore an inaccessible opener")
+row.GetParent, row.CanBeAccessedInContext = getParent, nil
+Pad.Select(row, root); Pad.Observe()
 Open(); root:Hide(); window:GetScript("OnUpdate")(window, .2); assert(not Pad.modalActive)
 root:Show(); f.Flush(); Pad.Enter(root); Pad.Select(row, root); Open()
 f.Combat(true); assert(not modal.GetState() and not f.overrides.PAD1 and not f.overrides.PAD4)
@@ -163,4 +179,4 @@ assert(nativeMenus == 0 and #f.lifecycle == serviceLifecycle)
 
 f.controller = false; menus.CreateContextMenu(row, function() end); assert(nativeMenus == 1)
 print(
-"Controller menus/prompts: scoped input, nesting, eligibility, dismissal, focus, cancellation, combat and native isolation passed")
+    "Controller menus/prompts: scoped input, nesting, eligibility, dismissal, focus, cancellation, combat and native isolation passed")

@@ -42,47 +42,140 @@ local function AccessibleTooltip()
     if tooltip and not tooltip:IsForbidden() then return tooltip end
 end
 
-function Render.ShowTipGroupTooltip(anchor, title, tips)
-    if type(tips) ~= "table" or #tips == 0 then return end
-    local tooltip = AccessibleTooltip()
-    if not tooltip then return end
-    tooltip:SetOwner(anchor, "ANCHOR_RIGHT")
-    tooltip:SetText(title or "Guide notes", 1, 0.82, 0.2)
-    for _, tip in ipairs(tips) do
-        local r, g, b = Styles.StatusToRGB(tip.status, tip.kind, tip.goal or tip.action, Styles.GetProviderKey(anchor),
-            tip.colorRole)
-        tooltip:AddLine(tip.text, r, g, b, true)
+local function HasTips(tips)
+    return type(tips) == "table" and #tips > 0
+end
+
+local shownTipAnchor
+
+-- Compose on hover. An inline note belongs to its own goal, a grouped
+-- note is only visible in this tooltip and still needs to be included.
+local sections = {
+    { "warning", "Warnings" }, { "tip", "Tips and notes" }, { "availability", "Availability" },
+    { "detail",  "Details" }, { "reason", "Why this step?" },
+}
+
+local function TooltipNotes(title, row, details, tips)
+    if not HasTips(details) and not HasTips(tips) then return end
+    local seen, groups = {}, {}
+    local count = 0
+    local function Include(text, right)
+        local plain = NS.Internal.GuidePresentation.NormalizeText(text)
+        local key = plain and plain:lower()
+        if key and right then key = key .. "\031" .. right end
+        if not key or seen[key] then return false end
+        seen[key] = true
+        return true
     end
+    Include(title)
+    if row then
+        Include(row.text)
+        for _, tip in ipairs(row.inlineTips or {}) do Include(tip.text) end
+    end
+    local function Collect(lines, genericDetails)
+        for _, tip in ipairs(lines or {}) do
+            if (genericDetails == nil or (tip.purpose == "detail") == genericDetails) and Include(tip.text, tip.right) then
+                local purpose = tip.purpose or "tip"
+                if purpose == "instruction" then purpose = "detail" end
+                local group = groups[purpose]
+                if not group then
+                    group = {}
+                    groups[purpose], count = group, count + 1
+                end
+                group[#group + 1] = tip
+            end
+        end
+    end
+    if HasTips(tips) and HasTips(details) then
+        -- A provider may repeat an authored note in its full description, or
+        -- provide the meaning of a plain tip (for example, a recommendation reason).
+        Collect(details, false)
+        Collect(tips)
+        Collect(details, true)
+    else
+        Collect(HasTips(tips) and tips or details)
+    end
+    return count > 0 and groups or nil, count
+end
+
+local function ShowTooltip(tooltip, anchor, title, tips, details, method, id, append, row)
+    local native = method and type(tooltip[method]) == "function"
+    local notes, count = TooltipNotes(title, row, details, tips)
+    if not native and not notes and not append then
+        if shownTipAnchor == anchor then
+            shownTipAnchor = nil
+            if tooltip:IsOwned(anchor) then tooltip:Hide() end
+        end
+        return
+    end
+    tooltip:SetOwner(anchor, "ANCHOR_RIGHT")
+    if native then tooltip[method](tooltip, id) else tooltip:SetText(title or "Guide notes", 1, 0.82, 0.2) end
+    if append then append(tooltip, row) end
+    if notes then
+        local provider = not native and Styles.GetProviderKey(anchor)
+        local spaced = native or append
+        for _, section in ipairs(sections) do
+            local purpose = section[1]
+            local group = notes[purpose]
+            if group then
+                if spaced then tooltip:AddLine(" ") end
+                spaced = true
+                if count > 1 or purpose == "reason" or purpose == "availability" or purpose == "warning" then
+                    local label = purpose == "reason" and row and row.reasonLabel or section[2]
+                    tooltip:AddLine(label, 1, 0.82, 0.2)
+                end
+                for _, tip in ipairs(group) do
+                    local r, g, b = 1, 1, 1
+                    if not native then
+                        r, g, b = Styles.StatusToRGB(tip.status, tip.kind, tip.goal or tip.action, provider,
+                            tip.colorRole)
+                    end
+                    if tip.right then
+                        tooltip:AddDoubleLine(tip.text, tip.right, r, g, b, r, g, b)
+                    else
+                        tooltip:AddLine(tip.text, r, g, b, true)
+                    end
+                end
+            end
+        end
+    end
+    shownTipAnchor = anchor
     tooltip:Show()
+end
+
+function Render.ShowTipGroupTooltip(anchor, title, tips)
+    if not HasTips(tips) then return end
+    local tooltip = AccessibleTooltip()
+    if tooltip then ShowTooltip(tooltip, anchor, title, tips) end
 end
 
 local tooltipSetters = { item = "SetItemByID", spell = "SetSpellByID" }
 local function OnTipEnter(line)
-    local method = tooltipSetters[line._awpTipKind]
-    if method then
-        local tooltip = AccessibleTooltip()
-        if not tooltip then return end
-        if type(tooltip[method]) == "function" then
-            tooltip:SetOwner(line, "ANCHOR_RIGHT")
-            tooltip[method](tooltip, line._awpTipID)
-            for _, note in ipairs(line._awpTips or {}) do tooltip:AddLine(note.text, 1, 1, 1, true) end
-            tooltip:Show()
-            return
-        end
-    end
-    Render.ShowTipGroupTooltip(line, line._awpTipTitle, line._awpTips)
+    local tooltip = AccessibleTooltip()
+    if not tooltip then return end
+    local resolve = line._awpResolveTips
+    local row = line._awpTipRow
+    local details, append, link
+    if resolve then details, append, link = resolve(row) elseif row then details = row.hoverTips end
+    local method, id = tooltipSetters[line._awpTipKind], line._awpTipID
+    if type(link) == "string" and link ~= "" then method, id = "SetHyperlink", link end
+    ShowTooltip(tooltip, line, line._awpTipTitle, line._awpTips, details, method, id, append, row)
 end
 
 local function OnTipLeave(line)
+    if shownTipAnchor == line then shownTipAnchor = nil end
     local tooltip = AccessibleTooltip()
     if tooltip and tooltip:IsOwned(line) then tooltip:Hide() end
 end
 
-function Render.WireTipTooltip(line, title, tips, kind, id)
+function Render.WireTipTooltip(line, title, tips, kind, id, resolve, row)
     if not line or type(line.SetScript) ~= "function" then return end
+    resolve = resolve or row and row.resolveHover
     local typed = type(id) == "number" and id > 0 and tooltipSetters[kind] ~= nil
     line._awpTipKind, line._awpTipID = typed and kind or nil, typed and id or nil
-    if typed or type(tips) == "table" and #tips > 0 then
+    local extra = row and HasTips(row.hoverTips)
+    line._awpResolveTips, line._awpTipRow = resolve, (resolve or extra or HasTips(tips)) and row or nil
+    if typed or HasTips(tips) or resolve or extra then
         -- Recycled objective lines start with mouse input disabled. A
         -- tooltip-only row needs hover without capturing the host's clicks.
         if line.EnableMouseMotion then line:EnableMouseMotion(true) end
@@ -94,6 +187,62 @@ function Render.WireTipTooltip(line, title, tips, kind, id)
         line:SetScript("OnEnter", nil)
         line:SetScript("OnLeave", nil)
     end
+end
+
+-- A task-wide note belongs to the block's own heading. Hosts can collapse
+-- that heading or omit its mouse target, keep a readable details row then.
+local function SectionEnter(button)
+    if button._awpSectionTips then Render.ShowTipGroupTooltip(button, button._awpSectionTitle, button._awpSectionTips) end
+end
+
+-- Tracker hosts differ in whether controller focus synthesizes mouse hover.
+-- Use the same tooltip once per focus change and release only our own owner.
+local focusedTipAnchor
+function Render.FocusTooltip(anchor)
+    if focusedTipAnchor and focusedTipAnchor ~= anchor and shownTipAnchor == focusedTipAnchor then
+        OnTipLeave(focusedTipAnchor)
+    end
+    focusedTipAnchor = nil
+    if not anchor or not (anchor._awpSectionTips or anchor._awpTipKind or anchor._awpTipRow or anchor._awpTips) then return end
+    focusedTipAnchor = anchor
+    local tooltip = AccessibleTooltip()
+    if not tooltip or shownTipAnchor == anchor and tooltip:IsOwned(anchor) then return end
+    if anchor._awpSectionTips then SectionEnter(anchor) else OnTipEnter(anchor) end
+end
+
+function Render.ClearSectionTips(block)
+    local button = block.HeaderButton
+    if button and button._awpSectionTips then
+        if shownTipAnchor == button then OnTipLeave(button) end
+        button._awpSectionTitle, button._awpSectionTips = nil, nil
+    end
+end
+
+function Render.SectionRows(block, rows, settings, title)
+    local visible, tips = NS.Internal.GuidePresentation.ViewerRows(rows, settings)
+    if not tips then return visible end
+    local button = block.HeaderButton
+    if button and button.HookScript and not block._awpHiddenGuideTitle and title and title ~= "" then
+        button._awpSectionTitle, button._awpSectionTips = title, tips
+        if not button._awpSectionHooks then
+            button:HookScript("OnEnter", SectionEnter)
+            button:HookScript("OnLeave", function(self) if shownTipAnchor == self then OnTipLeave(self) end end)
+            button._awpSectionHooks = true
+        end
+        return visible
+    end
+    local result = {}
+    for i, row in ipairs(visible) do result[i] = row end
+    result[#result + 1] = {
+        text = "Step details",
+        tooltipTitle = title,
+        tips = tips,
+        kind = "tip",
+        hideActions = true,
+        guidanceOnly = true,
+        status = "passive"
+    }
+    return result, visible
 end
 
 -- ============================================================
@@ -130,6 +279,7 @@ function Render.ResetLineBindings(line)
     if Common.QuestDetails then Common.QuestDetails.Clear(line) end
     if Common.GuideActions then Common.GuideActions.ReleaseRow(line) end
     if line._awpGuideBindings then
+        if shownTipAnchor == line then OnTipLeave(line) end
         if type(line.SetScript) == "function" then
             line:SetScript("OnMouseUp", nil)
             line:SetScript("OnEnter", nil)
@@ -141,6 +291,7 @@ function Render.ResetLineBindings(line)
     line._awpMoreMenu = nil
     line._awpTipKind, line._awpTipID = nil, nil
     line._awpTipTitle, line._awpTips = nil, nil
+    line._awpResolveTips, line._awpTipRow = nil, nil
     Common.Controls.SetStepCheckbox(line, line.Text, nil)
 end
 

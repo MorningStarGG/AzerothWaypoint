@@ -3,7 +3,7 @@
 > A TomTom-powered navigation bridge, travel planner, waypoint queue, and 3D world overlay for World of Warcraft. One navigation arrow. Smarter routes. Your favorite guides. A more connected World of Warcraft experience.
 
 ![](https://github.com/MorningStarGG/AzerothWaypoint/blob/main/media/banner.png?raw=true)
-![Version](https://img.shields.io/badge/version-4.3.0-blue)
+![Version](https://img.shields.io/badge/version-5.2.0-blue)
 ![Game](https://img.shields.io/badge/Clients-Retail%20%7C%20WoW%20Forever-orange)
 ![Required](https://img.shields.io/badge/Required-TomTom-red)
 ![License](https://img.shields.io/badge/license-GPL--3.0-green)
@@ -320,6 +320,8 @@ Use your preferred leveling or questing guide with any supported AWP travel plan
 | WoWPro | ✓ | ✓ | — |
 | Polestar | — | ✓ | ✓ |
 | QuestieRouter | — | ✓ | ✓ |
+| Beeline | — | ✓ | — |
+| AuroraGuide | — | ✓ | — |
 
 Support depends on compatible current addon releases and available game data.
 

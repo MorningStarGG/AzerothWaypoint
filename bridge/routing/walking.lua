@@ -414,6 +414,7 @@ function Walking.InsertGuideApproach(points, target)
 end
 
 function Walking.ApplyGuideApproach(legs, target)
+    if legs[#legs] and legs[#legs].guideBoarding then return end
     for _, leg in ipairs(legs) do leg.guideApproach = nil end
     local c, wx, wy = GuideApproach(target)
     if not (Finite(c) and Finite(wx) and Finite(wy)) then return end

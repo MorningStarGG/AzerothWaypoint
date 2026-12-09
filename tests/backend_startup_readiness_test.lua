@@ -18,9 +18,14 @@ local planners = {
     dugi = function(forever)
         local dugi = {
             UpdateIconStatus = noop,
-            SetSmartWaypoint = noop, GetCreateTable = noop, tPool = noop,
-            AddRouteWaypoint = noop, UserSetting = noop, UiMapId2Floor = noop,
-            GetPlayerMapPositionDisruptive = noop, UnpackXY = noop,
+            SetSmartWaypoint = noop,
+            GetCreateTable = noop,
+            tPool = noop,
+            AddRouteWaypoint = noop,
+            UserSetting = noop,
+            UiMapId2Floor = noop,
+            GetPlayerMapPositionDisruptive = noop,
+            UnpackXY = noop,
             Modules = {
                 Taxi = { GetBestRoute = noop, RouteBuilders = { Character = { AddWaypoint = noop } } },
                 TaxiData = { GetFullData = noop },
@@ -40,13 +45,20 @@ local planners = {
     end,
     mapzeroth = function()
         local world = {
-            GetNode = noop, LivePhases = noop,
+            GetNode = noop,
+            LivePhases = noop,
             Build = function(self) self.generation = (self.generation or 0) + 1 end,
         }
         _G.MapzerothAddon = {
-            GetPlayerStart = noop, PlaceAt = noop, GetPlayerContext = noop,
-            GetKnownTeleports = noop, GetFlightSpeedMultiplier = noop, MeetsRequirements = noop,
-            Journey = { Build = noop, PlanEntry = noop }, World = world, TravelGraph = { Build = noop },
+            GetPlayerStart = noop,
+            PlaceAt = noop,
+            GetPlayerContext = noop,
+            GetKnownTeleports = noop,
+            GetFlightSpeedMultiplier = noop,
+            MeetsRequirements = noop,
+            Journey = { Build = noop, PlanEntry = noop },
+            World = world,
+            TravelGraph = { Build = noop },
         }
         assert(loadfile("tests/mapzeroth_navigation_fixture.lua"))()(MapzerothAddon)
         return function() world:Build() end
@@ -56,10 +68,13 @@ local planners = {
         local graph = {
             allNodes = {},
         }
-        _G.FarstriderLib_API = { FindTrailTo = noop, RegisterRebuildCallback = function(fn)
-            onRegister()
-            callback = fn
-        end }
+        _G.FarstriderLib_API = {
+            FindTrailTo = noop,
+            RegisterRebuildCallback = function(fn)
+                onRegister()
+                callback = fn
+            end
+        }
         _G.FarstriderLib = { Pathfinding = graph }
         return function(success)
             if success then graph.allNodes.start = { edges = {} } end
@@ -112,12 +127,12 @@ local function fixture(id, forever, mode)
     f.behavior[id] = "success"
     for _, name in ipairs(dependencies) do f.event("ADDON_LOADED", name) end
     f.event("PLAYER_LOGIN")
-    assert(hookCount == 1, id .. " should observe its native startup signal once")
+    assert(hookCount == (mode == "disabled" and 0 or 1), id .. " should observe only loaded planners")
     return f, finish
 end
 
-for _, forever in ipairs({false, true}) do
-    for _, id in ipairs({"zygor", "dugi", "mapzeroth", "farstrider"}) do
+for _, forever in ipairs({ false, true }) do
+    for _, id in ipairs({ "zygor", "dugi", "mapzeroth", "farstrider" }) do
         local f, finish = fixture(id, forever)
         local owner = f.start(2, .61, .47, "Exact guide destination")
         f.drain()
@@ -132,7 +147,7 @@ for _, forever in ipairs({false, true}) do
     end
 end
 
-for _, id in ipairs({"zygor", "dugi", "farstrider"}) do
+for _, id in ipairs({ "zygor", "dugi", "farstrider" }) do
     local f, finish = fixture(id, true)
     local owner = f.start()
     f.drain()
@@ -143,7 +158,7 @@ for _, id in ipairs({"zygor", "dugi", "farstrider"}) do
         and f.messages[1]:find("is unavailable", 1, true), id .. " failed startup waited for the deadline")
 end
 
-for _, mode in ipairs({"disabled", "travel_disabled"}) do
+for _, mode in ipairs({ "disabled", "travel_disabled" }) do
     local f = fixture("zygor", false, mode)
     local owner = f.start()
     f.drain()
@@ -169,17 +184,9 @@ f.drain()
 assert(owner.backend == "farstrider" and #f.calls == 1 and #f.messages == 0
     and not f.NS.GetRoutePlanningStatus(owner).waiting)
 
-local backend = f.NS.RoutingBackend_Farstrider
-local validator = f.NS.RegisterRouteBackendStateValidator
-local baseline
-f.NS.RegisterRouteBackendStateValidator = function(id, validate, probe)
-    local ok
-    ok, baseline = validate()
-    assert(ok)
-    validator(id, validate, probe)
-end
-backend.Initialize()
-owner._routeBackendStateFingerprint = baseline
+f.NS.RequestRouteBackendStateValidation("farstrider", "initial", "structural")
+f.drain(1)
+assert(owner._routeBackendStateFingerprint, "Loaded planner did not register its validator")
 f.combat = true
 finish(true)
 finish(true)

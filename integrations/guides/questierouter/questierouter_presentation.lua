@@ -55,7 +55,8 @@ local function ViewerRows(task, groups, primary, notes, title, action, npc, cont
 
     local details = {}
     local description = PlainParagraphs(task.description)
-    if description then details[1] = DetailRow(description, action) end
+    local handoff = task.kind == "pickup" or task.kind == "turnin"
+    if description and not handoff then details[1] = DetailRow(description, action) end
     local tips = {}
     for _, note in ipairs(notes) do
         if note ~= description and not Common.RepeatsAction(note, title) then
@@ -63,10 +64,17 @@ local function ViewerRows(task, groups, primary, notes, title, action, npc, cont
         end
     end
     if primary then
-        primary.tips = tips
+        -- Handoff descriptions and short notes qualify the whole visit.
+        -- Keep long notes on the first unfinished quest's existing tooltip.
+        if not handoff or #tips >= 3 then primary.tips = tips end
         for _, row in ipairs(Common.GroupTipRows(groups)) do details[#details + 1] = row end
-    else
-        for _, tip in ipairs(tips) do details[#details + 1] = tip end
+    end
+    if description and handoff then details[#details + 1] = DetailRow(description, action) end
+    if not primary or handoff and #tips < 3 then
+        for _, tip in ipairs(tips) do
+            tip.sectionGuidance = primary and "tip" or nil
+            details[#details + 1] = tip
+        end
     end
     return details, heading or (primary and "Guide task" or title)
 end

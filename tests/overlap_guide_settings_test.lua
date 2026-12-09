@@ -8,13 +8,15 @@ local runtime = {
 }
 local ready, routed, character = true, "apr", {}
 local routingEnabled = true
+local installed, loaded = {}, {}
 local assist = { marker = true, autoTakeMode = "disabled" }
 ---@type table<string, any>
 local I = { GetCharacterDB = function() return character end }
 local NS = {
     Internal = I,
     IsWoWForever = function() return true end,
-    IsAddonInstalled = function() return false end,
+    IsAddonInstalled = function(name) return installed[name] == true end,
+    IsAddonLoaded = function(name) return loaded[name] == true end,
     IsRoutingEnabled = function() return routingEnabled end,
     GetFlightMapAssistSettings = function() return assist end,
     Constants = { FLIGHT_MAP_AUTO_TAKE_DISABLED = "disabled" },
@@ -35,7 +37,7 @@ _G.DugisGuideViewer = d
 function d:UserSetting(k) return self.chardb[k] end
 
 function d:SetDB(v, k)
-    assert(k == 7); self.chardb[k] = v
+    assert(k == 7 or k == 57); self.chardb[k] = v
 end
 
 local p = { ["nav.arrow"] = true, ["nav.useTomTomArrow"] = false, ["nav.arrowToFollower"] = false }
@@ -49,7 +51,9 @@ local rxp = runtime.rxp
 local profileName, hasWaypoint, paused = "Default", true, false
 rxp.settings.GetSettingsDB = function() return profileName end
 rxp.settings.profile.enableFPAutomation = true
+local failArrowUpdate = false
 rxp.UpdateArrowData = function()
+    if failArrowUpdate then error("native rebuild failed") end
     arrowUpdates = arrowUpdates + 1
     rxp.arrowVisible = hasWaypoint and not paused and not rxp.settings.profile.disableArrow
 end
@@ -105,13 +109,12 @@ for _, enabled in ipairs({ false, true }) do
     assert(review.Apply({ arrow }) and rxp.settings.profile.disableArrow == not enabled)
     assert(not rxp.arrowVisible, "Arrow setting bypassed native pause")
 end
-local updateArrow = rxp.UpdateArrowData
-rxp.UpdateArrowData = function() error("native rebuild failed") end
+failArrowUpdate = true
 local failedArrow = assert(find("rxp"))
 failedArrow.choice = "native"
 assert(not review.Apply({ failedArrow }) and not rxp.settings.profile.disableArrow,
     "Failed visibility update left an unapplied preference saved")
-rxp.UpdateArrowData = updateArrow
+failArrowUpdate = false
 
 assert(not find("rxpFlight").active, "Native automation alone triggered an overlap")
 assist.autoTakeMode = "exact"
@@ -121,7 +124,7 @@ assist.marker, routingEnabled = true, false
 assert(not find("rxpFlight").active, "Auto-take offered a conflict with AWP routing off")
 routingEnabled = true
 local flight = assert(find("rxpFlight"))
-assert(flight.active and flight.choices[2].label == "Keep both settings")
+assert(flight.active and flight.choices[2].label == "Keep RestedXP automatic flights")
 flight.choice = "keep"
 assert(review.Apply({ flight }) and rxp.settings.profile.enableFPAutomation and find("rxpFlight").reviewed)
 flight = find("rxpFlight")
@@ -137,13 +140,62 @@ assert(review.Apply({ flight }) and not rxp.settings.profile.enableFPAutomation
 flight = find("rxpFlight")
 flight.choice = "native"
 assert(review.Apply({ flight }) and rxp.settings.profile.enableFPAutomation)
+-- Every enabled independent selector yields a manual guide offer. The
+-- scoped WoWPro setting controls taxi selection alone, including restoration.
+rxp.settings.profile.enableFPAutomation = false
+assert(not find("dugiFlight"), "Dugi exposed an unavailable flight setting")
+_G.DGV_AUTOFLIGHTPATHSELECT = 57
+d.chardb[57] = true
+local dugiFlight = find("dugiFlight")
+assert(dugiFlight.enabled and I.GuideFlightConflict())
+dugiFlight.choice = "native"
+assert(review.Apply({ dugiFlight }) and d.chardb[57] == false and d.chardb[7] and not I.GuideFlightConflict(),
+    "The Dugi flight choice changed another setting or left the conflict active")
+
+WoWProCharDB = { AutoSelect = true }
+local calls, owns = 0, true
+WoWPro = { TakeTaxi = function() calls = calls + 1 end }
+NS.OwnsNavigation = function() return owns end
+review.AddonLoaded("WoWPro")
+local wow = assert(find("wowproFlight"))
+assert(wow.enabled and I.GuideFlightConflict())
+wow.choice = "native"
+assert(review.Apply({ wow }) and WoWProCharDB.AutoSelect and not I.GuideFlightConflict())
+WoWPro.TakeTaxi()
+assert(calls == 0, "WoWPro boarded while paused")
+owns = false
+WoWPro.TakeTaxi()
+assert(calls == 1, "WoWPro stayed paused after AWP released the route")
+wow = find("wowproFlight")
+wow.choice = "native"
+assert(review.Apply({ wow }) and I.GuideFlightConflict())
 ready = false
 local idle = assert(find("apr"))
 assert(idle.enabled and not idle.active and #idle.choices == 1)
 runtime.apr.settings = nil
-NS.IsAddonInstalled = function(name) return name == "APR" end
-NS.IsAddonLoaded = function() return false end
+installed.APR = true
 NS.IsAddonEnabledForCurrentCharacter = function() return true end
 local unloaded = assert(find("apr"))
 assert(not unloaded.owner and unloaded.enabled == nil and #unloaded.choices == 0 and unloaded.unavailable == "unloaded")
-print("Guide overlap settings round trip through each native switch; idle and unavailable states stay distinct")
+-- A native tracker preference can hide another provider's docked Viewer.
+installed.AuroraGuide, loaded.AuroraGuide = true, true
+NS.GetGuideTrackerViewerOrder = function() return { "auroraguide", "polestar" } end
+NS.GetGuideTrackerViewerProviderSettings = function(k) return { enabled = k == "polestar" } end
+local appearance, tracker = 0, 0
+_G.AuroraGuide = {
+    db = { hideTracker = true },
+    Tracker = { Apply = function() tracker = tracker + 1 end },
+    UI = { ApplySettings = function() appearance = appearance + 1 end }
+}
+for _, spec in ipairs({ { "arrow", true }, { "autoWaypoint", false }, { "hideTracker", true } }) do
+    local id = "aurora_" .. spec[1]
+    local row = assert(find(id))
+    assert(row.enabled == spec[2], id)
+    if spec[1] == "hideTracker" then assert(row.active) end
+    row.choice = "native"
+    assert(review.Apply({ row }) and AuroraGuide.db[spec[1]] == not spec[2])
+end
+assert(appearance == 2 and tracker == 1)
+AuroraGuide.Tracker = nil
+assert(not find("aurora_hideTracker").owner)
+print("Guide overlap settings round trip through each native switch, idle and unavailable states stay distinct")

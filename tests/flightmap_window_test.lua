@@ -47,7 +47,9 @@ local methods = {
     Show = function(self) self:SetShown(true) end,
     Hide = function(self) self:SetShown(false) end,
     RegisterEvent = function(self, event)
-        if event == "TAXIMAP_OPENED" then
+        assert(event ~= "NEW_TAXI_PATH", "Attempt to register an unknown taxi event")
+        if event == "TAXIMAP_OPENED" or event == "TAXIMAP_CLOSED" or event == "TAXI_NODE_STATUS_CHANGED"
+            or event == "UI_INFO_MESSAGE" then
             assert(not listeners[event] or self == listeners[event], "Duplicate taxi event frame")
             listeners[event] = self
         end
@@ -79,9 +81,9 @@ C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
 local function flush()
     while #timers > 0 do table.remove(timers, 1)() end
 end
-local function event(name)
-    local frame = assert(listeners.TAXIMAP_OPENED, "Missing taxi listener")
-    frame.scripts.OnEvent(frame, name)
+local function event(name, ...)
+    local frame = assert(listeners[name], "Missing listener for " .. name)
+    frame.scripts.OnEvent(frame, name, ...)
 end
 hooksecurefunc = function(frame, method, fn)
     local original = frame[method]
@@ -276,8 +278,18 @@ event("TAXI_NODE_STATUS_CHANGED")
 flush()
 assert(scans == 3 and #takes == 2, "A taxi update repeated a scan or auto-take")
 
+local invalidations = 0
+window.InvalidateGuideFlightCatalog = function() invalidations = invalidations + 1 end
+_G.ERR_NEWTAXIPATH = "New flight path discovered!"
+event("UI_INFO_MESSAGE", 1, "Unrelated message")
+flush()
+assert(scans == 3 and invalidations == 0, "An unrelated UI message invalidated taxi data")
+
 event("TAXIMAP_CLOSED")
 TaxiFrame:Hide()
+event("UI_INFO_MESSAGE", 2, _G.ERR_NEWTAXIPATH)
+flush()
+assert(invalidations == 1 and scans == 3, "A discovery with the map closed did not invalidate only the catalogue")
 taxiMapID = 13
 InFlight = inflight
 nodes[2].specialIconCostString = "Requires a caravan ticket"

@@ -101,13 +101,13 @@ if NS.Internal.GuideTrackerViewer.Actions then
     })
 end
 
-local function WireGoalLineClick(line, block, tooltipTitle, tips, confirmGoal, interaction, kind, id)
+local function WireGoalLineClick(line, block, tooltipTitle, tips, confirmGoal, interaction, kind, id, row)
     if not line then return end
     if interaction and NS.Internal.GuideTrackerViewer.Actions then
         NS.Internal.GuideTrackerViewer.Actions.BindRowAction(line, interaction,
             function() Controls.ShowContextMenu(line, interaction.label and interaction) end,
             interaction.label and Controls.ShowContextMenu or nil)
-        CommonRender.WireTipTooltip(line, tooltipTitle, tips, kind, id)
+        CommonRender.WireTipTooltip(line, tooltipTitle, tips, kind, id, nil, row)
         return
     end
 
@@ -123,7 +123,7 @@ local function WireGoalLineClick(line, block, tooltipTitle, tips, confirmGoal, i
             end
         end)
 
-        CommonRender.WireTipTooltip(line, tooltipTitle, tips, kind, id)
+        CommonRender.WireTipTooltip(line, tooltipTitle, tips, kind, id, nil, row)
     end
 end
 
@@ -178,12 +178,17 @@ local function RenderRowsIntoBlock(self, block, rows)
             kind = row.kind,
             action = row.goal,
             questID = row.questID,
-            objectiveKey = goalOwner and goalOwner(row.goal, block._awpOwnerStepIndex),
+            objectiveKey = row.goal and goalOwner and goalOwner(row.goal, block._awpOwnerStepIndex),
             actionStepOwner = block._awpOwnerStepIndex,
+            hideActions = row.hideActions,
             fullHeight = row.useFullHeight == true,
         }) or nil
-        WireGoalLineClick(line, block, row.tooltipTitle, row.tips, row.confirmGoal, row.interaction,
-            row.tooltipKind, row.tooltipID)
+        if row.guidanceOnly then
+            CommonRender.WireTipTooltip(line, row.tooltipTitle, row.tips, nil, nil, nil, row)
+        else
+            WireGoalLineClick(line, block, row.tooltipTitle or row.text, row.tips, row.confirmGoal, row.interaction,
+                row.tooltipKind, row.tooltipID, row)
+        end
     end
     return lineCount
 end

@@ -268,16 +268,53 @@ local function GetProviderVisibility(providerKey)
     return "visible"
 end
 
+-- The taxi window and planner re-read the same native owner before acting. A
+-- new step at identical coordinates must invalidate an outstanding ticket.
+function NS.OwnsNavigation()
+    if not NS.IsRoutingEnabled() then return false end
+    return state.routing and state.routing.pendingManualAuthority and true
+        or NS.GetActiveAuthorityRecord and NS.GetActiveAuthorityRecord() ~= nil
+end
+
+local lastFlight
 function NS.GetActiveGuideTravelIntent()
     if not NS.IsRoutingEnabled or not NS.IsRoutingEnabled() then return end
     local key = NS.GetActiveGuideProvider()
     local adapter = key and providers[key]
     local getIntent = type(adapter) == "table" and rawget(adapter, "getTravelIntent")
-    if not ProviderIsLoaded(adapter) or type(getIntent) ~= "function" then return end
+    local readFlight = type(adapter) == "table" and rawget(adapter, "getFlightInstruction")
+    if not ProviderIsLoaded(adapter) or not (getIntent or readFlight) then return end
     local routing = EnsureGuideRoutingState()
     if routing.pendingManualAuthority or routing.cinematicActive then return end
     local record = NS.GetActiveAuthorityRecord and NS.GetActiveAuthorityRecord()
     if record and (record.authority ~= "guide" or record.guideProvider ~= key or record.suppressed) then return end
+    if readFlight then
+        if not record or not record.target then return end
+        local ok, owner, node, name, map, x, y = pcall(readFlight, record.target)
+        if not ok or not owner then return end
+        if type(node) ~= "number" or node <= 0 or node % 1 ~= 0 then node = nil end
+        if type(name) ~= "string" or name == "" then name = nil end
+        if not node and not name then return end
+        local step = record.target.guideStepIdentity or record.target.source
+        local f = lastFlight
+        if not f or f.provider ~= key or f.owner ~= owner or f.step ~= step or f.nodeID ~= node
+            or f.destinationName ~= name or f.mapID ~= map or f.x ~= x or f.y ~= y then
+            f = {
+                kind = "flight",
+                routeEligible = true,
+                provider = key,
+                owner = owner,
+                step = step,
+                nodeID = node,
+                destinationName = name,
+                mapID = map,
+                x = x,
+                y = y
+            }
+            lastFlight = f
+        end
+        return f
+    end
     local ok, intent = pcall(getIntent)
     if ok and type(intent) == "table" then return intent end
 end
@@ -292,7 +329,7 @@ local function GuideDestinationReached(record, radius)
         return
     end
     local leg = record.legs[record.currentLegIndex]
-    if not leg or leg.specialAction or NS.RouteArrivalGateMatches and not NS.RouteArrivalGateMatches(leg) then return end
+    if not leg or leg.guideBoarding or leg.specialAction or NS.RouteArrivalGateMatches and not NS.RouteArrivalGateMatches(leg) then return end
     local distance = NS.GetPlayerWaypointDistance and NS.GetPlayerWaypointDistance(target.mapID, target.x, target.y)
     if type(distance) ~= "number" or type(issecretvalue) == "function" and issecretvalue(distance) then return end
     return distance >= 0 and distance <= radius and intent or nil
@@ -708,6 +745,11 @@ function NS.UpdateGuideTarget(providerKey, target, suppressed, opts)
     if sameTarget and (hasPlannedLegs or routePending) and not needsCarrierRetry then
         local presentationChanged = NS.SetGuideRouteTarget(gs, target, providerKey)
         routing.guideRouteState = gs
+        local session = gs._routePlanning
+        local boarding = session and (session.activeBoarding or session.cycle and session.cycle.boarding)
+        if boarding and boarding.intent ~= NS.GetActiveGuideTravelIntent() then
+            NS.ScheduleActiveRouteRefresh("guide_flight_changed")
+        end
         -- Explicit activation must republish an accepted route even when its
         -- target/text are unchanged: the carrier can still belong to another
         -- provider (or a manual route that was just cleared).
@@ -748,6 +790,23 @@ local function ExtractProviderTarget(providerKey, opts)
         return nil, true
     end
     if IsValidTarget(target) then
+        -- For an explicit flight the authored pin may be the boarding NPC.
+        -- Plan to a proven landing without modifying the provider's target.
+        -- Incidental native taxi legs still have the original quest goal.
+        local window = NS.Internal.TaxiWindow
+        if target.authoredFlight and window and window.GetGuideLanding and adapter.getFlightInstruction then
+            local success, owner, id, name, map, x, y = pcall(adapter.getFlightInstruction, target)
+            local point = success and owner and window.GetGuideLanding(id, name, target.mapID, map, x, y)
+            if point and not IsSameGuideRouteTarget(point, target) then
+                local landing = {}
+                for key, value in pairs(target) do landing[key] = value end
+                landing.mapID, landing.x, landing.y = point.mapID, point.x, point.y
+                landing.navigationNpcID, landing.navigationHeight, landing.navigationContinent = nil, nil, nil
+                landing.approachMapID, landing.approachX, landing.approachY, landing.approachHeight = nil, nil, nil, nil
+                landing.navigationArea = nil
+                target = landing
+            end
+        end
         target.guideProvider = providerKey
         target.kind = target.kind or "guide_goal"
         return target, suppressed == true

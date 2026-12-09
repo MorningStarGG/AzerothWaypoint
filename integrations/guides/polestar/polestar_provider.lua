@@ -48,6 +48,11 @@ local function ContentSignature(s, t)
         for _, row in ipairs(step.rows) do
             parts[#parts + 1] = table.concat({ row.goalIndex or "", row.stepIndex or "",
                 row.hereSerial or "", tostring(row.tickable), tostring(row.ticked) }, ":")
+            local point = row.hoverGoal
+            if point then
+                parts[#parts + 1] = table.concat({ "hover", point.map or "", point.x or "", point.y or "",
+                    tostring(point.f or ""), row.hoverNPC or "" }, ":")
+            end
             local d = row.interaction
             if d then
                 parts[#parts + 1] = table.concat({ d.action, d.step, d.epoch, d.target or "", d.goal or "",
@@ -209,8 +214,54 @@ local function ResolveProfessionAction(d)
     end
 end
 
+local function CycleMethod(e, goal)
+    if not goal or goal.status == "done" or goal.status == "skipped" or goal.unavailable == "skipped" then return end
+    if type(goal.alternatives) == "number" and goal.alternatives > 0 and e.CycleCandidate then return "CycleCandidate" end
+    if type(goal.spots) == "number" and goal.spots > 1 and e.CycleSpot then return "CycleSpot" end
+end
+
+local function CycleOwner(d)
+    local r = API.GetRuntime()
+    local e = r and r.Engine
+    local g = P.Call(e, "GetGuide")
+    local _, tab = P.Call(e, "GetTabs")
+    if not g or g.id ~= d.guide or d.tab ~= tab or d.epoch ~= epoch or P.Call(e, "GetStepIndex") ~= d.current then return end
+    local step = g.steps and g.steps[d.step]
+    local goal = step and step.goals and step.goals[d.goal]
+    if not goal or goal ~= d.record or P.Call(e, "IsAreaGoal", goal) then return end
+    local view = P.Call(e, "GetStepView", d.step, true)
+    if CycleMethod(e, view and view.goals and view.goals[d.goal]) == d.method then return r, e end
+end
+
+function API.GetCycleAction(s, row)
+    if row.hereSerial or row.skippedQuest or row.status == "complete" or not row.goalIndex then return end
+    local r = API.GetRuntime()
+    local e = r and r.Engine
+    local g = P.Call(e, "GetGuide")
+    local step = g and g.id == s.id and g.steps and g.steps[row.stepIndex]
+    local goal = step and step.goals and step.goals[row.goalIndex]
+    if not goal or P.Call(e, "IsAreaGoal", goal) then return end
+    local view = P.Call(e, "GetStepView", row.stepIndex, true)
+    local method = CycleMethod(e, view and view.goals and view.goals[row.goalIndex])
+    if not method then return end
+    return {
+        provider = "polestar",
+        action = "cycle",
+        method = method,
+        record = goal,
+        epoch = s.epoch,
+        tab = s.activeTab,
+        guide = s.id,
+        current = s.rawCurrent,
+        step = row.stepIndex,
+        goal = row.goalIndex,
+        label = method == "CycleSpot" and "Next Spawn Spot" or "Next Target",
+    }
+end
+
 function API.GetRowActionState(d)
     if InCombatLockdown() then return false, "This guide control is unavailable during combat." end
+    if d.action == "cycle" then return CycleOwner(d) ~= nil, "The goal or its alternatives changed." end
     if d.action == "group_choice" then
         return ResolveGroupAnswer(d) ~= nil, "The quest choice changed."
     end
@@ -225,6 +276,17 @@ function API.GetRowActionState(d)
 end
 
 function API.RunRowAction(d)
+    if d.action == "cycle" then
+        if InCombatLockdown() then return false end
+        local r, e = CycleOwner(d)
+        if not r or not e or not P.Call(e, d.method, d.step, d.goal) then return false end
+        if d.step == d.current then
+            P.Call(r.Nav, "ReleaseTarget")
+            P.Call(r.UI and r.UI.GuideFrame, "UpdateTargets")
+        end
+        API.Schedule("cycle")
+        return true
+    end
     if d.action == "profession_spec" or d.action == "profession_material" then
         if InCombatLockdown() then return false, "This guide control is unavailable during combat." end
         local r, e = ResolveProfessionAction(d)
@@ -464,6 +526,8 @@ local function Refresh()
         elseif type(caution) == "string" and caution ~= "" then
             table.insert(nextSnapshot.steps[1].rows, 1, {
                 text = caution,
+                sectionGuidance = "warning",
+                purpose = "warning",
                 kind = "info",
                 role = "support",
                 status = "warning",
@@ -509,6 +573,7 @@ local function Refresh()
                     iconHintKind = fact.travelType or (fact.questID and "quest" or "guide"),
                     polestarOwner = wp.stepIndex,
                     polestarGoal = wp.goalIndex,
+                    authoredFlight = goal.t == "fly" or nil,
                     polestarAction = fact.action,
                     polestarTitleSource = fact.titleSource,
                     polestarContextSource = fact.contextSource,
@@ -1008,6 +1073,36 @@ NS.RegisterGuideTargetProvider("polestar", {
     hasGuide = function() return snapshot.id ~= nil end,
     getVisibilityState = function() return API.GetRuntime() and "visible" or "absent" end,
     getActivationToken = function() return (snapshot.id or "") .. ":" .. (snapshot.rawCurrent or 0) end,
+    getFlightInstruction = function(owned)
+        local r = API.GetRuntime()
+        if not r or snapshot.state ~= "ready" or not target or owned.guideStepIdentity ~= target.guideStepIdentity
+            or P.Call(r.Engine, "EscortRunning") or P.Call(r.Nav, "IsOverride") then
+            return
+        end
+        local wp = P.Call(r.Engine, "GetWaypoint")
+        if not wp or wp.stepIndex ~= target.polestarOwner or wp.goalIndex ~= target.polestarGoal then return end
+        local guide = P.Call(r.Engine, "GetGuide")
+        local step = guide and guide.id == snapshot.id and guide.steps and guide.steps[wp.stepIndex]
+        local goal = step and step.goals and step.goals[wp.goalIndex]
+        if not goal then return end
+        if goal.t == "fly" and (goal.node or goal.location) then
+            return goal, tonumber(goal.node), goal.location
+        end
+        local navTarget = P.Call(r.Nav, "GetTarget")
+        if not navTarget or navTarget.stepIndex ~= wp.stepIndex or navTarget.goalIndex ~= wp.goalIndex
+            or navTarget.map ~= wp.map or navTarget.x ~= wp.x or navTarget.y ~= wp.y then
+            return
+        end
+        local legs, index = P.Call(r.Nav, "GetRoute")
+        local last = legs and legs[#legs] and legs[#legs].to
+        local c, wx, wy = P.Call(r.Nav, "GetTargetWorld")
+        if not last or not c or last.c ~= c or last.wx ~= wx or last.wy ~= wy then return end
+        for i = index or 1, #legs do
+            local leg = legs[i]
+            if leg.kind == "fly" and leg.to then return goal, tonumber(leg.to.id), leg.to.name end
+            if leg.kind ~= "walk" or leg.crossing or leg.passes then return end
+        end
+    end,
     extractTarget = function() return target, target == nil end,
     installHooks = function(schedule)
         routeSchedule = schedule; return Install()

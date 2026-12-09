@@ -47,6 +47,46 @@ local function ProfessionTooltip(goal)
     end
 end
 
+-- Zygor's goal-type tooltip and waypoint are both local to the hovered
+-- goal. Read them on hover so map lookups and progress reads stay off layout.
+local function HasGoalPoint(goal)
+    local map, x, y = goal.map, goal.x, goal.y
+    return type(map) == "number" and type(x) == "number" and type(y) == "number"
+        and not (issecretvalue and (issecretvalue(map) or issecretvalue(x) or issecretvalue(y)))
+        and map > 0 and x >= 0 and x <= 1 and y >= 0 and y <= 1
+end
+
+local function HasGoalTooltip(z, goal)
+    local definition = z and z.GOALTYPES and z.GOALTYPES[goal.action]
+    return type(goal.GetTooltip) == "function" and definition and
+        (definition.gettooltip or goal.blizztooltip and goal.achieveid)
+end
+
+local function GoalHover(row)
+    local goal, z = row.hoverGoal, Shared.GetZygor()
+    local tips = {}
+    if row.hoverTips then
+        for _, tip in ipairs(row.hoverTips) do tips[#tips + 1] = tip end
+    end
+    local link
+    if HasGoalTooltip(z, goal) then
+        local ok, text, hyperlink = pcall(goal.GetTooltip, goal)
+        if ok then
+            if type(text) == "string" and text ~= "" then
+                tips[#tips + 1] = { text = text, kind = "tip", status = "passive", purpose = "detail" }
+            end
+            link = hyperlink
+        end
+    end
+    if HasGoalPoint(goal) then
+        local zone = z and z.GetMapNameByID and z.GetMapNameByID(goal.map)
+        local coords = string.format("%.1f, %.1f", goal.x * 100, goal.y * 100)
+        local location = zone and zone ~= "nil" and (zone .. "  " .. coords) or coords
+        tips[#tips + 1] = { text = "Location", right = location, kind = "tip", status = "passive", purpose = "detail" }
+    end
+    return tips, nil, link
+end
+
 local function Interaction(step, goal)
     local action = goal.action
     local label
@@ -99,6 +139,8 @@ end
 local function BuildDockedGoalRows(step)
     local groupedRows = {}
     local currentRow
+    local z = Shared.GetZygor()
+    local tipsBelow = z and z.db and z.db.profile and z.db.profile.tooltipsbelow
 
     -- Tracker Viewer owns row colors. Strip Zygor's inline color markup here
     -- before AddObjective/SetTextColor apply AWP's tracker color rules.
@@ -116,6 +158,7 @@ local function BuildDockedGoalRows(step)
             else
                 groupedRows[#groupedRows + 1] = {
                     text = text,
+                    sectionGuidance = "tip",
                     status = status,
                     kind = kind,
                     goal = goal,
@@ -128,10 +171,13 @@ local function BuildDockedGoalRows(step)
         local questID = goal.questid or (type(goal.quest) == "table" and (goal.quest.id or goal.quest.questid) or nil)
         if issecretvalue and issecretvalue(questID) then questID = nil end
         local tooltipKind, tooltipID = ProfessionTooltip(goal)
+        if not tooltipID and type(goal.itemid) == "number" and not (issecretvalue and issecretvalue(goal.itemid))
+            and goal.itemid > 0 then
+            tooltipKind, tooltipID = "item", goal.itemid
+        end
         -- GetText already supplies totals on many steps. For cap and
         -- craft-to-rank goals, use the profession record Zygor evaluates.
         if (goal.action == "skillmax" or goal.action == "create" and not goal.count) and goal.skilllevel and goal.skill then
-            local z = Shared.GetZygor()
             local skill = z.Professions and z.Professions:GetSkill(goal.skill)
             if skill and not skill.placeholder then
                 local field = goal.action == "skillmax" and "max" or "level"
@@ -151,6 +197,14 @@ local function BuildDockedGoalRows(step)
             useFullHeight = true,
             tips = {},
         }
+        local tip = CommonPresentation.NormalizeText(goal.tooltip)
+        if tip and not CommonPresentation.SameText(tip, text) then
+            local note = { text = tip, kind = "tip", status = status, useFullHeight = true }
+            if tipsBelow then currentRow.tips[1] = note else currentRow.hoverTips = { note } end
+        end
+        if HasGoalPoint(goal) or HasGoalTooltip(z, goal) then
+            currentRow.hoverGoal, currentRow.resolveHover = goal, GoalHover
+        end
         groupedRows[#groupedRows + 1] = currentRow
     end, true)
 
@@ -183,6 +237,7 @@ local function NormalizeStickyTitle(text)
         text = text:gsub("^Sticky:%s*", "")
     end
     text = text:gsub("%s*%(%d+%s+tips?%)$", "")
+    text = text:gsub("%s*%(details%)$", "")
     text = text:gsub("_", " ")
     text = text:gsub("%s+", " "):match("^%s*(.-)%s*$")
     return text ~= "" and text:lower() or nil
@@ -254,9 +309,13 @@ local function PromoteStickyHeaderRow(rows, headerText)
     local promoted = false
     local filtered = {}
     for _, row in ipairs(rows) do
-        local rowKey = NormalizeStickyTitle(row and row.text)
+        local rowKey = NormalizeStickyTitle(row and (row.tooltipTitle or row.text))
         if not promoted and (rowKey == headerKey or IsExplicitStickyTitle(row and row.text)) then
             promoted = true
+            if row.tips or row.hoverTips or row.resolveHover or row.tooltipID then
+                local proxy = CommonPresentation.PromoteHeaderRow({ row }, row.tooltipTitle or row.text)
+                if proxy[1] then filtered[#filtered + 1] = proxy[1] end
+            end
         else
             filtered[#filtered + 1] = row
         end

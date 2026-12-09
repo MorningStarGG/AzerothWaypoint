@@ -127,11 +127,18 @@ local function SkillRank(rxp, element)
     end
 end
 
+local function ElementTooltip(element)
+    local text = element.tooltip
+    if type(text) == "string" and not (issecretvalue and issecretvalue(text)) and element.tag ~= "link"
+        and not tonumber(text) then return text end
+end
+
 local function Matches(record, rxp, step)
     if not record or record.dirty or record.title ~= step.title or record.sticky ~= step.sticky
         or record.completed ~= step.completed or record.stepID ~= step.stepId or record.arrowtext ~= step.arrowtext or #record.raw ~= #(step.elements or {}) then return false end
     for index, element in ipairs(step.elements or {}) do
         local previous = record.raw[index]
+        if previous.tooltip ~= ElementTooltip(element) then return false end
         if actions[element.tag] == "collect" and (previous.count ~= element.count or previous.numRequired ~= element.numRequired
             or previous.hideText ~= element.hideText or previous.itemList ~= element.ids) then return false end
         if element.tag == "skill" or element.tag == "maxskill" then
@@ -187,7 +194,8 @@ end
 local function Context(rxp, title, authored, location, npc, action, questName)
     local tips, seen, suppression = {}, {}, nil
     if npc and (action == "accept" or action == "turnin") then
-        tips[1] = { text = "Talk to " .. npc, status = "incomplete", kind = "tip", colorRole = "npc", action = "talk", fullHeight = true }
+        tips[1] = { text = "Talk to " .. npc, status = "incomplete", kind = "tip", colorRole = "npc", action = "talk",
+            purpose = "instruction", fullHeight = true }
         seen[Common.NormalizeText(tips[1].text):lower()] = true
     end
     for paragraph in ((authored or "") .. "\n\n"):gmatch("(.-)\n%s*\n") do
@@ -238,10 +246,11 @@ function P.ResolveStep(rxp, step)
     local record = { title = step.title, sticky = step.sticky, completed = step.completed, stepID = step.stepId, arrowtext = step.arrowtext, raw = {}, dependencies = {} }
     local result = { index = step.index, stepID = step.stepId, title = P.Text(rxp, step.title), sticky = step.sticky == true,
         completed = step.completed == true, rows = {}, elements = {} }
-    local groups, linkedNPC, linkedMap, ordinals = {}, {}, {}, {}
+    local groups, linkedNPC, linkedPoint, ordinals = {}, {}, {}, {}
     local linkedNames, linkedSubjects, ambiguousSubjects = {}, {}, {}
     for ordinal, element in ipairs(step.elements or {}) do ordinals[element] = ordinal end
-    local groupMap
+    local groupMap, waypoint, previousContact, lastGoalTips
+    local visitStart = 1
     local precedingAction
     for _, element in ipairs(step.elements or {}) do
         local npc = UnitID(element)
@@ -257,14 +266,18 @@ function P.ResolveStep(rxp, step)
         end
         if npc and owner then linkedNPC[owner] = npc end
         if name and owner then linkedNames[owner] = name end
-        if element.zone and type(element.parent) == "table" then linkedMap[element.parent] = element.zone end
+        if element.zone and type(element.parent) == "table" then linkedPoint[element.parent] = element end
         if coordinateTags[element.tag] then precedingAction = nil
         elseif actions[element.tag] and element.tag ~= "target" and element.tag ~= "mob" then precedingAction = element end
     end
     for ordinal, element in ipairs(step.elements or {}) do
+        if coordinateTags[element.tag] then
+            waypoint, previousContact, lastGoalTips, visitStart = element, nil, nil, #groups + 1
+        end
         if element.zone and (element.arrow or actions[element.tag] == "goto") then groupMap = element.zone end
         local raw = {}
         for _, field in ipairs(rawFields) do raw[field] = element[field] end
+        raw.tooltip = ElementTooltip(element)
         if actions[element.tag] == "collect" then
             raw.count, raw.numRequired = element.count, element.numRequired
             raw.hideText, raw.itemList = element.hideText, element.ids
@@ -323,7 +336,8 @@ function P.ResolveStep(rxp, step)
             title = P.Text(rxp, element.rawtext)
             titleSource = title and "authored_text" or "none"
         end
-        local map = element.zone or linkedMap[element] or groupMap
+        local linked = linkedPoint[element]
+        local map = element.zone or linked and linked.zone or groupMap
         local mapInfo = type(map) == "number" and P.Call(C_Map, "GetMapInfo", map)
         local location = mapInfo and mapInfo.name or nil
         local concise, locationRemoved = Common.TrimLocationSuffix(title, location)
@@ -352,6 +366,7 @@ function P.ResolveStep(rxp, step)
         end
         local link = GuideLink(element)
         if link and title and not element.hidden then
+            previousContact, lastGoalTips = nil, nil
             groups[#groups + 1] = { text = title, kind = "goal", action = "note", fullHeight = true,
                 linkURL = link, hideActions = true, objectiveKey = "link:" .. index .. ":" .. ordinal }
         elseif title and not element.hidden and not element.hideTooltip and element.tag ~= "link" and not (element.tag == "target" and not text)
@@ -360,23 +375,58 @@ function P.ResolveStep(rxp, step)
             and not (element.parent and not text and (raw.npcID or raw.npcName)) then
             local status = (element.completed or element.skip) and not element.textOnly
             local viewerTips = tips
-            local preceding = groups[#groups]
-            if npc and (action == "accept" or action == "turnin") and preceding
-                and (preceding.action == "note" or preceding.action == "talk")
-                and Common.SameText(Common.WithoutCoordinates(preceding.text), "Talk to " .. npc)
-            then
-                preceding.colorRole = "npc"
-                -- The authored NPC instruction is already a Viewer row. Keep
-                -- it as navigation context without publishing it twice inline.
+            local preceding
+            if #groups >= visitStart then preceding = groups[#groups] end
+            if npc and (action == "accept" or action == "turnin") then
+                -- Context retains the contact for the arrow. The Viewer
+                -- shows a verified actor once, before this visit's quests.
                 viewerTips = {}
-                for _, tip in ipairs(tips) do
-                    if not Common.SameText(Common.WithoutCoordinates(tip.text), "Talk to " .. npc) then
-                        viewerTips[#viewerTips + 1] = tip
+                local contact
+                local linkedID, linkedName = linkedNPC[element], linkedNames[element]
+                local conflictingTarget = raw.npcID and linkedID and raw.npcID ~= linkedID
+                    or linkedName and not Common.SameText(npc, linkedName)
+                    or raw.npcName and not Common.SameText(npc, raw.npcName)
+                if fact.npcName and not conflictingTarget then
+                    contact = Common.QuestContactHeading("Talk to " .. fact.npcName, npcID or fact.npcName,
+                        linked and coordinateTags[linked.tag] and linked or waypoint)
+                    if preceding and (preceding.action == "note" or preceding.action == "talk")
+                        and Common.SameText(Common.WithoutCoordinates(preceding.text), contact.text) then
+                        preceding.colorRole = "npc"
+                    else
+                        -- Text-only instructions can be folded into the
+                        -- previous goal. Move just its trailing contact.
+                        local priorTips = preceding and preceding.tips
+                        local last = priorTips and priorTips[#priorTips]
+                        if preceding and priorTips and last and Common.SameText(Common.WithoutCoordinates(last.text), contact.text) then
+                            -- Keep the authored instruction available to the
+                            -- route resolver when moving it in the Viewer.
+                            if priorTips == lastGoalTips then
+                                preceding.tips = {}
+                                for i = 1, #priorTips - 1 do preceding.tips[i] = priorTips[i] end
+                            else
+                                table.remove(priorTips)
+                            end
+                        end
+                        if not Common.SameQuestContact(previousContact, contact) then groups[#groups + 1] = contact end
                     end
                 end
+                for i = 2, #tips do
+                    if not contact or not Common.IsQuestContactLine(tips[i].text, action, fact.npcName) then
+                        viewerTips[#viewerTips + 1] = tips[i]
+                    end
+                end
+                previousContact = contact
+            elseif action ~= "note" or not element.textOnly then
+                previousContact = nil
             end
             local row = { text = title, status = element.skip and not element.textOnly and "skipped" or status and "complete" or "incomplete", kind = "goal", action = action,
                 fullHeight = true, tips = viewerTips, questID = questID, questIDs = raw.questCandidates }
+            if raw.tooltip then
+                local detail = P.Text(rxp, raw.tooltip)
+                if detail and not Common.SameText(detail, title) then
+                    row.hoverTips = { { text = detail, kind = "tip", status = "passive", purpose = "detail" } }
+                end
+            end
             if VisibleSkill(element) then
                 row.action = "learn"
                 if not raw.reverseLogic then row.text = Common.WithProgress(title, raw.rank, raw.level) end
@@ -391,15 +441,16 @@ function P.ResolveStep(rxp, step)
             elseif spellID then row.tooltipKind, row.tooltipID = "spell", spellID
             elseif element.tag == "train" and tonumber(element.id) then row.tooltipKind, row.tooltipID = "spell", tonumber(element.id) end
             if row.action == "note" and element.textOnly and preceding and not preceding.linkURL then
-                local group = groups[#groups]; group.tips[#group.tips + 1] = { text = title, kind = "tip", status = "incomplete", fullHeight = true }
-            else groups[#groups + 1] = row end
+                local tip = { text = title, kind = "tip", status = "incomplete", fullHeight = true }
+                preceding.tips[#preceding.tips + 1] = tip
+                if lastGoalTips and lastGoalTips ~= preceding.tips then lastGoalTips[#lastGoalTips + 1] = tip end
+            else
+                groups[#groups + 1], lastGoalTips = row, tips
+            end
         end
     end
     result.rows = Common.GroupTipRows(groups)
     result.title = result.title or (groups[1] and groups[1].text) or "Guide step"
-    local first = result.rows[1]
-    result.headerRows = result.sticky and not (first and first.linkURL)
-        and Common.PromoteHeaderRow(result.rows, result.title) or result.rows
     record.result = result; cache[index] = record
     return result, true
 end

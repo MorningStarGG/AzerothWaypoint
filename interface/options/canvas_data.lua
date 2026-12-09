@@ -974,6 +974,17 @@ function Data.GetOptions()
     local guideActions = NS.Internal.GuideTrackerViewer and NS.Internal.GuideTrackerViewer.GuideActions
     for _, definition in ipairs(C.GUIDE_PROVIDERS) do
         if not definition.forever or NS.IsWoWForever() then
+            for _, option in ipairs(C.GUIDE_VIEWER_GUIDANCE) do
+                if not option.providers or option.providers[definition.key] then
+                    options[#options + 1] = {
+                        key = definition.key,
+                        page = "viewer",
+                        label = option.label,
+                        desc = option.desc,
+                        tags = definition.key .. " tracker viewer inline guidance hover tooltip " .. option.purpose
+                    }
+                end
+            end
             for _, size in ipairs(C.GUIDE_VIEWER_TEXT_SIZES) do
                 options[#options + 1] = {
                     key = definition.key,
@@ -1037,7 +1048,7 @@ function Data.GetOptions()
                     tags = definition.key .. " guide viewer action panel inline button category filter " .. label:lower()
                 }
             end
-            if definition.key == "apr" or definition.key == "wowpro" or definition.key == "questierouter" then
+            if definition.sourceViewer then
                 options[#options + 1] = {
                     key = definition.key,
                     label = "Hide Native Guide Frame",
@@ -1082,10 +1093,10 @@ function Data.GetOptions()
         ["Hide Polestar Native Guide Frame"] = true,
         ["Hide Native Guide Frame"] = true,
         ["Open Polestar Settings"] = true,
-        ["Open APR Guide Browser"] = true,
-        ["Open WoWPro Guide Browser"] = true,
-        ["Open QuestieRouter Guide Browser"] = true,
     }
+    for _, definition in ipairs(C.GUIDE_PROVIDERS) do
+        if definition.sourceViewer then overviewLabels["Open " .. definition.label .. " Guide Browser"] = true end
+    end
     for _, entry in ipairs(options) do
         if Data.GUIDE_SECTIONS[entry.key] and not entry.page and not overviewLabels[entry.label] then
             entry.page = "viewer"

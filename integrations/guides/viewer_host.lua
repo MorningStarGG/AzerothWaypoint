@@ -55,26 +55,33 @@ local function IsKTLoaded()
 end
 
 local function GetCustomHost()
-    if Ellesmere and Ellesmere.IsSelected() then return Ellesmere, "ellesmere" end
+    local unavailable
+    if Ellesmere then
+        local selected, reason = Ellesmere.IsSelected()
+        if selected then return Ellesmere, "ellesmere" end
+        unavailable = reason
+    end
     if Daylight and Daylight.IsSelected() then return Daylight, "daylight" end
     if Questie and Questie.IsSelected() then return Questie, "questie" end
     if GW2UI and GW2UI.IsSelected() then return GW2UI, "gw2ui" end
     -- Daylight's native suppression persists during the handoff to Questie.
     if Daylight and Daylight.BlocksBlizzardDocking and Daylight.BlocksBlizzardDocking() then return Daylight, "daylight" end
-end
-
-local function IsBlizzardHost()
-    return not IsKTLoaded() and not GetCustomHost()
+    if unavailable then return nil, "ellesmere", unavailable end
 end
 
 local function GetHostID()
     if IsKTLoaded() then return "kaliel" end
-    local _, id = GetCustomHost()
-    return id or "blizzard"
+    local _, id, unavailable = GetCustomHost()
+    return id or "blizzard", unavailable
+end
+
+local function IsBlizzardHost()
+    return GetHostID() == "blizzard"
 end
 
 local function GetDockingSupportStatus()
-    local id = GetHostID()
+    local id, unavailable = GetHostID()
+    if unavailable then return id, unavailable, false end
     if id == "kaliel" then
         return "kaliel", Host.KALIEL_DOCK_STATUS, false
     end
@@ -153,8 +160,9 @@ local function GetTrackerFrame()
     if IsKTLoaded() then
         return GetKalielsTrackerFrame()
     end
-    local custom = GetCustomHost()
+    local custom, _, unavailable = GetCustomHost()
     if custom then return custom.GetContainer() end
+    if unavailable then return end
     return rawget(_G, "ObjectiveTrackerFrame")
 end
 
@@ -183,8 +191,8 @@ local function ReadFrame(frame, key, expectedType)
 end
 
 function NS.GetObjectiveTrackerVisibilityStatus()
-    local host = GetHostID()
-    local frame, support
+    local host, support = GetHostID()
+    local frame
     if host == "ellesmere" then
         frame = Ellesmere.GetRoot()
     elseif host == "daylight" then
@@ -357,8 +365,9 @@ local function GetManager()
     if IsKTLoaded() then
         return KTManagerAdapter
     end
-    local custom = GetCustomHost()
+    local custom, _, unavailable = GetCustomHost()
     if custom then return custom end
+    if unavailable then return end
     return rawget(_G, "ObjectiveTrackerManager")
 end
 
@@ -428,7 +437,8 @@ function Host.IsEllesmereHost() return GetHostID() == "ellesmere" end
 function Host.IsDaylightHost() return GetHostID() == "daylight" end
 
 function Host.GetAttachmentAvailability()
-    local id = GetHostID()
+    local id, unavailable = GetHostID()
+    if unavailable then return false, unavailable, false end
     if id == "daylight" then
         local ready, reason, waiting = Daylight.GetAvailability()
         if not ready and waiting then Daylight.WaitForReady() end

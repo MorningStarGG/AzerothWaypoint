@@ -88,7 +88,7 @@ do
     apr.Schedule("shown"); f.Flush()
     rows = apr.GetSnapshot().steps[1].rows
     assert(#rows == 2 and rows[1].questID == 99 and rows[1].tooltipID == 2447 and rows[2].action == "learn" and
-    not rows[2].questID)
+        not rows[2].questID)
     APR.currentStep.questsList, APR.currentStep.GetCurrentStepDetails = nil, details
     nativeStep.SkillGoal, nativeStep.BuyMerchant, C_Item.GetItemInfo = nil, nil, getItem
     APR.settings.profile.currentStepShow = nil
@@ -160,6 +160,21 @@ do
     f.Fire("QUEST_LOG_UPDATE"); f.Flush()
     local aprReads, wowReads = apr.counters.read, wow.counters.read
     assert(apr.GetSnapshot().steps[1].rows[1].status == "incomplete")
+    local row = apr.GetSnapshot().steps[1].rows[1]
+    local native = APR.currentStep.questsList.objective
+    local calls, tip = 0, {}
+    APR.AddQuestTooltipDetails = function(_, tooltip, id, options)
+        assert(tooltip == tip and id == 1 and options.objectiveIndex == 2 and options.objectiveText == "Second target")
+        calls = calls + 1
+    end
+    native.objectiveText = "Second target"
+    local _, append = apr.GetRowHoverTips(row)
+    assert(append and calls == 0)
+    append(tip, row)
+    native.questID = 99
+    append(tip, row)
+    assert(calls == 1 and not select(2, apr.GetRowHoverTips(row)), "A recycled APR row supplied a different quest")
+    native.questID, APR.AddQuestTooltipDetails = 1, nil
     assert(wow.GetSnapshot().target.subtext:find("0/2", 1, true))
     for _ = 1, 30 do
         f.Fire("QUEST_LOG_UPDATE"); f.Flush()
@@ -221,7 +236,7 @@ do
     wow.Schedule("craft"); f.Flush()
     local rows = wow.GetSnapshot().steps[1].rows
     assert(rows[1].text == "Minor Healing Potion" and rows[1].action == "craft" and rows[1].tooltipID == 2330 and
-    not rows[1].questID)
+        not rows[1].questID)
     assert(rows[2].text == "Craft up to 65" and rows[3].text:find("Peacebloom", 1, true))
     w.action[3], w.item[3], w.step[3], w.lootitem = "l", "2447", "Peacebloom", { [3] = { [2447] = 65 } }
     w.C_Item_GetItemCount = function() return have end
@@ -235,8 +250,13 @@ do
     w.Guides.g.guidetype, w.action[3], w.QID[3], w.step[3], w.note[3] = "Leveling", "C", "123", "Collect Pelts",
         "Kill boars"
 end
-NS.Internal.WoWProPresentation.ResolveStep = function(w, index) return { title = w.step[index], primaryQuestID = tonumber(
-    w.QID[index]) } end
+NS.Internal.WoWProPresentation.ResolveStep = function(w, index)
+    return {
+        title = w.step[index],
+        primaryQuestID = tonumber(
+            w.QID[index])
+    }
+end
 wow.Schedule("late_load"); f.Flush()
 s = wow.GetSnapshot()
 assert(s.state == "ready" and s.target and s.target.mapID == 1412 and s.target.x == 0.2 and s.target.y == 0.3,
@@ -393,6 +413,13 @@ do
     C_QuestLog.IsOnQuest = isOnQuest
 end
 WoWPro.ActiveStep = 3
+WoWPro.action[3], WoWPro.step[3] = "F", "The Crossroads"
+WoWProCharDB.Taxi = { ["The Crossroads"] = true }
+wow.Schedule("flight_instruction"); f.Flush()
+local owner, _, destination = registered.wowpro.getFlightInstruction(wow.GetSnapshot().target)
+assert(owner == WoWPro.Guides.g and destination == "The Crossroads")
+WoWPro.action[3] = "f"
+assert(not registered.wowpro.getFlightInstruction(wow.GetSnapshot().target), "Discovery boarded a flight")
 WoWPro.Guides.g.guidetype, WoWPro.action[3], WoWPro.QID[3] = "Profession", "=", nil
 WoWPro.spell = { [3] = "Alchemy;2259" }
 WOW_PROJECT_ID = WOW_PROJECT_MAINLINE

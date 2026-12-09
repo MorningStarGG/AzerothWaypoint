@@ -8,6 +8,7 @@ function Methods:Fire(event, ...)
 end
 
 function Methods:SetScript(event, callback) self.scripts[event] = callback end
+
 function Methods:HookScript(event, callback)
     local list = self.hooks[event] or {}
     list[#list + 1] = callback
@@ -21,11 +22,17 @@ function Methods:SetShown(shown)
 end
 
 function Methods:Show() self:SetShown(true) end
+
 function Methods:Hide() self:SetShown(false) end
+
 function Methods:IsShown() return self.shown end
+
 function Methods:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end
+
 function Methods:GetParent() return self.parent end
+
 function Methods:SetParent(parent) self.parent = parent end
+
 function Methods:GetChildren()
     self.childReads = (self.childReads or 0) + 1
     local children = {}
@@ -35,9 +42,18 @@ function Methods:GetChildren()
     return unpack(children)
 end
 
+function Methods:GetNumChildren()
+    local count = 0
+    for _, frame in ipairs(frames) do if frame.parent == self then count = count + 1 end end
+    return count
+end
+
 function Methods:ClearAllPoints() self.point, self.allPoints = nil, nil end
+
 function Methods:GetNumPoints() return self.point and 1 or 0 end
+
 function Methods:GetPoint() return unpack(self.point or {}) end
+
 function Methods:SetPoint(point, relative, target, x, y)
     self.pointWrites = (self.pointWrites or 0) + 1
     self.point = { point, relative, target, x, y }
@@ -49,26 +65,44 @@ function Methods:SetPoint(point, relative, target, x, y)
 end
 
 function Methods:SetAllPoints(relative) self.allPoints = relative end
+
 function Methods:SetAlpha(alpha) self.alpha = alpha end
+
 function Methods:GetAlpha() return self.alpha end
+
 function Methods:GetEffectiveAlpha() return self.alpha * (self.parent and self.parent:GetEffectiveAlpha() or 1) end
+
 function Methods:SetScale(scale) self.scale = scale end
+
 function Methods:GetScale() return self.scale end
+
 function Methods:GetEffectiveScale() return self.scale * (self.parent and self.parent:GetEffectiveScale() or 1) end
+
 function Methods:GetFrameStrata() return self.strata end
+
 function Methods:SetFrameStrata(strata) self.strata = strata end
+
 function Methods:GetFrameLevel() return self.level end
+
 function Methods:SetFrameLevel(level) self.level = level end
+
 function Methods:GetLeft() return self.left end
+
 function Methods:GetRight() return self.left + self.width end
+
 function Methods:GetTop()
     if self.unreadable then error("restricted geometry") end
     return self.top
 end
+
 function Methods:GetBottom() return self.top - self.height end
+
 function Methods:GetWidth() return self.allPoints and self.allPoints:GetWidth() or self.width end
+
 function Methods:GetHeight() return self.allPoints and self.allPoints:GetHeight() or self.height end
+
 function Methods:SetWidth(width) self.width = width end
+
 function Methods:SetSize(width, height)
     if self.width == width and self.height == height then return end
     self.width, self.height = width, height
@@ -76,12 +110,23 @@ function Methods:SetSize(width, height)
         if frame.allPoints == self and frame.scripts.OnSizeChanged then frame:Fire("OnSizeChanged", width, height) end
     end
 end
+
 function Methods:SetText(text) self.text = text end
+
 function Methods:SetClampedToScreen(clamped) self.clamped = clamped end
+
 function Methods:IsClampedToScreen() return self.clamped == true end
+
 function Methods:IsForbidden() return self.forbidden == true end
+
 function Methods:EnableMouse(enabled) self.mouse = enabled end
+
+function Methods:IsMouseClickEnabled() return self.mouse or self.clickOnly or false end
+
+function Methods:IsMouseMotionEnabled() return self.mouse or self.hoverOnly or false end
+
 function Methods:StartMoving() self.moving = true end
+
 function Methods:StopMovingOrSizing() self.moving = false end
 
 for _, method in ipairs({ "SetAtlas", "SetJustifyH", "SetBlendMode", "SetEnabled", "RegisterEvent", "RegisterForDrag", "SetMovable" }) do
@@ -90,14 +135,25 @@ end
 
 local function NewRegion(parent)
     return setmetatable({
-        parent = parent, shown = true, scripts = {}, hooks = {}, left = 0, top = 0,
-        width = 55, height = 55, scale = 1, alpha = 1, strata = "HIGH", level = 5,
+        parent = parent,
+        shown = true,
+        scripts = {},
+        hooks = {},
+        left = 0,
+        top = 0,
+        width = 55,
+        height = 55,
+        scale = 1,
+        alpha = 1,
+        strata = "HIGH",
+        level = 5,
     }, { __index = Methods })
 end
 
 Methods.CreateTexture, Methods.CreateFontString = NewRegion, NewRegion
 function CreateFrame(_, name, parent, template)
-    assert(template ~= "QuestLogBorderFrameTemplate" or QuestMapFrame, "Quest-log art was requested before the map was loaded")
+    assert(template ~= "QuestLogBorderFrameTemplate" or QuestMapFrame,
+        "Quest-log art was requested before the map was loaded")
     local frame = NewRegion(parent)
     if template == "LargeSideTabButtonTemplate" then frame.Icon = NewRegion(frame) end
     frames[#frames + 1] = frame
@@ -111,8 +167,11 @@ function Mixin(target, source)
 end
 
 function CreateFromMixins(source) return Mixin({}, source) end
+
 SidePanelTabButtonMixin = {
-    OnMouseDown = NoOp, OnMouseUp = NoOp, OnEnter = NoOp,
+    OnMouseDown = NoOp,
+    OnMouseUp = NoOp,
+    OnEnter = NoOp,
     SetChecked = function(frame, checked) frame.checked = checked end,
 }
 
@@ -124,6 +183,7 @@ end
 local listeners = {}
 EventRegistry = {}
 function EventRegistry:RegisterCallback(event, callback) listeners[event] = callback end
+
 QuestLogDisplayMode = { Quests = 0, Events = 1 }
 
 UIParent = CreateFrame("Frame", "UIParent")
@@ -151,17 +211,23 @@ local selection = "queue-1"
 local queue = { id = selection, label = "Example Queue" }
 AzerothWaypointNS = {
     State = {},
-    Internal = { Daylight = { GetAPI = function()
-        return { On = function(event, callback)
-            if event == "SettingChanged" then
-                assert(not callbacks.settingChanged)
-                callbacks.settingChanged = callback
-            else
-                assert(event == "Login")
+    Internal = {
+        Daylight = {
+            GetAPI = function()
+                return {
+                    On = function(event, callback)
+                        if event == "SettingChanged" then
+                            assert(not callbacks.settingChanged)
+                            callbacks.settingChanged = callback
+                        else
+                            assert(event == "Login")
+                        end
+                        return {}
+                    end
+                }
             end
-            return {}
-        end }
-    end } },
+        }
+    },
     IsWoWForever = function() return forever end,
     After = C_Timer.After,
     GetQueuePanelSelection = function() return selection end,
@@ -207,7 +273,37 @@ QuestMapFrame:SetDisplayMode(QuestLogDisplayMode.Events)
 assert(not content:IsShown() and not tab.checked)
 
 forever = true
-local journal = CreateFrame("Frame", "DaylightUIQuestJournal", QuestMapFrame)
+local journalHolder = CreateFrame("Frame", "DaylightUIQuestJournalHolder", UIParent)
+local journal = CreateFrame("Frame", "DaylightUIQuestJournal", journalHolder)
+journal:SetAllPoints(QuestMapFrame)
+
+-- Live Forever layout, relative to the queue's preferred top-right slot.
+-- Both Blizzard buttons are transparent and accept input. Spoken is visible
+-- and initially anchored below Map Legend.
+local questsTab = CreateFrame("Button", nil, QuestMapFrame)
+local legendTab = CreateFrame("Button", nil, QuestMapFrame)
+local placesTab = CreateFrame("Button", "SpokenPlacesPanelToggle", WorldMapFrame)
+QuestMapFrame.QuestsTab, QuestMapFrame.MapLegendTab = questsTab, legendTab
+local function ArrangeQuestTabs(left, top)
+    questsTab.left, questsTab.top = left - 4, top + 7
+    legendTab:SetPoint("TOPLEFT", questsTab, "TOPLEFT", 0, -58)
+    placesTab:SetPoint("TOPLEFT", legendTab, "TOPLEFT", 0, -58)
+    for _, button in ipairs({ questsTab, legendTab, placesTab }) do
+        button:EnableMouse(true)
+        button:Show()
+    end
+    questsTab:SetAlpha(0)
+    legendTab:SetAlpha(0)
+end
+local preferredTop = WorldMapFrame:GetTop() - 60
+ArrangeQuestTabs(WorldMapFrame:GetRight(), preferredTop)
+
+journal:SetParent(QuestMapFrame)
+assert(M.MapHost.UsesCompanion(WorldMapFrame, QuestMapFrame), "An in-panel journal must still get a companion queue")
+journal:SetParent(journalHolder)
+assert(M.MapHost.UsesCompanion(WorldMapFrame, QuestMapFrame), "Daylight's mouse-mode journal needs a companion queue")
+assert(not M.MapHost.UsesCompanion(WorldMapFrame, WorldMapFrame), "The journal belongs to Blizzard's quest log")
+
 local function Veil(alpha)
     for _, frame in ipairs({ QuestMapFrame:GetChildren() }) do
         if frame ~= journal then frame:SetAlpha(alpha) end
@@ -220,6 +316,29 @@ Flush()
 assert(tab:GetParent() == WorldMapFrame and tab:GetEffectiveAlpha() == 1)
 assert(content:GetParent() == ui.companion and content:GetEffectiveAlpha() == 1)
 assert(tab.point[2] == WorldMapFrame, "The queue tab must not anchor to another addon's tab")
+assert(tab:GetTop() < placesTab:GetBottom(), "The queue covered the visible tab below the transparent legend")
+
+-- Spoken may switch to following AWP. Respect its actual anchor and avoid a
+-- feedback loop on subsequent layouts.
+placesTab:SetPoint("TOPLEFT", tab, "TOPLEFT", 0, -58)
+QuestMapFrame:SetDisplayMode(QuestLogDisplayMode.Quests)
+Flush()
+assert(tab:GetTop() == legendTab:GetBottom() - 8)
+placesTab:Hide()
+legendTab:Hide()
+Flush()
+assert(tab:GetTop() == questsTab:GetBottom() - 8, "Hiding the legend did not release its slot")
+questsTab:EnableMouse(false)
+questsTab.hoverOnly = true
+listeners.WorldMapOnShow()
+Flush()
+assert(tab:GetTop() < questsTab:GetBottom(), "A transparent hover target lost its slot")
+questsTab.hoverOnly = false
+listeners.WorldMapOnShow()
+Flush()
+assert(tab:GetTop() == preferredTop, "Transparent decoration blocked the mouse layout")
+questsTab:Hide()
+Flush()
 
 local changesBeforeOpening = displayChanges
 tab:Fire("OnMouseUp", "RightButton", true)
@@ -230,14 +349,30 @@ assert(content:IsShown() and tab.checked and content.closeButton:IsShown())
 assert(ui.companion:GetLeft() > tab:GetRight() and journal:IsVisible())
 assert(not content.questsButton:IsShown() and not content.dragHandle:IsShown())
 assert(displayChanges == changesBeforeOpening, "The companion host must not switch quest log modes")
+
+-- Daylight hides its holder when an addon takes over the journal area. Its
+-- journal stays enabled, so opening the queue still must preserve that tab.
+journalHolder:Hide()
+QuestMapFrame:SetDisplayMode(QuestLogDisplayMode.Events)
+local changesWithOtherTab = displayChanges
+tab:Fire("OnMouseUp", "LeftButton", true)
+tab:Fire("OnMouseUp", "LeftButton", true)
+Flush()
+assert(content:IsVisible() and content:GetParent() == ui.companion and not journal:IsVisible())
+assert(displayChanges == changesWithOtherTab, "Opening the queue replaced another addon's quest-log tab")
+journalHolder:Show()
+assert(journal:IsVisible())
+
 content.closeButton:Fire("OnClick")
 assert(not content:IsShown() and journal:IsShown())
 
 -- The minimap menu and slash commands share this entry point and forceQuestLog flag.
+changesBeforeOpening = displayChanges
 function ToggleWorldMap()
     WorldMapFrame:Show()
     listeners.WorldMapOnShow()
 end
+
 WorldMapFrame:Hide()
 NS.ShowQueuePanel({ forceQuestLog = true })
 Flush()
@@ -273,6 +408,7 @@ function hooksecurefunc(object, method, callback)
         callback(...)
     end
 end
+
 local nativePanel = {}
 local function GetMapzerothFrame()
     return rawget(_G, "MapzerothRebuildPanel")
@@ -281,6 +417,7 @@ function nativePanel:Reanchor()
     local frame = assert(GetMapzerothFrame())
     frame.left, frame.top = tab:GetRight() + 2, WorldMapFrame:GetTop()
 end
+
 function nativePanel:SetDocked(docked)
     local frame = GetMapzerothFrame()
     if not frame then
@@ -290,12 +427,14 @@ function nativePanel:SetDocked(docked)
     frame:SetParent(docked and WorldMapFrame or UIParent)
     if docked then self:Reanchor() end
 end
+
 function nativePanel:ApplyScale(scale)
     local frame = assert(GetMapzerothFrame())
     frame:SetScale(scale)
     frame.left = (tab:GetRight() + 2) / scale
     frame.top = WorldMapFrame:GetTop() / scale
 end
+
 MapzerothAddon = { Panel = nativePanel }
 UIParent:SetSize(2650, 1000)
 initializer:Fire("OnEvent", "ADDON_LOADED", "Mapzeroth")
@@ -384,7 +523,7 @@ assert(selection == queue.id and not content.closeButton:IsShown())
 GW2_ADDON = {}
 WorldMapFrame.maximized = false
 WorldMapFrame:SetSize(980, 700)
-for _, isForever in ipairs({false, true}) do
+for _, isForever in ipairs({ false, true }) do
     forever = isForever
     WorldMapFrame.gwBodyEdge = nil
     assert(not M.MapHost.UsesCompanion(WorldMapFrame, QuestMapFrame))
@@ -486,6 +625,7 @@ function tab:GetFrameStrata()
     layerReads = layerReads + 1
     return Methods.GetFrameStrata(self)
 end
+
 for _ = 1, 3 do UpdateObserver(0.25) end
 assert(UIParent.childReads == reads and tab.pointWrites == writes)
 UpdateObserver(0.25)
@@ -495,6 +635,25 @@ assert(layerReads <= 1, "Stable controller map geometry reran placement after cl
 local settledLayerReads = layerReads
 for _ = 1, 4 do UpdateObserver(0.25) end
 assert(layerReads == settledLayerReads, "Periodic rediscovery reran placement on unchanged geometry")
+
+placesTab:SetParent(UIParent)
+ArrangeQuestTabs(edgeX, defaultTop)
+listeners.WorldMapOnShow()
+Flush()
+assert(tab:GetParent() == UIParent and tab:GetTop() < placesTab:GetBottom(),
+    "The detached queue covered a map tab")
+placesTab:Hide()
+UpdateObserver(0.25)
+assert(tab:GetTop() == legendTab:GetBottom() - 8, "Controller placement missed transparent map tabs")
+questsTab:Hide()
+legendTab:EnableMouse(false)
+legendTab.clickOnly = true
+UpdateObserver(0.25)
+assert(tab:GetTop() < legendTab:GetBottom(), "A transparent click target lost its controller slot")
+legendTab.clickOnly = false
+UpdateObserver(0.25)
+assert(tab:GetTop() == defaultTop, "Transparent decoration blocked the controller layout")
+legendTab:Hide()
 
 local attached = Neighbor(QuestMapFrame, QuestMapFrame, edgeX, defaultTop, 45, 50)
 local spokenTab = Neighbor(UIParent, WorldMapFrame.BorderFrame, edgeX + 5, defaultTop - 55, 63, 55)
@@ -532,6 +691,38 @@ assert(tab:GetTop() < lateTab:GetBottom(), "A newly created top-level tab was mi
 unknownTab:Hide()
 lateTab:Hide()
 
+-- Unrelated addon loads and a stable UI tree should not send every window
+-- through attachment discovery. Existing windows can become map tabs later.
+do
+    local inspected, last = 0, nil
+    local function strata(frame)
+        inspected = inspected + 1; return Methods.GetFrameStrata(frame)
+    end
+    for i = 1, 1000 do
+        last = Neighbor(UIParent, UIParent, edgeX, defaultTop, 55, 55)
+        last.GetFrameStrata = strata
+    end
+    for i = 1, 4 do UpdateObserver(.25) end
+    local childReads = UIParent.childReads
+    inspected = 0
+    for i = 1, 20 do
+        initializer:Fire("OnEvent", "ADDON_LOADED", "UnrelatedAddon"); Flush()
+    end
+    last:SetPoint("TOPLEFT", WorldMapFrame, "TOPLEFT", edgeX - WorldMapFrame:GetLeft(), defaultTop - mapTop)
+    for i = 1, 4 do UpdateObserver(.25) end
+    assert(inspected <= 128 and UIParent.childReads == childReads, "Stable map rescanned the whole UI tree")
+    for i = 1, 40 do UpdateObserver(.25) end
+    assert(tab:GetTop() < last:GetBottom(), "Existing window reanchored to map was never discovered")
+    last:Hide()
+    local count = UIParent:GetNumChildren()
+    last:SetParent(lateTab)
+    local replacement = Neighbor(UIParent, WorldMapFrame, edgeX, defaultTop, 55, 85)
+    assert(UIParent:GetNumChildren() == count)
+    for i = 1, 36 do UpdateObserver(.25) end
+    assert(tab:GetTop() < replacement:GetBottom(), "Equal child counts hid a replacement map tab")
+    replacement:Hide()
+end
+
 UIParent:SetSize(2650, 1000)
 spoken:SetParent(UIParent)
 spoken:SetPoint("TOPLEFT", WorldMapFrame, "TOPLEFT", edgeX + 60 - WorldMapFrame:GetLeft(), 0)
@@ -566,7 +757,8 @@ UpdateObserver(0.25)
 assert(drawCount == 2, "An unchanged panel re-rendered during periodic map layout")
 QuestMapFrame:SetSize(330, 650)
 UpdateObserver(0.25)
-mapzerothFrame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", mapzerothFrame:GetLeft(), mapzerothFrame:GetTop() - UIParent:GetTop())
+mapzerothFrame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", mapzerothFrame:GetLeft(),
+    mapzerothFrame:GetTop() - UIParent:GetTop())
 for _ = 1, 4 do UpdateObserver(0.25) end
 assert(ui.companion:GetLeft() > spoken:GetRight() and ui.companion:GetLeft() < mapzerothFrame:GetRight(),
     "The popup still reserved a map dock after detaching")

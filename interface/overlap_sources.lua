@@ -145,6 +145,7 @@ local function WatchGuideSettings(key, runtime)
         runtime:On("SETTINGS_CHANGED", function() Review.Invalidate(key) end)
     elseif key == "polestar" and runtime.On then
         runtime.On("SETTING_CHANGED", function(path)
+            if path == "" or path == "qol" or path == "qol.flightAutoTake" then Review.Invalidate("polestarFlight") end
             if path == "" or path == "nav" or path == "nav.arrow" or path == "nav.arrowToFollower" or path == "nav.useTomTomArrow" then
                 Review.Invalidate(key)
             end
@@ -156,7 +157,10 @@ local function WatchGuideSettings(key, runtime)
     if db and db.RegisterCallback then
         -- AceDB keys callbacks by receiver, never replace the guide's own.
         local receiver = {}
-        local function Changed() Review.Invalidate(key) end
+        local function Changed()
+            Review.Invalidate(key)
+            Review.Invalidate(key .. "Flight")
+        end
         for _, event in ipairs({ "OnProfileChanged", "OnProfileCopied", "OnProfileReset" }) do
             db.RegisterCallback(receiver, event, Changed)
         end
@@ -237,29 +241,163 @@ SnapshotArrow("rxp", I.RXPProvider, "RestedXP", "RXPGuides", "rxpArrowPromptShow
     end,
     "RestedXP can show its own arrow alongside TomTom for the current guide step. Turning it off here selects Hide waypoint arrow in your RestedXP profile.")
 
-if I.RXPProvider then
-    Review.Register({
-        id = "rxpFlight",
-        title = "RestedXP Flight Path automation",
-        addons = { RXPGuides = true },
-        watch = WatchRXPSettings,
-        detail =
-        "RestedXP can board a flight for its current guide step, and AWP can board for your active route. This changes Flight Path automation in your RestedXP profile. You can still choose a flight yourself.",
-        action = "Turn off RestedXP Flight Path automation",
-        restore = "Turn on RestedXP Flight Path automation",
-        keep = "Keep both settings",
+-- ============================================================
+-- Guide flight automation
+-- ============================================================
+-- The same readers drive the review and the last check before a guide
+-- ticket is purchased. Only reviewed choices write native preferences.
+local flightSelectors = {}
+local function FlightSetting(key, name, addons, read, set, detail, watch, yieldMethod, labels)
+    local source = {
+        id = key .. "Flight",
+        title = name .. " automatic flights",
+        addons = addons,
         read = function()
-            local runtime = I.RXPProvider.GetRuntime()
-            local settings = runtime and runtime.settings
-            local profile = settings and settings.profile
-            if not profile or type(profile.enableFPAutomation) ~= "boolean" then return end
-            local flight = NS.GetFlightMapAssistSettings()
-            local eligible = NS.IsRoutingEnabled() and flight.marker
-                and flight.autoTakeMode ~= NS.Constants.FLIGHT_MAP_AUTO_TAKE_DISABLED
-            return profile, profile.enableFPAutomation, eligible, settings.GetSettingsDB()
+            local owner, enabled, scope = read()
+            if owner and type(enabled) == "boolean" then
+                local settings = NS.GetFlightMapAssistSettings()
+                return owner, enabled, NS.IsRoutingEnabled() and settings.marker
+                    and settings.autoTakeMode ~= NS.Constants.FLIGHT_MAP_AUTO_TAKE_DISABLED
+                    and not (yieldMethod and yieldMethod()), scope
+            end
         end,
-        set = function(profile, enabled) profile.enableFPAutomation = enabled end,
+        set = set,
+        detail = detail,
+        watch = watch,
+        action = labels and labels.pause or "Turn off " .. name .. " automatic flights",
+        restore = labels and labels.resume or "Turn on " .. name .. " automatic flights",
+        keep = "Keep " .. name .. " automatic flights"
+    }
+    Review.Register(source)
+    flightSelectors[#flightSelectors + 1] = { read = read, yields = yieldMethod }
+end
+
+local function NativeRuntime(field)
+    local api = I[field]
+    return api and api.GetRuntime and api.GetRuntime()
+end
+
+-- Install once on the native automatic entry point. The player's map click,
+-- Polestar's step key and WoWPro's other NPC interactions stay independent.
+local function AutomaticGate(runtime, method, shouldYield)
+    local wrapped
+    local function install()
+        local object = runtime()
+        if not object or type(object[method]) ~= "function" or object[method] == wrapped then return end
+        local native = object[method]
+        wrapped = function(...)
+            if NS.OwnsNavigation() and (not shouldYield or shouldYield()) then return false end
+            return native(...)
+        end
+        object[method] = wrapped
+    end
+    return install, function()
+        local object = runtime()
+        return wrapped ~= nil and object and object[method] == wrapped and (not shouldYield or shouldYield())
+    end
+end
+
+local function PolestarFlight()
+    local r = NativeRuntime("PolestarProvider")
+    return r and r.QoL and r.QoL.Flight
+end
+local installPolestar, polestarYields = AutomaticGate(PolestarFlight, "AutoTake")
+
+FlightSetting("polestar", "Polestar", { Polestar = true }, function()
+        local r = NativeRuntime("PolestarProvider")
+        local db = rawget(_G, "PolestarDB")
+        if r and db and r.Get and PolestarFlight() then
+            return db.settings, r.Get("qol.flightAutoTake"),
+                r.Profiles and r.Profiles.Active and r.Profiles.Active()
+        end
+    end, function(_, enabled) NativeRuntime("PolestarProvider").Set("qol.flightAutoTake", enabled) end,
+    "Polestar waits while AWP has a route. Its saved automatic flight setting applies again when AWP releases navigation. You can still open the flight map and use Polestar's step key.",
+    installPolestar, polestarYields)
+
+FlightSetting("beeline", "Beeline", { Beeline = true }, function()
+        local r = NativeRuntime("BeelineProvider")
+        if r and r.db then return r.db, r.db.autoFly end
+    end, function(db, enabled)
+        db.autoFly = enabled
+        NativeRuntime("BeelineProvider").Fire("FR_SETTINGS", "autoFly")
+    end,
+    "The setting inside Beeline Take route flights controls Beeline's automatic flight and Automatically opening the flight map. Both wait while AWP owns a route. Your Beeline setting applies again afterward.",
+    nil, function() return I.BeelineNavigation and I.BeelineNavigation.FlightGateInstalled() end)
+
+local competing =
+" When enabled, this addon can take its own flight. AWP only marks guide-suggested flights so you can choose."
+FlightSetting("zygor", "Zygor", { ZygorGuidesViewer = true, ZygorGuidesViewerForever = true }, function()
+        local z, p = GetZygorProfile()
+        if p then return p, p.autotaxi, z.db.GetCurrentProfile and z.db:GetCurrentProfile() end
+    end, function(_, enabled) GetZygorProfile():SetOption("Automation", enabled and "autotaxi on" or "autotaxi off") end,
+    "Changes Automatically take suggested flight paths in the current Zygor profile." .. competing,
+    WatchMethod("zygorFlight", GetZygorProfile, "SetOption", function(_, _, cmd)
+        return type(cmd) == "string" and cmd:match("^autotaxi") ~= nil
+    end))
+
+local function DugiFlightSetting()
+    local d = rawget(_G, "DugisGuideViewer")
+    local key = rawget(_G, "DGV_AUTOFLIGHTPATHSELECT")
+    if d and d.chardb and key ~= nil and type(d.UserSetting) == "function" and type(d.SetDB) == "function" then
+        return d, key
+    end
+end
+
+FlightSetting("dugi", "Dugi", { DugisGuideViewerZ = true }, function()
+        local d, key = DugiFlightSetting()
+        if d then return d.chardb, d:UserSetting(key) end
+    end, function(owner, enabled)
+        local d, key = DugiFlightSetting()
+        if d and d.chardb == owner then d:SetDB(enabled, key) end
+    end,
+    "Changes Auto Select Flight Path under Dugi Arrow for this character." .. competing,
+    WatchMethod("dugiFlight", function() return rawget(_G, "DugisGuideViewer") end, "SetDB",
+        function(_, _, key) return key == rawget(_G, "DGV_AUTOFLIGHTPATHSELECT") end))
+
+FlightSetting("apr", "APR", { APR = true }, function()
+        local r = NativeRuntime("APRProvider")
+        local p = r and r.settings and r.settings.profile
+        if p then return p, p.autoFlight, r.settings.GetCurrentProfile and r.settings:GetCurrentProfile() end
+    end, function(p, enabled) p.autoFlight = enabled end,
+    "Changes automatic flight selection in the current APR profile." .. competing)
+
+if I.RXPProvider then
+    FlightSetting("rxp", "RestedXP", { RXPGuides = true }, function()
+            local r = I.RXPProvider.GetRuntime()
+            local settings = r and r.settings
+            local p = settings and settings.profile
+            if p then return p, p.enableFPAutomation, settings.GetSettingsDB and settings.GetSettingsDB() end
+        end, function(p, enabled) p.enableFPAutomation = enabled end,
+        "Changes Flight Path automation in the current RestedXP profile." .. competing, WatchRXPSettings)
+end
+
+local function WoWProMayBoard()
+    local character = I.GetCharacterDB()
+    return not character or not character.holdWoWProFlights
+end
+local installWoWPro, wowproYields = AutomaticGate(function() return rawget(_G, "WoWPro") end,
+    "TakeTaxi", function() return not WoWProMayBoard() end)
+FlightSetting("wowpro", "WoWPro", { WoWPro = true }, function()
+        local runtime = rawget(_G, "WoWPro")
+        local saved = rawget(_G, "WoWProCharDB")
+        if runtime and type(runtime.TakeTaxi) == "function" and type(saved) == "table" and saved.AutoSelect then
+            return I.GetCharacterDB(), WoWProMayBoard()
+        end
+    end, function(character, enabled) character.holdWoWProFlights = not enabled or nil end,
+    "While WoWPro AutoSelect is on, choose whether WoWPro can board while AWP has a route. This character's choice leaves WoWPro's quest and NPC automation available." ..
+    competing,
+    installWoWPro, wowproYields, {
+        pause = "Pause WoWPro flights while AWP navigates",
+        resume = "Allow WoWPro flights while AWP navigates",
     })
+
+function I.GuideFlightConflict()
+    for _, selector in ipairs(flightSelectors) do
+        local ok, _, enabled = pcall(selector.read)
+        if not ok then return true end
+        if enabled and not (selector.yields and selector.yields()) then return true end
+    end
+    return false
 end
 
 SnapshotArrow("questierouter", I.QuestieRouterProvider, "QuestieRouter", "QuestieRouter",
@@ -322,6 +460,58 @@ Review.Register({
         end
     end,
 })
+
+-- These account settings also apply when AuroraGuide is used without AWP.
+local function AuroraSetting(key, title, label, detail, default, tracker)
+    local function Owner()
+        local r = rawget(_G, "AuroraGuide")
+        if r then return r[tracker and "Tracker" or "UI"] end
+    end
+    local method = tracker and "Apply" or "ApplySettings"
+    local id = "aurora_" .. key
+    Review.Register({
+        id = id,
+        title = title,
+        forever = true,
+        addons = { AuroraGuide = true },
+        detail = detail,
+        action = "Turn off " .. label,
+        restore = "Turn on " .. label,
+        keep = "Keep " .. label,
+        watch = WatchMethod(id, Owner, method),
+        read = function()
+            local r, owner = rawget(_G, "AuroraGuide"), Owner()
+            if not r or not r.db or not owner or not owner[method] then return end
+            local value = r.db[key]
+            if value == nil then value = default end
+            local eligible = NS.IsRoutingEnabled()
+            if tracker then
+                eligible = false
+                for _, guide in ipairs(NS.GetGuideTrackerViewerOrder()) do
+                    if NS.GetGuideTrackerViewerProviderSettings(guide).enabled then
+                        eligible = true; break
+                    end
+                end
+            end
+            return r.db, value == true, eligible
+        end,
+        set = function(db, enabled)
+            db[key] = enabled
+            local owner = Owner()
+            owner[method](owner)
+        end,
+    })
+end
+
+AuroraSetting("arrow", "AuroraGuide compass arrow", "AuroraGuide's compass arrow",
+    "Show Arrow in AuroraGuide's display settings controls its compass and detached arrow. TomTom can point to the same step.",
+    true)
+AuroraSetting("autoWaypoint", "AuroraGuide automatic waypoints", "automatic AuroraGuide waypoints",
+    "AuroraGuide can place a map waypoint when its step changes. Automatic placement waits while AWP owns navigation. You can still place a waypoint yourself.",
+    false)
+AuroraSetting("hideTracker", "AuroraGuide tracker hiding", "AuroraGuide tracker hiding",
+    "Hide Quest Tracker in AuroraGuide's display settings can hide the tracker that holds your AWP guides. Turn it off to keep that tracker visible.",
+    false, true)
 
 local function AddonChoice(id, name, detail, active, overlay, legacy, afterDisable)
     Review.Register({

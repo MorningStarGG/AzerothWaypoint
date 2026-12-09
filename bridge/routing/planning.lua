@@ -20,7 +20,6 @@ local startupDeadlines = {}
 local loadingScreen
 local confirmedChanges = {
     HEARTHSTONE_BOUND = true,
-    NEW_TAXI_PATH = true,
     DugiPlannerInitialized = true,
     polestar_graph_changed = true,
     polestar_data_ready = true,
@@ -122,11 +121,11 @@ end
 
 function Attempt:IsAtDestination()
     if Sanctum and not self.sanctumApproach then
-        local place = Sanctum.DestinationPlace(self.owner, self.mapID, self.x, self.y)
+        local place = Sanctum.DestinationPlace(self.boarding and self.record or self.owner, self.mapID, self.x, self.y)
         if place and not Sanctum.AtDestination(place) then return false end
     end
     local area = self.owner._routeDestinationAreaState
-    if not self.sanctumApproach and area and area.arrived then return true end
+    if not self.sanctumApproach and not self.boarding and area and area.arrived then return true end
     local distance = NS.GetPlayerWaypointDistance and NS.GetPlayerWaypointDistance(self.mapID, self.x, self.y)
     return Number(distance) and distance <= 15
 end
@@ -260,6 +259,7 @@ end
 
 function Session:NextBackend()
     local cycle = self.cycle
+    if cycle.boarding then return cycle.boarding.backend end
     if cycle.sanctumApproach then return cycle.sanctumBackend end
     if cycle.kind == "geometry" then
         local id = self.geometry and self.geometry.backend
@@ -298,6 +298,18 @@ function Session:NextBackend()
 end
 
 function Session:FinishFailure(id, result)
+    if self.cycle and self.cycle.boarding then
+        -- The original itinerary was accepted before starting this approach.
+        -- A failed optional walk must not start another fallback cycle.
+        self.rejectedBoarding = self.cycle.boarding
+        local rejected = self.rejectedBoarding
+        rejected.continent, rejected.playerX, rejected.playerY = Position()
+        self.cycle = nil
+        self.owner._corePlanning, self.owner._coreRoutePending = nil, nil
+        self:CancelAttempt()
+        NS.RecomputeCarrier()
+        return
+    end
     self.lastReasons[id] = result.reason or "no_route"
     if self.cycle then self.cycle.sanctumApproach, self.cycle.sanctumBackend = nil, nil end
     if self.cycle and self.cycle.kind == "geometry" then
@@ -355,6 +367,51 @@ local function FinishSanctumItinerary(session, attempt, legs, prefix, crossing)
     return itinerary
 end
 
+-- A flight suggested by a guide may refine an ordinary walk. Ask the
+-- accepted planner for the approach and validate the same native instruction
+-- again on return, before replacing the published itinerary.
+local function GuideBoardingCandidate(attempt, result, first)
+    local owner = attempt.owner
+    local window = NS.Internal.TaxiWindow
+    if not window or not window.FindGuideBoarding or owner.authority ~= "guide"
+        or not owner.target or owner.navigationArea or attempt.sanctumApproach
+        or attempt.geometry and not attempt.boarding or result.mode == "intentional_direct"
+        or NS.GetActiveAuthorityRecord() ~= owner then
+        return
+    end
+    local intent = NS.GetActiveGuideTravelIntent()
+    if not intent or not window.IsWalkingItinerary(result.legs, first) then return end
+    local candidate, revision = window.FindGuideBoarding(owner, intent, attempt.backendID)
+    return candidate, intent, revision
+end
+
+local function SameRejectedBoarding(rejected, intent, id, backend, revision)
+    if not rejected or rejected.intent ~= intent or rejected.id ~= id or rejected.backend ~= backend
+        or rejected.revision ~= revision then
+        return false
+    end
+    local c, x, y = Position()
+    if not Number(x) or not Number(y) then return true end
+    return rejected.continent == c and rejected.playerX and rejected.playerY
+        and (x - rejected.playerX) ^ 2 + (y - rejected.playerY) ^ 2 < 100 ^ 2
+end
+
+local function PrepareBoardingLeg(attempt, boarding, legs, candidate, intent)
+    local last = legs[#legs]
+    if not candidate or intent ~= boarding.intent or candidate.id ~= boarding.id
+        or last.mapID ~= boarding.mapID or math.abs(last.x - boarding.x) > .00005
+        or math.abs(last.y - boarding.y) > .00005 then
+        return "boarding_approach_obsolete"
+    end
+    if Sanctum then
+        local wanted = Sanctum.DestinationPlace(attempt.record, boarding.mapID, boarding.x, boarding.y)
+        if Sanctum.FindMissingCrossing(wanted, boarding.mapID, legs) then return "boarding_requires_crossing" end
+    end
+    last.guideBoarding = boarding.id
+    last.kind, last.routeLegKind, last.routeTravelType = "walk", "carrier", "travel"
+    last.title = boarding.title
+end
+
 function Session:Commit(attempt, result)
     local owner, backend, oldID = self.owner, attempt.backend, self.owner.backend
     local geometry = self.geometry
@@ -383,8 +440,15 @@ function Session:Commit(attempt, result)
             end
         end
     end
-    local place = Sanctum and not retained and Sanctum.DestinationPlace(owner, self.mapID, self.x, self.y)
-    if Sanctum and not retained and not geometry then
+    local boarding = self.cycle.boarding or geometry and self.activeBoarding
+    local candidate, intent, revision = GuideBoardingCandidate(attempt, result, retained and owner.currentLegIndex or 1)
+    if boarding then
+        local failure = PrepareBoardingLeg(attempt, boarding, legs, candidate, intent)
+        if failure then return self:FinishFailure(attempt.backendID, { reason = failure }) end
+    end
+    local place = Sanctum and not retained and not boarding and
+        Sanctum.DestinationPlace(owner, self.mapID, self.x, self.y)
+    if Sanctum and not retained and not geometry and not boarding then
         local approach = attempt.sanctumApproach
         if approach then
             -- Same-map crossings can occur while an asynchronous approach
@@ -413,6 +477,21 @@ function Session:Commit(attempt, result)
                 return
             end
         end
+    end
+    if candidate and (place or self.cycle.sanctumApproach or legs[#legs].sanctumContinuation) then
+        candidate = nil
+    end
+    local previous = self.activeBoarding
+    if not boarding and not geometry and previous and candidate and previous.id == candidate.id
+        and previous.intent == intent and previous.backend == attempt.backendID
+        and not owner._coreResetLegOnNextPlan then
+        -- The planner still recommends walking. Keep the accepted walk to
+        -- this master and its current breadcrumb through a routine refresh.
+        self.cycle = nil
+        owner._corePlanning, owner._coreRoutePending = nil, nil
+        self:CancelAttempt()
+        NS.RecomputeCarrier()
+        return
     end
     local last = legs[#legs]
     if place and last.routeLegKind == "destination" then last.sanctumDestination = place end
@@ -447,6 +526,10 @@ function Session:Commit(attempt, result)
     if not accepted then
         self.geometry = geometry
         return self:FinishFailure(attempt.backendID, { reason = "plan_rejected" })
+    end
+    if not geometry then
+        self.activeBoarding = boarding
+        owner._guideFlightsDisabled = result.mode == "intentional_direct" or nil
     end
     if owner._routeBackendStateFingerprint == NS.RouteSpecials.COMBAT_TRAVEL_STATE and Core.GetActiveRecord() == owner then
         NS.RequestRouteBackendStateValidation(attempt.backendID, "combat_plan", "structural")
@@ -490,6 +573,24 @@ function Session:Commit(attempt, result)
     end
     if kind ~= "recovery" then self.lastRefreshAt = Now() end
     NS.RecomputeCarrier()
+    if not boarding and candidate and self:IsCurrent() and not self.cycle
+        and not SameRejectedBoarding(self.rejectedBoarding, intent, candidate.id, attempt.backendID, revision) then
+        self.cycle = {
+            kind = "boarding",
+            tried = {},
+            boarding = {
+                intent = intent,
+                backend = attempt.backendID,
+                id = candidate.id,
+                revision = revision,
+                mapID = candidate.mapID,
+                x = candidate.x,
+                y = candidate.y,
+                title = "Flight master: " .. candidate.title,
+            }
+        }
+        self.queue:Request()
+    end
 end
 
 -- ============================================================
@@ -565,6 +666,7 @@ function Session:Drive()
     if not ok or readiness ~= "ready" or not backend or type(backend.BeginPlan) ~= "function" then
         local reason = ok and type(unavailable) == "string" and unavailable or "unavailable"
         if ok and readiness == "waiting" then
+            if self.cycle.boarding then return self:FinishFailure(id, { reason = "planner_not_ready" }) end
             if self.geometry then return self:FinishFailure(id, { reason = reason or "initializing" }) end
             if id ~= self.preferred then
                 self.lastReasons[id] = reason
@@ -588,7 +690,7 @@ function Session:Drive()
     if self.geometry then record._coreResetLegOnNextPlan = true end
     if self.owner.backend ~= id then record._routeBackendStateFingerprint = nil end
     record.backend, record._corePlanning, record._coreRoutePending = id, true, true
-    local approach = self.cycle.sanctumApproach
+    local approach = self.cycle.sanctumApproach or self.cycle.boarding or self.geometry and self.activeBoarding
     local mapID, x, y, title = self.mapID, self.x, self.y, select(4, Core.GetDestination(self.owner))
     if approach then
         mapID, x, y, title = approach.mapID, approach.x, approach.y, approach.title
@@ -605,7 +707,12 @@ function Session:Drive()
         record.navigationHeight, record.navigationContinent = destination.navigationHeight,
             destination.navigationContinent
         record.target, record.destination = record.target and destination, record.destination and destination
-        record._routeDestinationAreaState = nil
+        record._routeDestinationAreaState, record._routeBackendStateFingerprint = nil, nil
+        record.navigationNpcID = nil
+    elseif self.activeBoarding then
+        -- The accepted geometry belongs to the boarding point, whereas this
+        -- query is for the guide destination.
+        record._routeBackendStateFingerprint, record._coreResetLegOnNextPlan = nil, true
     elseif self.owner.backend == id then
         record.legs, record.currentLeg, record.currentLegIndex = self.owner.legs, self.owner.currentLeg,
             self.owner.currentLegIndex
@@ -620,7 +727,8 @@ function Session:Drive()
         x = x,
         y = y,
         title = title,
-        sanctumApproach = approach,
+        sanctumApproach = self.cycle.sanctumApproach,
+        boarding = self.cycle.boarding or self.geometry and self.activeBoarding,
         meta = self.meta,
         generation = self.owner._routeAcceptedPlanGeneration,
         geometry = self.geometry
@@ -654,7 +762,7 @@ function NS.RequestRoutePlan(record, preferred, meta, kind, geometry)
     local map, x, y = Core.GetDestination(record)
     local height, continent = NS.RouteSpecials.GetNavigationHeight(record)
     if not Number(map) or not Number(x) or not Number(y) then return false end
-    preferred = record.backendOverride or preferred
+    preferred = record.backendOverride or record._preferredTripBackend or preferred
     record._routePlanningResume = nil
     local session = record._routePlanning
     if session and (session.preferred ~= preferred or session.mapID ~= map or session.x ~= x or session.y ~= y
@@ -686,7 +794,8 @@ function NS.RequestRoutePlan(record, preferred, meta, kind, geometry)
         session.playerMapID = NS.GetPlayerMapID()
         record._routePlanning, sessions[record] = session, session
     end
-    if kind == "refresh" and record.backend == "direct" and preferred ~= "direct" then
+    if kind == "refresh" and record.backend == "direct" and preferred ~= "direct"
+        and not session.activeBoarding and not (session.cycle and session.cycle.boarding) then
         return session:RequestRecovery(false)
     end
     if not record.legs then
@@ -698,6 +807,12 @@ function NS.RequestRoutePlan(record, preferred, meta, kind, geometry)
     if session.deferred and session.recoverRequested then
         session.queue:Request()
         return true
+    end
+    if session.cycle and session.cycle.boarding and kind ~= "geometry" then
+        -- A native goal or a transport option changed during the optional
+        -- search. The next decision starts with the real guide destination.
+        session:CancelAttempt()
+        session.cycle = nil
     end
     if session.cycle then
         if session.deferred and not Blocked(record) then session.queue:Request() end
@@ -788,6 +903,17 @@ function NS.NotifyRouteBackendReadiness(id, status)
     end
 end
 
+-- A remembered departure only suggests a visit. Drop that approach as
+-- soon as the master's current window disproves the ticket.
+function NS.RecheckGuideBoardingOffer(window)
+    local owner = NS.GetActiveAuthorityRecord()
+    local session = owner and owner._routePlanning
+    local boarding = session and session.activeBoarding
+    if not boarding or window.sourceNodeID ~= boarding.id or session.cycle then return end
+    local match = NS.Internal.TaxiWindow.ResolveRouteMatch(window.frame, {})
+    if not match or match.intent ~= boarding.intent then session:StartCycle("initial", owner.meta) end
+end
+
 function NS.NoteRoutePlanningEnvironment(reason)
     local owner = NS.GetActiveAuthorityRecord()
     local session = owner and owner._routePlanning
@@ -795,6 +921,22 @@ function NS.NoteRoutePlanningEnvironment(reason)
     local map = NS.GetPlayerMapID()
     local changed = session.playerMapID and map and session.playerMapID ~= map
     session.playerMapID = map
+    if changed or reason == "LOADING_SCREEN_DISABLED" then session.rejectedBoarding = nil end
+    if reason == "PLAYER_CONTROL_LOST" and UnitOnTaxi then
+        if UnitOnTaxi("player") then
+            session.wasOnTaxi = true
+        elseif owner.authority == "guide" then
+            NS.After(0, function()
+                if session:IsCurrent() and UnitOnTaxi("player") then session.wasOnTaxi = true end
+            end)
+        end
+    end
+    if reason == "PLAYER_CONTROL_GAINED" and session.wasOnTaxi and not (UnitOnTaxi and UnitOnTaxi("player"))
+        and owner.authority == "guide" then
+        session.wasOnTaxi, session.rejectedBoarding = nil, nil
+        NS.RequestRoutePlan(owner, session.preferred, session.meta, "initial")
+        return
+    end
     if session.waitUntil then return end
     if changed or reason == "LOADING_SCREEN_DISABLED" or reason == "PLAYER_CONTROL_GAINED" and session.wasOnTaxi
         or reason == "UNIT_EXITING_VEHICLE" and session.wasInVehicle then
@@ -833,38 +975,44 @@ function NS.GetRoutePlanningStatus(record)
     }
 end
 
-local readinessObservers = {}
+local readinessObservers, backendByAddon, initialized = {}, {}, {}
 
-local function ObserveBackendReadiness(changedAddon)
-    for _, entry in ipairs(Catalog.entries) do
-        local backend = NS.GetRoutingBackend(entry.id)
-        if backend and type(backend.InstallReadinessHooks) == "function" and Catalog.SupportsClient(entry) then
-            local relevant = changedAddon == nil
-            if not relevant then
-                for _, dependency in ipairs(Catalog.GetAddons(entry)) do
-                    if dependency == changedAddon then
-                        relevant = true; break
-                    end
-                end
+-- The first addon owns the planner. Its gameplay listeners can start as
+-- soon as it loads, even while its data packs or graph are still loading.
+local function ObserveBackend(entry)
+    local id = entry.id
+    local backend = NS.GetRoutingBackend(id)
+    if not backend or not (backend.Initialize or backend.InstallReadinessHooks) then return end
+    local owner = Catalog.GetAddons(entry)[1]
+    if owner and not NS.IsAddonLoaded(owner) then return end
+    if backend.Initialize and not initialized[id] then
+        backend.Initialize()
+        initialized[id] = true
+    end
+    if not backend.InstallReadinessHooks then return end
+    local observer = readinessObservers[id]
+    if not observer then
+        local lastStatus
+        local queue = Scheduling.CreateCoalescer(function()
+            local ok, status = pcall(Catalog.GetReadiness, id)
+            if ok and status ~= lastStatus then
+                lastStatus = status
+                NS.NotifyRouteBackendReadiness(id, status)
             end
-            if relevant then
-                local id = entry.id
-                local observer = readinessObservers[id]
-                if not observer then
-                    local lastStatus
-                    local queue = Scheduling.CreateCoalescer(function()
-                        local ok, status = pcall(Catalog.GetReadiness, id)
-                        if ok and status ~= lastStatus then
-                            lastStatus = status
-                            NS.NotifyRouteBackendReadiness(id, status)
-                        end
-                    end)
-                    observer = function() queue:Request() end
-                    readinessObservers[id] = observer
-                end
-                pcall(backend.InstallReadinessHooks, observer)
-                observer()
-            end
+        end)
+        observer = function() queue:Request() end
+        readinessObservers[id] = observer
+    end
+    pcall(backend.InstallReadinessHooks, observer)
+    observer()
+end
+
+local function ObserveLoadedBackends()
+    for _, id in ipairs(Catalog.initialization) do
+        local entry = Catalog.byID[id]
+        if Catalog.SupportsClient(entry) then
+            for _, name in ipairs(Catalog.GetAddons(entry)) do backendByAddon[name] = entry end
+            ObserveBackend(entry)
         end
     end
 end
@@ -886,9 +1034,11 @@ function NS.InitializeRoutePlanning()
         "LOADING_SCREEN_DISABLED", "PLAYER_LOGOUT", "ADDON_LOADED" }) do frame:RegisterEvent(event) end
     frame:SetScript("OnEvent", function(_, event, name)
         if event == "ADDON_LOADED" then
-            ObserveBackendReadiness(name)
+            local entry = backendByAddon[name]
+            if not entry then return end
+            ObserveBackend(entry)
         elseif event == "PLAYER_LOGIN" then
-            ObserveBackendReadiness()
+            ObserveLoadedBackends()
         end
         if event == "LOADING_SCREEN_ENABLED" then
             loadingScreen = true
@@ -920,7 +1070,7 @@ function NS.InitializeRoutePlanning()
             end
         end
     end)
-    ObserveBackendReadiness()
+    ObserveLoadedBackends()
 end
 
 local _, private = ...

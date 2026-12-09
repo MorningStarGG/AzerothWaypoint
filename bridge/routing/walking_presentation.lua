@@ -36,7 +36,8 @@ function Display.Resolve(record, leg, guideSnapshot)
             or quest and quest.title or common.NormalizeText(record.title or target.title)
     end
     local name = description.name
-    if Final(leg, description) then
+    local final = Final(leg, description)
+    if final then
         name = corpse and "your corpse" or context.destinationName or name
         if not name and not questID and record.authority ~= "guide" and record.type ~= "guide" then name = purpose end
     else
@@ -45,7 +46,8 @@ function Display.Resolve(record, leg, guideSnapshot)
     local old = leg._walkingDisplay
     local action = context.destinationAction or quest and quest.action
     local step = target.guideStepIdentity
-    if old and old.description == description and old.name == name and old.purpose == purpose
+    if old and old.mode == description.mode and old.instruction == description.instruction and old.final == final
+        and old.name == name and old.purpose == purpose
         and old.action == action and old.step == step and old.approach == leg.guideApproach then
         return old.value
     end
@@ -55,7 +57,7 @@ function Display.Resolve(record, leg, guideSnapshot)
             description.mode == "crossing" and "Follow the crossing" or "Follow the path"
         if name then
             title = prefix .. " toward " .. name
-        elseif Final(leg, description) and (action == "accept" or action == "turnin") then
+        elseif final and (action == "accept" or action == "turnin") then
             title = prefix .. " to the quest giver"
         else
             title = prefix
@@ -65,7 +67,9 @@ function Display.Resolve(record, leg, guideSnapshot)
     if common.SameText(title, purpose) or common.SameText(name, purpose) then subtext = nil end
     local value = { title = title, subtext = subtext }
     leg._walkingDisplay = {
-        description = description,
+        mode = description.mode,
+        instruction = description.instruction,
+        final = final,
         name = name,
         purpose = purpose,
         action = action,

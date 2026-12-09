@@ -270,8 +270,51 @@ function Presentation.WithProgress(text, current, required)
     return ("%s %d/%d"):format(text, current, required)
 end
 
+-- Tracker contacts describe a visit. The quest rows below them keep their
+-- own controls. A provider can identify a stop by its native group, or by
+-- a map and an exact point. An unlocated contact always starts a new visit.
+function Presentation.QuestContactHeading(label, identity, stop, x, y)
+    return {
+        text = label,
+        kind = "tip",
+        role = "heading",
+        colorRole = "npc",
+        status = "passive",
+        fullHeight = true,
+        hideActions = true,
+        contactID = identity,
+        contactStop = stop,
+        contactX = x,
+        contactY = y,
+    }
+end
+
+function Presentation.SameQuestContact(previous, heading)
+    return previous ~= nil and heading ~= nil and heading.contactID ~= nil and heading.contactStop ~= nil
+        and previous.contactID == heading.contactID and previous.contactStop == heading.contactStop
+        and previous.contactX == heading.contactX and previous.contactY == heading.contactY
+        and previous.text == heading.text
+end
+
+-- A targeting hint can name a different actor at the same location. Only
+-- promote a target when the guide's handoff instruction names it explicitly.
+function Presentation.IsQuestContactLine(line, action, name)
+    if type(line) ~= "string" or type(name) ~= "string" or action ~= "accept" and action ~= "turnin" then return false end
+    local text = Presentation.WithoutCoordinates(line)
+    return Presentation.SameText(text, "Talk to " .. name)
+        or Presentation.SameText(text, "Speak to " .. name)
+        or Presentation.SameText(text, (action == "accept" and "From " or "To ") .. name)
+end
+
 -- Group authored tips, automatic wrapping never creates additional tip units.
 -- Preserve all provider metadata, including checkbox/confirmation bindings.
+local function GuidanceLabel(tips)
+    for _, tip in ipairs(tips) do
+        if tip.purpose and tip.purpose ~= "tip" then return "(details)" end
+    end
+    return #tips == 1 and "(1 tip)" or string.format("(%d tips)", #tips)
+end
+
 function Presentation.GroupTipRows(groups)
     local rows = {}
     for _, group in ipairs(groups or {}) do
@@ -279,16 +322,28 @@ function Presentation.GroupTipRows(groups)
         local count = type(tips) == "table" and #tips or 0
         local row = {}
         for key, value in pairs(group) do if key ~= "tips" then row[key] = value end end
+        local inline = tips
         if count >= 3 then
-            row.text = string.format("%s (%d tips)", group.text, count)
-            row.tooltipTitle = group.text
-            row.tips = tips
-            row.useFullHeight = false
+            local required = 0
+            for _, tip in ipairs(tips) do
+                if tip.purpose == "instruction" then required = required + 1 end
+            end
+            if count - required >= 3 then
+                row.tips, inline = tips, nil
+                if required > 0 then
+                    row.tips, inline = {}, {}
+                    for _, entry in ipairs(tips) do
+                        local target = entry.purpose == "instruction" and inline or row.tips
+                        target[#target + 1] = entry
+                    end
+                end
+                row.text = group.text .. " " .. GuidanceLabel(row.tips)
+                row.tooltipTitle, row.useFullHeight = group.text, false
+            end
         end
+        if inline and #inline > 0 then row.inlineTips = inline end
         rows[#rows + 1] = row
-        if count < 3 then
-            for _, tip in ipairs(tips or {}) do rows[#rows + 1] = tip end
-        end
+        for _, tip in ipairs(inline or {}) do rows[#rows + 1] = tip end
     end
     return rows
 end
@@ -300,15 +355,89 @@ function Presentation.PromoteHeaderRow(rows, header)
     local first = rows and rows[1]
     if not first or not Presentation.SameText(first.tooltipTitle or first.text, header) then return rows end
     local body = {}
-    if first.tips and #first.tips > 0 then
+    local count = first.tips and #first.tips or 0
+    if count > 0 or first.hoverTips or first.resolveHover or first.tooltipID then
         body[1] = {
-            text = string.format("(%d tips)", #first.tips),
+            text = count > 0 and GuidanceLabel(first.tips) or "Step details",
             status = first.status,
             kind = "tip",
             tooltipTitle = header,
-            tips = first.tips
+            tips = first.tips,
+            hoverTips = first.hoverTips,
+            resolveHover = first.resolveHover,
+            hoverGoal = first.hoverGoal,
+            inlineTips = first.inlineTips,
+            promotedGuidance = true,
+            tooltipKind = first.tooltipKind,
+            tooltipID = first.tooltipID,
         }
     end
     for index = 2, #rows do body[#body + 1] = rows[index] end
     return body
+end
+
+-- ============================================================
+-- Viewer-only placement of optional guidance
+-- ============================================================
+--
+-- A goal explicitly owns its inline notes. Section-wide advice owns the
+-- block header. Several guides also use tip-styled rows for destinations,
+-- skill progress and contacts, style alone never makes a row optional.
+local inlineSetting = { tip = "inlineTips", warning = "inlineWarnings", reason = "inlineReasons" }
+local projectionCache = setmetatable({}, { __mode = "k" })
+
+function Presentation.ViewerRows(rows, settings)
+    if not rows or not settings then return rows end
+    local mask = (settings.inlineTips == false and 1 or 0) + (settings.inlineWarnings == false and 2 or 0)
+        + (settings.inlineReasons == false and 4 or 0)
+    if mask == 0 then return rows end
+    local cached = projectionCache[rows]
+    if cached and cached.mask == mask then return cached.rows or rows, cached.section end
+
+    local edits, section
+    local function Change(row, replacement)
+        edits = edits or {}
+        edits[row] = replacement
+    end
+    for _, row in ipairs(rows) do
+        if row.sectionGuidance and settings[inlineSetting[row.sectionGuidance]] == false then
+            section = section or {}
+            for _, tip in ipairs(row.tips or { row }) do section[#section + 1] = tip end
+            Change(row, false)
+        elseif row.inlineTips then
+            local hidden
+            for _, tip in ipairs(row.inlineTips) do
+                if settings[inlineSetting[tip.purpose or "tip"]] == false then
+                    hidden = hidden or {}
+                    hidden[#hidden + 1] = tip
+                    Change(tip, false)
+                end
+            end
+            if hidden then
+                local projected = {}
+                for k, v in pairs(row) do projected[k] = v end
+                projected.inlineTips = {}
+                for _, tip in ipairs(row.inlineTips) do
+                    if edits[tip] ~= false then projected.inlineTips[#projected.inlineTips + 1] = tip end
+                end
+                for _, tip in ipairs(row.tips or {}) do hidden[#hidden + 1] = tip end
+                projected.tips = hidden
+                projected.tooltipTitle = row.tooltipTitle or row.text
+                local label = GuidanceLabel(hidden)
+                projected.text = row.promotedGuidance and label or projected.tooltipTitle .. " " .. label
+                Change(row, projected)
+            end
+        end
+    end
+    local result
+    if edits then
+        result = {}
+        for _, row in ipairs(rows) do
+            if edits[row] ~= false then result[#result + 1] = edits[row] or row end
+        end
+        -- A note-only step can be the entire instruction.
+        if #result == 0 then result, section = nil, nil end
+    end
+    projectionCache[rows] = { mask = mask, rows = result, section = section }
+    return result or rows, section
 end

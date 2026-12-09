@@ -20,7 +20,33 @@ local function Manager()
     return mode and mode.FrameControlsManager
 end
 local function Navigation() return rawget(_G, "SmartNavigation") end
-local function Visible(frame) return frame and frame:IsVisible() end
+
+local function Public(value)
+    if not (issecretvalue and issecretvalue(value)) then return value end
+end
+
+-- Access can change while a menu is open or a guide is being redocked.
+-- Check the frame at the point of use, including each parent we visit.
+local function Accessible(frame)
+    frame = Public(frame)
+    if frame and Public(frame:CanBeAccessedInContext()) then return frame end
+end
+Pad.AccessibleFrame = Accessible
+
+local function Visible(frame) return Accessible(frame) and frame:IsVisible() end
+
+function Pad.ActiveFrame()
+    local nav = Navigation()
+    return nav and Accessible(nav:GetActiveFrame())
+end
+
+-- SmartNavigation reports selections from every window, including restricted
+-- trade inputs. Only AWP's own registered controls/windows need inspection.
+local function NativeControl()
+    local nav = Navigation()
+    local button = nav and Public(nav:GetCurrentButton())
+    if Pad.controls[button] or Pad.windows[button] then return button end
+end
 
 -- Capture only ownership/security metadata at UI transitions. No user text,
 -- native state writes, protected calls or per-frame tracing are involved.
@@ -59,7 +85,6 @@ function Pad.Available()
         and navigation.SetTargetButtonForFrame and navigation.RefreshButtonGroups and navigation.RegisterCallback
         and helper and helper.SetSecureValue
         and rawget(_G, "SmartNavigation_AddJumpNavigationOverride") and rawget(_G, "SMART_NAV_INPUT_DIRECTION")
-        and rawget(_G, "SmartNavigation_IsFrameIgnored")
 end
 
 function Pad.Enabled()
@@ -69,7 +94,8 @@ function Pad.Enabled()
 end
 
 function Pad.Within(frame, root)
-    while frame do
+    if not Accessible(root) then return false end
+    while Accessible(frame) do
         if frame == root then return true end
         frame = frame:GetParent()
     end
@@ -77,7 +103,7 @@ function Pad.Within(frame, root)
 end
 
 function Pad.Root(frame)
-    while frame do
+    while Accessible(frame) do
         if Pad.windows[frame] then return frame end
         frame = frame:GetParent()
     end
@@ -88,7 +114,7 @@ end
 -- caching it: docking, host switches and provider order can change at runtime.
 local function TrackerContainer(root)
     local window = root and Pad.windows[root]
-    local container = window and window.tracker and root.parentContainer
+    local container = window and window.tracker and Accessible(root) and root.parentContainer
     if container and Pad.Within(root, container) then return container end
 end
 
@@ -99,33 +125,56 @@ end
 
 local function VisualOwnership(frame)
     local current = frame
-    while current and not Pad.windows[current] do
+    while Accessible(current) and not Pad.windows[current] do
         if current._awpControllerVisualOnly then return current, true end
         if current._awpAppearanceOwner then return current._awpAppearanceOwner, frame ~= current._awpAppearanceInput end
         current = current:GetParent()
     end
 end
 
+-- Blizzard's SmartNavigation_IsFrameIgnored walks parents without checking
+-- access. Preserve its inherited and non-propagating flags at accessible hops.
+local function NavigationIgnored(frame)
+    local current = frame
+    while Accessible(current) do
+        if current.smartNavigationIgnoredDontPropagate == true then return current == frame end
+        if current.smartNavigationIgnored == true then return true end
+        local parent = current:GetParent()
+        if issecretvalue and issecretvalue(parent) then return true end
+        if not parent then return false end
+        current = parent
+    end
+    return true
+end
+
 function Pad.CanFocus(frame)
-    if not Visible(frame) or frame.IsEnabled and not frame:IsEnabled() then return false end
+    if NavigationIgnored(frame) or not frame:IsVisible() or frame.IsEnabled and not frame:IsEnabled() then return false end
     if not frame:IsRectValid() or frame:GetWidth() <= 0 or frame:GetHeight() <= 0 then return false end
-    if frame.smartNavigationIgnoredContainerFrame or rawget(_G, "SmartNavigation_IsFrameIgnored")(frame) then return false end
+    if frame.smartNavigationIgnoredContainerFrame then return false end
     if frame.GetEffectiveAlpha and frame:GetEffectiveAlpha() <= 0 then return false end
     local record = Pad.controls[frame]
     local owner, visualOnly
     if not record or record.visualOnly == nil then owner, visualOnly = VisualOwnership(frame) end
     if visualOnly then return false end
     owner = owner or record and record.controlOwner
-    if owner and owner.IsEnabled and not owner:IsEnabled() then return false end
+    if owner and (not Accessible(owner) or owner.IsEnabled and not owner:IsEnabled()) then return false end
     if record and record.disabled and record.disabled() then return false end
     return not (record and (record.ignore or record.visualOnly or record.container))
 end
 
 local function OwnsFocus(root, active)
     local manager = Manager()
-    if manager.isUIFocused == false then return false end
-    local owner = manager:GetActiveFrame()
-    return owner and (Pad.Within(root, owner) or Pad.Within(active, owner))
+    if manager.isUIFocused == false or not Pad.Within(root, active) then return false end
+    local owner = Public(manager:GetActiveFrame())
+    return owner == active or Pad.Within(root, owner)
+end
+
+function Pad.CurrentSelection()
+    local button = NativeControl()
+    local root = Pad.Root(button)
+    if not Visible(root) then return end
+    local active = Pad.ActiveFrame()
+    if OwnsFocus(root, active) then return button, root, active end
 end
 
 local function Label(frame)
@@ -166,8 +215,8 @@ local function RestoreControl(frame, record)
 end
 
 function Pad.RegisterControl(frame, options)
-    if not frame then return end
     if not NS.IsWoWForever or not NS.IsWoWForever() then return end
+    if not Accessible(frame) then return end
     local record = Pad.controls[frame] or {}
     Pad.controls[frame] = record
     for key, value in pairs(options or {}) do record[key] = value end
@@ -181,7 +230,11 @@ function Pad.RegisterControl(frame, options)
         if not record.stateObserved and not record.visualOnly and not record.container then
             record.stateObserved = true
             local function StateChanged()
-                if Pad.Enabled() and not Combat() then Pad.RegisterControl(frame) end
+                if not Pad.Enabled() then return end
+                if Combat() then
+                    Pad.Request(frame); return
+                end
+                Pad.RegisterControl(frame)
                 Pad.Request(Pad.Root(frame))
             end
             for _, event in ipairs({ "OnEnable", "OnDisable" }) do
@@ -191,10 +244,11 @@ function Pad.RegisterControl(frame, options)
         local owner = record.controlOwner
         if record.nativeAction then ControlFlag(frame, record, "smartNavigationIgnored", false) end
         local excluded = record.ignore or record.visualOnly or record.container
-            or frame.IsEnabled and not frame:IsEnabled() or owner and owner.IsEnabled and not owner:IsEnabled()
+            or frame.IsEnabled and not frame:IsEnabled() or
+            owner and (not Accessible(owner) or owner.IsEnabled and not owner:IsEnabled())
             or record.disabled and record.disabled() or not frame:IsRectValid() or frame:GetWidth() <= 0 or
             frame:GetHeight() <= 0
-            or rawget(_G, "SmartNavigation_IsFrameIgnored")(frame)
+            or NavigationIgnored(frame)
         if not record.navigationInstalled and not excluded then
             record.navigationInstalled = true
             for _, direction in ipairs(directions) do
@@ -230,9 +284,9 @@ end
 local function Collect(root, result, path, visualOwner, visualInput)
     local children = { root:GetChildren() }
     for index, child in ipairs(children) do
-        local id = path .. "/" .. index
-        local record = Pad.controls[child]
-        if not child._awpControllerScrollInfrastructure then
+        if Accessible(child) and not child._awpControllerScrollInfrastructure then
+            local id = path .. "/" .. index
+            local record = Pad.controls[child]
             local owner, input = visualOwner, visualInput
             if child._awpControllerVisualOnly then owner, input = child, nil end
             if child._awpAppearanceOwner then owner, input = child._awpAppearanceOwner, child._awpAppearanceInput end
@@ -278,8 +332,8 @@ end
 
 function Pad.Reveal(frame, root)
     local tracker = TrackerContainer(root)
-    local scroll = frame:GetParent()
-    while scroll do
+    local scroll = Accessible(frame) and frame:GetParent()
+    while Accessible(scroll) do
         if scroll:IsObjectType("ScrollFrame") and scroll.GetVerticalScroll then
             local scale, viewScale = frame:GetEffectiveScale(), scroll:GetEffectiveScale()
             local top, bottom = frame:GetTop(), frame:GetBottom()
@@ -309,11 +363,14 @@ function Pad.Reveal(frame, root)
 end
 
 function Pad.Select(frame, root)
-    root = root or Pad.Root(frame)
-    if not Pad.Enabled() or Combat() or not root or not Pad.CanFocus(frame) then return false end
-    local active = Navigation():GetActiveFrame()
-    if not Pad.Within(frame, active) or not OwnsFocus(root, active) then return false end
-    Pad.Reveal(frame, root)
+    if not Pad.Enabled() or Combat() then return false end
+    local window = Pad.Root(frame)
+    if not window or not Pad.CanFocus(frame) then return false end
+    if root and root ~= window and not Pad.Within(window, root) then return false end
+    local active = Pad.ActiveFrame()
+    if not OwnsFocus(window, active) then return false end
+    if not Pad.controls[frame] then Pad.RegisterControl(frame) end
+    Pad.Reveal(frame, window)
     Navigation():SetTargetButtonForFrame(active, frame)
     return true
 end
@@ -371,8 +428,8 @@ function Pad.Navigate(source, direction)
     local record, root = Pad.controls[source], Pad.Root(source)
     local window = root and Pad.windows[root]
     if not window then return end
-    local active = Navigation():GetActiveFrame()
-    if not Pad.Within(root, active) or not OwnsFocus(root, active) then return end
+    local active = Pad.ActiveFrame()
+    if not OwnsFocus(root, active) then return end
     if pending[root] then
         pending[root] = nil; Pad.Rebuild(root)
     end
@@ -449,15 +506,15 @@ end
 
 function Pad.Rebuild(root)
     local window = Pad.windows[root]
-    if not window or not Pad.Enabled() or Combat() then return end
+    if not window or not Pad.Enabled() or Combat() or not Accessible(root) then return end
     local before, id, index = Pad.focus, Pad.focusID, Pad.focusIndex or 1
     local controls = {}
     Collect(root, controls, "")
     window.controls = controls
-    local active = Navigation():GetActiveFrame()
-    if not Pad.modalActive and active and Pad.Within(root, active) and OwnsFocus(root, active) then
+    local active = Pad.ActiveFrame()
+    if not Pad.modalActive and OwnsFocus(root, active) then
         Navigation():RefreshButtonGroups(active)
-        local native = Navigation():GetCurrentButton()
+        local native = NativeControl()
         -- Native scans can already have selected an obsolete skin child. Use
         -- the native selection, not only our last observed focus, to repair it.
         if native and Pad.Root(native) == root and not Pad.CanFocus(native) then
@@ -503,7 +560,7 @@ function Pad.Request(root)
             end
         end
         queued = false
-        Pad.Observe()
+        Pad.Observe(work)
         if next(pending) then Pad.Request() end
     end)
 end
@@ -532,7 +589,7 @@ local function Hint(root)
 end
 
 local function HintHeight(root, height)
-    if not root or root._awpControllerHintHeight == height then return end
+    if not Accessible(root) or root._awpControllerHintHeight == height then return end
     root._awpControllerHintHeight = height
     if root._awpSetControllerHintHeight then
         root._awpSetControllerHintHeight(height)
@@ -577,13 +634,13 @@ function Pad.UpdateHints()
     local window = Pad.windows[root]
     -- A host pass may finish after another native selection. Leave the last
     -- complete presentation intact until the new selection is reconciled.
-    if window and window.hintLayout and (Navigation():GetCurrentButton() ~= focus or record.id ~= Pad.focusID) then return end
+    if NativeControl() ~= focus or record.id ~= Pad.focusID or not Accessible(root) then return end
     local width = math.max(100, root:GetWidth() - 12)
     local tracker = Pad.windows[root] and Pad.windows[root].tracker
-    local navRoot = Navigation():GetActiveFrame()
-    local nativeFooter = navRoot and navRoot.gamepadFooter
+    local navRoot = Pad.ActiveFrame()
+    local nativeFooter = tracker and Pad.Within(root, navRoot) and Accessible(navRoot.gamepadFooter)
     local nativeLegend = nativeFooter and nativeFooter.inputLegend
-    local nativeHints = tracker and nativeLegend and nativeLegend:IsVisible()
+    local nativeHints = tracker and Visible(nativeLegend)
     if tracker and not nativeHints then
         local viewer = NS.Internal.GuideTrackerViewer
         local daylight = viewer and viewer.DaylightHost
@@ -671,13 +728,14 @@ end
 
 function Pad.RefreshBindings()
     if Combat() or Pad.modalActive then return end
+    if Pad.focus then
+        local button, root = Pad.CurrentSelection()
+        if button ~= Pad.focus or root ~= Pad.focusRoot or not Pad.CanFocus(button) then
+            Pad.ClearFocus(); return
+        end
+    end
     local router = EnsureRouter()
     if not router then return end
-    local navigation = Navigation()
-    if Pad.focus and (navigation:GetCurrentButton() ~= Pad.focus or not Pad.CanFocus(Pad.focus)
-            or not OwnsFocus(Pad.focusRoot, navigation:GetActiveFrame())) then
-        Pad.ClearFocus(); return
-    end
     local record = Pad.controls[Pad.focus]
     local more, back = MoreAvailable(Pad.focus, record) and true or nil, Pad.adjusting and true or nil
     local active = Pad.Enabled() and Pad.focusRoot and Pad.focus and true or false
@@ -701,6 +759,7 @@ end
 
 local observedNavigation = setmetatable({}, { __mode = "k" })
 function Pad.InvalidateBindings()
+    if Pad.modalActive or Combat() then return end
     Pad.bindingsDirty = true
     Pad.Request()
 end
@@ -713,15 +772,16 @@ function Pad.ObserveNavigationBindings()
     -- Native D-pad movement selects internally, bypassing SetTargetButtonForFrame.
     -- Callbacks only enqueue work: publish after native selection/stack changes.
     navigation:RegisterCallback("SelectedButtonUpdated", Pad.InvalidateBindings, Pad)
-    navigation:RegisterCallback("SelectedButtonEnabledStateChanged", function()
-        Pad.Request(Pad.Root(navigation:GetCurrentButton()))
-    end, Pad)
+    -- Registered controls request their own window rebuild on enable/disable.
+    -- The global notification only needs to reconcile the final selection.
+    navigation:RegisterCallback("SelectedButtonEnabledStateChanged", Pad.InvalidateBindings, Pad)
     hooksecurefunc(navigation, "RefreshButtonGroups", Pad.InvalidateBindings)
 end
 
 function Pad.ClearFocus()
     HintHeight(Pad.focusRoot, 0)
-    if Pad.adjusting then
+    if Pad.focus and Pad.OnFocus then Pad.OnFocus(nil, nil) end
+    if Accessible(Pad.adjusting) then
         local record = Pad.controls[Pad.adjusting]
         if record and record.cancel then record.cancel() end
     end
@@ -732,20 +792,21 @@ function Pad.ClearFocus()
     if Pad.hint then Pad.hint:Hide() end
 end
 
-function Pad.Observe()
+function Pad.Observe(rebuilt)
     if Pad.modalActive then return end
     if not Pad.Enabled() or Combat() then
         Pad.ClearFocus(); return
     end
-    local navigation = Navigation()
-    local button = navigation:GetCurrentButton()
-    local root = button and Pad.Root(button)
-    local active = navigation:GetActiveFrame()
-    if not root or not Visible(root) or not Pad.Within(root, active) and active ~= root or not OwnsFocus(root, active) then
-        Pad.ClearFocus(); return
+    local button, root, active = Pad.CurrentSelection()
+    if not button then
+        if Pad.focus then Pad.ClearFocus() else Pad.bindingsDirty = nil end
+        return
     end
     if not Pad.CanFocus(button) then
-        Pad.Request(root); return
+        -- A rebuild already tried to replace this selection. Wait for a real
+        -- control/selection change if the window has no eligible replacement.
+        if rebuilt and rebuilt[root] then Pad.ClearFocus() else Pad.Request(root) end
+        return
     end
     local selected = Pad.controls[button]
     if button == Pad.focus and root == Pad.focusRoot and selected and selected.id == Pad.focusID then
@@ -768,9 +829,12 @@ function Pad.Observe()
     end
     Pad.contextButton, Pad.contextLabel = nil, nil
     if Pad.OnFocus then Pad.OnFocus(button, record) end
-    local scroll = button:GetParent()
+    local scroll = Accessible(button:GetParent())
     local tracker = TrackerContainer(root)
-    while scroll and (scroll ~= root or tracker) and not scroll:IsObjectType("ScrollFrame") do scroll = scroll:GetParent() end
+    while scroll and (scroll ~= root or tracker) and not scroll:IsObjectType("ScrollFrame") do
+        scroll = Accessible(scroll:GetParent())
+    end
+    local navigation = Navigation()
     if navigation.SetScrollFrameForFrame then navigation:SetScrollFrameForFrame(active, scroll ~= root and scroll or nil) end
     Pad.RefreshBindings()
     -- Transfer the one visible footer without hiding it or publishing an empty
@@ -798,7 +862,7 @@ end
 function Pad.TransferTracker(source, target, selection)
     if not SameTracker(source, target) or not Visible(target) or not Pad.Enabled() or Combat() then return false end
     local previous = Pad.windows[source]
-    local oldFocus = Navigation():GetCurrentButton()
+    local oldFocus = NativeControl()
     handoff = true
     if Pad.windows[target].listed then Pad.Leaving(target) end
     -- Keep a native window registered during ordinary root replacement. Popup
@@ -830,7 +894,7 @@ function Pad.Enter(root, selection, previous)
         and Pad.windows[Pad.focusRoot].listed then
         return Pad.TransferTracker(Pad.focusRoot, root, selection)
     end
-    if window.listed and not Pad.Within(root, Navigation():GetActiveFrame()) then Pad.Leaving(root) end
+    if window.listed and not Pad.Within(root, Pad.ActiveFrame()) then Pad.Leaving(root) end
     if not window.listed then
         if previous then
             window.opener, window.openerRoot, window.openerID, window.openerIndex = previous.opener, previous.openerRoot,
@@ -860,8 +924,7 @@ function Pad.EnterGuide(root)
     local window = Pad.windows[root]
     if not window or not Pad.Enabled() or Combat() or Pad.modalActive or not Visible(root) then return false end
 
-    local navigation = Navigation()
-    local active = navigation:GetActiveFrame()
+    local active = Pad.ActiveFrame()
     local container = TrackerContainer(root)
     if not container or not Pad.Within(container, active) or not OwnsFocus(root, active) then
         return Pad.Enter(root)
@@ -869,7 +932,7 @@ function Pad.EnterGuide(root)
 
     -- A focused host already owns this guide's controls. Keep that context so
     -- the D-pad and Back still belong to the whole tracker.
-    local selected = navigation:GetCurrentButton()
+    local selected = NativeControl()
     if Pad.Root(selected) == root and Pad.CanFocus(selected) then return true end
 
     if pending[root] or not window.controls then
@@ -983,7 +1046,7 @@ function Pad.Refresh()
         Pad.ClearFocus()
         if not Combat() and Pad.Available() then
             for frame, record in pairs(Pad.controls) do
-                if record.flagsApplied then RestoreControl(frame, record) end
+                if record.flagsApplied and Accessible(frame) then RestoreControl(frame, record) end
             end
         end
     else
@@ -998,7 +1061,7 @@ function Pad.Refresh()
             end
         end
         local nativeOwner = Manager():GetActiveFrame()
-        if not nativeOwner or Pad.windows[nativeOwner] then
+        if not (issecretvalue and issecretvalue(nativeOwner)) and (not nativeOwner or Pad.windows[nativeOwner]) then
             local resume = Pad.resumeRoot
             if resume and Visible(resume) then
                 Pad.Enter(resume)
@@ -1013,14 +1076,14 @@ function Pad.Refresh()
 end
 
 function Pad.Diagnostics()
-    local root = Pad.focusRoot
+    local root = Accessible(Pad.focusRoot)
     NS.Msg("[CONTROLLER]", "available=" .. tostring(Pad.Available() and true or false),
         "enabled=" .. tostring(Pad.Enabled() and true or false),
-        "root=" .. tostring(root and root:GetName()), "control=" .. tostring(Pad.focusID),
+        "root=" .. tostring(root and Public(root:GetName())), "control=" .. tostring(Pad.focusID),
         "adjusting=" .. tostring(Pad.adjusting ~= nil))
     local manager, navigation = Manager(), Navigation()
-    local nativeRoot = navigation and navigation:GetActiveFrame()
-    NS.Msg("[CONTROLLER]", "nativeRoot=" .. tostring(nativeRoot and nativeRoot:GetName()),
+    local nativeRoot = Pad.ActiveFrame()
+    NS.Msg("[CONTROLLER]", "nativeRoot=" .. tostring(nativeRoot and Public(nativeRoot:GetName())),
         "rightStick=" .. tostring(GetBindingAction("PADRSTICK", true)))
     local checks = {
         { "FrameControlsManager",        manager,                                   { "GetActiveFrame", "FrameShown", "FrameHidden", "HandlePopupShown", "HandlePopupHide" } },

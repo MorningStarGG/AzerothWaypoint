@@ -187,11 +187,36 @@ local INTEGRATIONS = {
         url = "https://www.curseforge.com/wow/addons/questierouter",
         summary = "Follow dynamically ordered quest tasks on Forever instead of traditional linear guide steps.",
         bullets = {
-            "Choose an eligible task, return to automatic ordering or use the native task menu to skip quests.",
+            "Choose an eligible task, return to automatic ordering, or skip and restore quests from the Tracker Viewer.",
             "The optional Tracker Viewer shows individual quest objectives and completed-quest progress, with up to 14 visible tasks and an optional zone banner.",
             "Switch between up to six recently used guides.",
             "Hide the original guide window without stopping guide progress.",
             "Use your chosen AWP travel planner, including QuestieRouter itself.",
+        },
+    },
+    {
+        category = "Guide Addons",
+        name = "AuroraGuide",
+        foreverOnly = true,
+        addons = { "AuroraGuide" },
+        summary = "Follow AuroraGuide's leveling recommendations with your selected AWP travel planner.",
+        bullets = {
+            "AuroraGuide requires the QuestieDB addon to work.",
+            "Pin a recommended quest or open the leveling plan from Tracker Viewer. Supported quest items and targets appear in Guide Actions.",
+            "Review the AuroraGuide arrow, automatic waypoints and tracker visibility in AWP's Navigation Compatibility.",
+        },
+    },
+    {
+        category = "Guide Addons",
+        name = "Beeline",
+        foreverOnly = true,
+        addons = { "Beeline" },
+        url = "https://www.curseforge.com/wow/addons/beeline-leveling-guide",
+        summary = "Follow Beeline's adaptive leveling routes on Forever with your chosen AWP travel planner.",
+        bullets = {
+            "View the current step, upcoming objectives, progress and supported quest-item and target actions in Tracker Viewer.",
+            "While AWP routing is enabled, Beeline pauses its own flight automation and Shortest Path delegation.",
+            "Use Beeline's own route browser to choose a leveling route, zone or side trip. Use /awp beeline help for guide commands.",
         },
     },
     {

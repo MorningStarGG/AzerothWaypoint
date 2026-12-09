@@ -15,14 +15,22 @@ _G.InCombatLockdown = function() return combat end
 _G.CreateFrame = function()
     local f = { scripts = {} }
     function f:SetScript(k, v) self.scripts[k] = v end
+
     function f:RegisterEvent() end
+
     function f:Show() self.shown = true end
+
     function f:Hide() self.shown = false end
+
     frames[#frames + 1] = f; return f
 end
-_G.C_Item = { GetItemInfoInstant = function() return nil, nil, nil, "" end,
-    GetItemCount = function() return 1 end, GetItemCooldown = function() return 0, 0 end,
-    GetItemNameByID = function() return "Teleport item" end, IsEquippedItem = function() return false end }
+_G.C_Item = {
+    GetItemInfoInstant = function() return nil, nil, nil, "" end,
+    GetItemCount = function() return 1 end,
+    GetItemCooldown = function() return 0, 0 end,
+    GetItemNameByID = function() return "Teleport item" end,
+    IsEquippedItem = function() return false end
+}
 _G.C_Spell = { GetSpellName = function() return "Teleport" end, GetSpellCooldown = function() return { startTime = 0, duration = 0 } end }
 _G.C_SpellBook = { FindSpellBookSlotForSpell = function() return 1 end }
 _G.C_QuestLog = { IsQuestFlaggedCompleted = function() return false end }
@@ -35,10 +43,15 @@ _G.PlayerHasToy = function() return false end
 _G.DGV_USETAXISYSTEM = 1
 _G.DugisGuideUser = {}
 local enabled = true
-local dugi = { Modules = {}, UserSetting = function() return enabled end, UiMapId2Floor = function() return 0 end,
+local dugi = {
+    Modules = {},
+    UserSetting = function() return enabled end,
+    UiMapId2Floor = function() return 0 end,
     GetPlayerMapPositionDisruptive = function() return 1, 0, .1, .2 end,
-    UnpackXY = function() return .8, .9 end, GetMapNameFromID = function(_, id) return "Map " .. id end,
-    GetFlightMasterName = function() return "Flight destination" end }
+    UnpackXY = function() return .8, .9 end,
+    GetMapNameFromID = function(_, id) return "Map " .. id end,
+    GetFlightMasterName = function() return "Flight destination" end
+}
 _G.DugisGuideViewer = dugi
 local pooled = {}
 local methods = {}
@@ -46,10 +59,22 @@ function methods:BindToAutoroutineLifetime(dispose)
     if dugi.currentAutoroutine then dugi.currentAutoroutine.boundObjects[self] = dispose end
     return self
 end
-function methods:SetList(...) for k in pairs(self) do self[k] = nil end; for i = 1, select("#", ...) do self[i] = select(i, ...) end end
+
+function methods:TryReleaseLifetime()
+    if dugi.currentAutoroutine then dugi.currentAutoroutine.boundObjects[self] = nil end
+    return self
+end
+
+function methods:SetList(...)
+    for k in pairs(self) do self[k] = nil end; for i = 1, select("#", ...) do self[i] = select(i, ...) end
+end
+
 function methods:Unpack() return unpack(self) end
+
 function methods:Length() return #self end
+
 function methods:Insert(value) self[#self + 1] = value end
+
 dugi.GetCreateTable = function(...)
     local t = setmetatable({ ... }, { __index = methods }); pooled[t] = true; allocated = allocated + 1; return t
 end
@@ -59,27 +84,37 @@ dugi.tPool = function(t)
     if dugi.currentAutoroutine then dugi.currentAutoroutine.boundObjects[t] = nil end
 end
 function dugi:AddRouteWaypoint(_map, _floor, _x, _y, _title, _cue) publications = publications + 1 end
+
 local builders = {}
 for _, name in ipairs({ "Character", "FlightMaster", "FlightHop", "BoundTeleport", "UnboundTeleport", "ZenPilgrimageReturn",
     "FlightMasterWhistle", "StaticPortals", "LocalPortals", "InstancePortals", "InstanceExit", "Boats" }) do builders[name] = {} end
-function builders.Character:AddWaypoint(route) return dugi:AddRouteWaypoint(route.map or 2, 0, route.x or .8, route.y or .9) end
+function builders.Character:AddWaypoint(route)
+    return dugi:AddRouteWaypoint(route.map or 2, 0, route.x or .8,
+        route.y or .9)
+end
+
 builders.UnboundTeleport.Build = function(...) end
 local taxi = { RouteBuilders = builders }
 dugi.Modules.Taxi = taxi
 dugi.Modules.TaxiData = { GetFullData = function() return { [1] = { [11] = {}, [22] = { m = 2, f = 0, coord = 1 } } } end }
 local requests, validators = {}, {}
-local NS = { State = { routing = {} }, IsRoutingEnabled = function() return routing end,
+local NS = {
+    State = { routing = {} },
+    IsRoutingEnabled = function() return routing end,
     IsAddonLoaded = function(name) return name == "DugisGuideViewerZ" end,
     GetActiveAuthorityRecord = function() return activeRecord end,
-    GetPlayerMapPosition = function() return 1, .1, .2 end, GetPlayerMapID = function() return 1 end,
-    GetWorldPositionFromMapCoords = function(_, x, y) return 1, x*1000, y*1000 end,
+    GetPlayerMapPosition = function() return 1, .1, .2 end,
+    GetPlayerMapID = function() return 1 end,
+    GetWorldPositionFromMapCoords = function(_, x, y) return 1, x * 1000, y * 1000 end,
     RegisterRouteBackendStateValidator = function(id, fn) validators[id] = fn end,
     RequestRouteBackendStateValidation = function(...) requests[#requests + 1] = { ... } end,
-    RecomputeCarrier = function() end, GetPlayerWaypointDistance = function() return 0 end,
+    RecomputeCarrier = function() end,
+    GetPlayerWaypointDistance = function() return 0 end,
     AdvanceActiveRouteLeg = function() return true end,
     AcceptBackendPlan = function(record, _, legs, reason)
         accepted = accepted + 1; record.legs, record.currentLeg, record.reason = legs, legs[1], reason
-    end }
+    end
+}
 _G.AzerothWaypointNS = NS
 local mode, kind, itemRoute, spellRoute = "route", "Character", nil, nil
 local function route(name)
@@ -88,12 +123,16 @@ end
 local function walk() return route("Character") end
 local function original(self, parent, m1, f1, x1, y1, m2, f2, x2, y2, ...)
     local temp = dugi.GetCreateTable()
-    if mode == "no_path" then dugi.tPool(temp); return nil end
+    if mode == "no_path" then
+        dugi.tPool(temp); return nil
+    end
     if mode == "yield" then coroutine.yield() end
     if mode == "error" then error("fixture error") end
     if mode == "timeout" then while true do coroutine.yield() end end
     if mode == "entries" then
-        if parent then dugi.tPool(temp); return nil end
+        if parent then
+            dugi.tPool(temp); return nil
+        end
         for i = 1, 20001 do self:GetBestRoute(temp, m1, f1, x1 + i, y1, m2, f2, x2, y2) end
     end
     if mode == "unusable_item" then
@@ -107,8 +146,10 @@ local function original(self, parent, m1, f1, x1, y1, m2, f2, x2, y2, ...)
     local t = route(kind)
     if kind == "Character" then return t end
     t.m, t.f, t.x, t.y = 2, 0, .8, .9
-    if kind == "FlightMaster" then t[1], t[2], t.c, t.headId, t.tailId = walk(), walk(), 1, 11, 22
-    elseif kind == "FlightHop" then t.m2, t.f2, t.x2, t.y2 = 2, 0, .8, .9
+    if kind == "FlightMaster" then
+        t[1], t[2], t.c, t.headId, t.tailId = walk(), walk(), 1, 11, 22
+    elseif kind == "FlightHop" then
+        t.m2, t.f2, t.x2, t.y2 = 2, 0, .8, .9
     elseif kind == "BoundTeleport" or kind == "UnboundTeleport" or kind == "ZenPilgrimageReturn" or kind == "FlightMasterWhistle" then
         t.spell, t.item, t.tail = not itemRoute and (spellRoute or 556) or nil, itemRoute, walk()
     else
@@ -137,7 +178,18 @@ dugi.SetSmartWaypoint = function(_, m, f, x, y, _, om, of, ox, oy)
 end
 assert(loadfile("bridge/routing/shared.lua"))()
 assert(loadfile("tests/route_cleanup_fixture.lua"))()
-assert(loadfile("bridge/routing/backends/dugi.lua"))()
+-- Preserve the worker's original traceback when an installed module changes.
+local nativeError
+local backendEnv = setmetatable({
+    coroutine = setmetatable({
+        resume = function(thread, ...)
+            local ok, result = coroutine.resume(thread, ...)
+            if not ok then nativeError = debug.traceback(thread, tostring(result)) end
+            return ok, result
+        end
+    }, { __index = coroutine })
+}, { __index = _G })
+setfenv(assert(loadfile("bridge/routing/backends/dugi.lua")), backendEnv)()
 local plannerFixture = assert(loadfile("tests/planner_attempt_fixture.lua"))().Install(NS.RoutingBackend_Dugi)
 local backend = NS.RoutingBackend_Dugi; backend.Initialize()
 local f = frames[1]
@@ -172,7 +224,11 @@ for _, flavor in ipairs({ "retail", "forever" }) do
     kind, mode = "LocalPortals", "sanctum_" .. flavor
     local record = start(); tick()
     local portal
-    for _, leg in ipairs(record.legs) do if leg.kind == "portal" then portal = leg; break end end
+    for _, leg in ipairs(record.legs) do
+        if leg.kind == "portal" then
+            portal = leg; break
+        end
+    end
     if flavor == "retail" then
         check(portal and portal.mapID == 84 and portal.sanctumDeparture == "inside",
             "Dugi omitted the Retail portal's known interior origin")
@@ -188,7 +244,8 @@ mode = "route"
 -- world coordinates. Only numerical identity may remove its final walk.
 do
     local add = builders.Character.AddWaypoint
-    local project = replaceMethod(NS, "GetWorldPositionFromMapCoords", function(_, x,y) return 1, x*10000, y*10000 end)
+    local project = replaceMethod(NS, "GetWorldPositionFromMapCoords",
+        function(_, x, y) return 1, x * 10000, y * 10000 end)
     local offset, cue = 0.00000153608322, nil
     replaceMethod(builders.Character, "AddWaypoint", function()
         return dugi:AddRouteWaypoint(2, 0, .8, .9 + offset, "Follow the path", cue)
@@ -205,7 +262,7 @@ do
     record = start(); tick()
     check(#record.legs == 2 and record.legs[1].dugiCue == "upstairs", "Dugi discarded a required stair instruction")
     assert(loadfile("integrations/guides/presentation.lua"))()
-    check(NS.Internal.RouteWalkingPresentation.Resolve(record,record.legs[1]).title=="Go upstairs",
+    check(NS.Internal.RouteWalkingPresentation.Resolve(record, record.legs[1]).title == "Go upstairs",
         "Shared walking presentation replaced Dugi's native stair cue")
     builders.Character.AddWaypoint, NS.GetWorldPositionFromMapCoords = add, project
 end
@@ -230,11 +287,11 @@ do
         return true
     end
     backend.PollNavigationLeg(record, true, 2, .4, .2)
-    dofile("tests/walking_corner_replay.lua")(function(x,y)
+    dofile("tests/walking_corner_replay.lua")(function(x, y)
         now = now + .21
-        backend.PollNavigationLeg(record, true, 2, .4+x/1000, .2+y/1000)
+        backend.PollNavigationLeg(record, true, 2, .4 + x / 1000, .2 + y / 1000)
     end, record)
-    for _, barrier in ipairs({"upstairs", "map", "floor"}) do
+    for _, barrier in ipairs({ "upstairs", "map", "floor" }) do
         middleCue = barrier == "upstairs" and barrier or nil
         middleFloor = barrier == "floor" and 1 or 0
         middleMap = barrier == "map" and 1 or 2
@@ -292,7 +349,8 @@ for _, failure in ipairs({ "error", "depth", "timeout" }) do
 end
 profilerRunning = false
 mode = "entries"; r = start(); tick(1)
-check(r._fixtureResult.reason == "dugi_entry_limit" and next(pooled) == nil, "Query-entry budget failed to dispose the request")
+check(r._fixtureResult.reason == "dugi_entry_limit" and next(pooled) == nil,
+    "Query-entry budget failed to dispose the request")
 profilerRunning = true
 mode = "yield"; r = start(); tick(1); backend.Clear(r)
 check(next(pooled) == nil, "Cancellation leaked owned objects")
@@ -301,7 +359,8 @@ combat = true; tick(1)
 check(accepted == before and next(pooled) == nil, "Combat transition retained the old search")
 tick(200)
 check(accepted == before + 1 and r.reason == "dugi_plan" and next(pooled) == nil, "Combat search did not finish")
-combat, mode = false, "route"; f.scripts.OnEvent(f, "PLAYER_REGEN_ENABLED"); backend.PlanRoute(r, 2, .8, .9, "Exact quest"); tick()
+combat, mode = false, "route"; f.scripts.OnEvent(f, "PLAYER_REGEN_ENABLED"); backend.PlanRoute(r, 2, .8, .9,
+    "Exact quest"); tick()
 check(r.reason == "dugi_plan", "Post-combat restart missing")
 combat = true
 local pending = { mapID = 2, x = .8, y = .9 }
@@ -309,14 +368,14 @@ NS.State.routing.pendingManualAuthority = pending
 backend.PlanRoute(pending, 2, .8, .9, "Pending manual")
 tick(200)
 check(pending.reason == "dugi_plan", "Pending manual route was not accepted during combat")
-check(backend.PollNavigationLeg({currentLeg = {dugiArrival = {mapID = 2, x = .8, y = .9}}}),
+check(backend.PollNavigationLeg({ currentLeg = { dugiArrival = { mapID = 2, x = .8, y = .9 } } }),
     "Combat prevented an observed transport arrival")
 NS.State.routing.pendingManualAuthority = nil
 mode = "no_path"; r = start(); tick()
 check(r._fixtureResult.status == "deferred" and r._fixtureResult.reason == "combat", "Missing combat path was discarded")
 mode = "route"
 combat = true
-r = {target = {mapID = 2, x = .8, y = .9}}
+r = { target = { mapID = 2, x = .8, y = .9 } }
 activeRecord = r
 backend.PlanRoute(r, 2, .8, .9, "Replaced")
 r.target.x = .3
@@ -324,37 +383,61 @@ combat = false; f.scripts.OnEvent(f, "PLAYER_REGEN_ENABLED"); tick(200)
 check(r.reason ~= "dugi_plan", "Stale combat destination was restarted")
 mode = "yield"; r = start(); tick(1); activeRecord = {}; tick()
 check(next(pooled) == nil, "Stale authority leaked allocations")
-mode, enabled = "route", false; r = start(); check(r._fixtureResult.mode == "intentional_direct", "Master setting ignored")
+mode, enabled = "route", false; r = start(); check(r._fixtureResult.mode == "intentional_direct",
+    "Master setting ignored")
 enabled = true
 local beforeAlloc = allocated
-check(taxi:GetBestRoute(nil, 1, 0, .1, .2, 2, 0, .8, .9) == nil and allocated == beforeAlloc, "Foreign call entered planner")
+check(taxi:GetBestRoute(nil, 1, 0, .1, .2, 2, 0, .8, .9) == nil and allocated == beforeAlloc,
+    "Foreign call entered planner")
 -- Native caller execution remains a direct yielding Lua call when routing is off.
 routing = false; mode = "yield"
-local thread = coroutine.create(function() local t = taxi:GetBestRoute(nil, 1, 0, .1, .2, 2, 0, .8, .9); dugi.tPool(t) end)
+local thread = coroutine.create(function()
+    local t = taxi:GetBestRoute(nil, 1, 0, .1, .2, 2, 0, .8, .9); dugi.tPool(t)
+end)
 check(coroutine.resume(thread), "Native yield wrapped in a C boundary")
 check(coroutine.resume(thread), "Native resume failed")
 check(next(pooled) == nil and dugi.currentAutoroutine == nil, "Foreign call ownership contaminated")
-print("Dugi backend: typed routes, exact destination, pool ownership, cycles, budgets, failures, cancellation and combat passed")
+print(
+    "Dugi backend: typed routes, exact destination, pool ownership, cycles, budgets, failures, cancellation and combat passed")
 
 -- Exercise the installed implementations, not just the simulated route tree.
 for _, client in ipairs({ "retail", "forever" }) do
     local path = NativePath(client, "DugisGuideViewerZ/Taxi.lua")
-    local file = assert(io.open(path, "rb")); local source = file:read("*a"):gsub("\r\n", "\n"); file:close()
-    local function extract(first, following, expression, environment)
-        local a = assert(source:find(first, 1, true)); local b = assert(source:find(following, a + #first, true))
-        local chunk = assert(loadstring(source:sub(a, b - 1) .. "\nreturn " .. expression))
-        setfenv(chunk, environment); return chunk()
-    end
-    local environment = setmetatable({ DGV = dugi, Taxi = taxi, RouteBuilders = builders,
-        order = { "StaticPortals", "Character" }, routeStackDefaultLimit = 6,
-        GetCreateTable = function(...) return dugi.GetCreateTable(...):BindToAutoroutineLifetime(dugi.tPool) end,
+    local function noop() end
+    local widget = setmetatable({}, { __index = function() return noop end })
+    local bar = setmetatable({ BorderMid = widget, BorderRight = widget, BorderLeft = widget, Label = widget },
+        getmetatable(widget))
+    local environment = setmetatable({
+        DugisLocals = {},
+        LibStub = function() return { GetReverseLookupTable = function() return {} end } end,
+        CreateFrame = function() return setmetatable({ Bar = bar }, getmetatable(widget)) end,
+        GetAchievementInfo = noop,
+        hooksecurefunc = noop,
+        StaticPopupDialogs = { CONFIRM_BINDER = {} },
         tContains = function(t, item) for _, value in ipairs(t) do if value == item then return true end end end,
-        tPool = dugi.tPool, PoolRoute = dugi.tPool, IsBest = function() return false end,
-        CheckEncapsulatedZones = function(_, ...) return ... end,
-        YieldAutoroutine = function() coroutine.yield() end,
-        SetExtraData = function() error("Native trip metadata published") end,
+        strsplit = function(separator, text)
+            local out = {}; for piece in (text .. separator):gmatch("(.-)" .. separator) do out[#out + 1] = piece end
+            return unpack(out)
+        end,
+        TaxiDataCollection = { BindLocations = { Inn = "1:0:1" } },
+        C_Spell = setmetatable({ GetSpellInfo = noop }, { __index = C_Spell }),
+        C_QuestLog = setmetatable({ IsComplete = noop }, { __index = C_QuestLog }),
     }, { __index = _G })
-    function taxi:IsBuilderEnabled() return true end
+    dugi.RegisterModule = function(self, name)
+        self.Modules[name] = {}; return self.Modules[name]
+    end
+    dugi.YieldAutoroutine = coroutine.yield
+    dugi.UiMapID2OldMapId = function(_, id) return id end
+    dugi.Modules.Corpse = {}
+    local characterWaypoint = builders.Character.AddWaypoint
+    setfenv(assert(loadfile(path)), environment)()
+    taxi = dugi.Modules.Taxi
+    taxi:Initialize()
+    builders = taxi.RouteBuilders
+    builders.Character.AddWaypoint = characterWaypoint
+    local available = { StaticPortals = true, Character = true }
+    function taxi:IsBuilderEnabled(name) return available[name] end
+
     builders.StaticPortals.Iterate = function(_, parent, ...)
         return taxi:GetBestRoute(parent or {}, ...)
     end
@@ -363,76 +446,75 @@ for _, client in ipairs({ "retail", "forever" }) do
         check(m2 == 2 and x2 == .8 and y2 == .9, "Native percentage conversion was changed")
         return walk()
     end
-    original = extract("function Taxi:GetBestRoute(", "local encapsulatedZones", "Taxi.GetBestRoute", environment)
+    original = taxi.GetBestRoute
     replaceMethod(taxi, "GetBestRoute", function(self, ...)
         if routing then return backend.RunNativePlanner(original, self, ...) end
         return original(self, ...)
     end)
-    dugi.Modules.Corpse = {}
-    dugi.SetSmartWaypoint = extract("function DGV:SetSmartWaypoint(", "function DGV:SPELLS_CHANGED", "DGV.SetSmartWaypoint", environment)
+    nativeError = nil
     routing, mode, kind = true, "route", "Character"
     local record = start(); tick(200)
-    check(record.reason == "dugi_plan", client .. " native search did not finish safely")
-    local ordinaryOrder = environment.order
-    environment.order = { "BoundTeleport", "UnboundTeleport", "ZenPilgrimageReturn", "FlightMasterWhistle", "StaticPortals", "Character" }
+    check(record.reason == "dugi_plan", nativeError or client .. " native search did not finish safely")
     local restrictedCalls = 0
-    for index = 1, 4 do
-        builders[environment.order[index]].Iterate = function() restrictedCalls = restrictedCalls + 1 end
+    local portable = { "BoundTeleport", "UnboundTeleport", "ZenPilgrimageReturn", "FlightMasterWhistle" }
+    for _, name in ipairs(portable) do
+        available[name] = true
+        builders[name].Iterate = function() restrictedCalls = restrictedCalls + 1 end
     end
     combat = true
     record = start(); tick(200)
-    check(record.reason == "dugi_plan" and restrictedCalls == 0, client .. " combat search entered a portable-action builder")
+    check(record.reason == "dugi_plan" and restrictedCalls == 0,
+        client .. " combat search entered a portable-action builder")
     combat = false
     record = start(); tick(200)
     check(record.reason == "dugi_plan" and restrictedCalls >= 4, client .. " portable travel stayed excluded")
-    for index = 1, 4 do builders[environment.order[index]].Iterate = nil end
-    environment.order = ordinaryOrder
+    for _, name in ipairs(portable) do available[name] = nil end
     check(next(pooled) == nil and dugi.currentAutoroutine == nil and publications == 0,
         client .. " native search leaked allocations, context or publications")
+    local completed = accepted
+    local interrupted = start(); tick(1)
+    check(f.shown and next(pooled), "Installed search did not suspend with owned allocations")
+    backend.Clear(interrupted); tick(200)
+    check(accepted == completed and next(pooled) == nil and not dugi.currentAutoroutine and publications == 0,
+        "Cancelled installed search leaked or published a route")
     print(client .. ": installed GetBestRoute and SetSmartWaypoint, recursive branch pruning and pool cleanup passed")
 
     -- Replay the actual recursive builders implicated by the guide-switch
     -- timeout. Their route publication methods must never be called.
-    environment.order = { "InstancePortals", "StaticPortals", "BoundTeleport", "Character" }
-    environment.GetCreateRoute = function(builder, best, parent)
-        local t = dugi.GetCreateTable(); t.builder, t.currentBest, t.parentRoute = builder, best, parent; return t
-    end
-    environment.CheckRequirements = function(_, ...) return ... end
-    environment.strsplit = function(separator, text)
-        local out = {}; for piece in (text .. separator):gmatch("(.-)" .. separator) do out[#out + 1] = piece end
-        return unpack(out)
-    end
-    environment.CheckStackLoop = function() return false end
-    environment.IsBest = function() return true end
-    environment.GetUsefulBindLocation = function() return 1, 0, .8, .9 end
-    environment.GetSpellInfo = function() return nil end
-    environment.FindSpellBookSlotForSpell = function() return false end
-    environment.GetUsableItem = function(id) return id end
-    environment.itemHearthstone = 6948
+    available.InstancePortals, available.BoundTeleport = true, true
     dugi.GetMapContinent_dugiOld = function() return 1 end
-    builders.Character.Build = function() return walk() end
-    builders.InstancePortals.Build = extract("function RouteBuilders.InstancePortals:Build(",
-        "function RouteBuilders.InstancePortals:IsBest(", "RouteBuilders.InstancePortals.Build", environment)
-    builders.StaticPortals.Build = extract("function RouteBuilders.StaticPortals:Build(",
-        "function RouteBuilders.StaticPortals:Estimate(", "RouteBuilders.StaticPortals.Build", environment)
-    builders.BoundTeleport.Build = extract("function RouteBuilders.BoundTeleport:Build(",
-        "function RouteBuilders.BoundTeleport:Estimate(", "RouteBuilders.BoundTeleport.Build", environment)
+    -- Let the recursive candidates compete even on this tiny synthetic graph.
+    for _, builder in pairs(builders) do
+        builder.Estimate = function() return 1 end
+        builder.IsBest = function() return true end
+    end
+    builders.Character.Build = function(_, _, parent)
+        local result = walk(); result.parentRoute = parent; return result
+    end
+    local visited = {}
     builders.InstancePortals.Iterate = function(best, parent, m1, f1, x1, y1, m2, f2, x2, y2, prior)
         if prior then return end
+        visited.InstancePortals = true
         return builders.InstancePortals:Build(best, parent, m1, f1, x1, y1, m2, f2, x2, y2, "1:0:1:2:0:1")
     end
     replaceMethod(builders.StaticPortals, "Iterate", function(best, parent, m1, f1, x1, y1, m2, f2, x2, y2, prior)
         if prior then return end
+        visited.StaticPortals = true
         return builders.StaticPortals:Build(best, parent, m1, f1, x1, y1, 2, m2, f2, x2, y2, ":1:0:1:2:0:1")
     end)
     builders.BoundTeleport.Iterate = function(best, parent, m1, f1, x1, y1, m2, f2, x2, y2, prior)
         if prior then return end
+        visited.BoundTeleport = true
         return builders.BoundTeleport:Build(best, parent, m1, f1, x1, y1, m2, f2, x2, y2)
     end
     -- The native builders can request the synthetic source itself.
-    replaceMethod(builders.Character, "Iterate", function(_, _, _, _, _, _, _, _, _, _, prior) if not prior then return walk() end end)
+    replaceMethod(builders.Character, "Iterate",
+        function(_, _, _, _, _, _, _, _, _, _, prior) if not prior then return walk() end end)
     local beforeCycles = backend.counters.cycles
     record = start(); tick(400)
+    check(not nativeError, nativeError)
+    check(visited.InstancePortals and visited.StaticPortals and visited.BoundTeleport and record.reason == "dugi_plan",
+        "Installed recursive builders did not produce a route")
     check(not f.shown and backend.counters.cycles > beforeCycles, "Native recursive builders escaped cycle/budget guards")
     check(next(pooled) == nil and dugi.currentAutoroutine == nil and publications == 0,
         "Native recursive-builder cleanup or publication isolation failed")

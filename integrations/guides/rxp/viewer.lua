@@ -147,9 +147,10 @@ local function Menu(anchor, titleOnly)
             local function runStep(action) API.RunAction(action, current.id, current.current, nil, current.guideEpoch) end
             root:CreateButton("Make RestedXP Active", function() Run("active") end)
             local enabled = current.state == "ready" and not InCombatLockdown()
-            root:CreateButton("Route This Step", function() runStep("route") end):SetEnabled(current.state == "ready")
-            root:CreateButton("Mark Step Complete", function() runStep("complete") end):SetEnabled(enabled)
-            root:CreateButton("Skip This Step", function() runStep("skip") end):SetEnabled(enabled)
+            root:CreateButton("Route to Current Step", function() runStep("route") end):SetEnabled(current.state ==
+                "ready")
+            root:CreateButton("Mark Current Step Complete", function() runStep("complete") end):SetEnabled(enabled)
+            root:CreateButton("Skip Current Step", function() runStep("skip") end):SetEnabled(enabled)
             root:CreateButton("Reload Guide / Recheck Progress", function() runStep("reload") end)
             root:CreateButton("Open RestedXP Settings", function() Run("settings") end)
             root:CreateDivider()
@@ -181,9 +182,11 @@ local function RenderRows(block, rows, offset)
     for _, row in ipairs(rows) do
         index = index + 1
         local line = Render.AddObjective(block, index, row)
-        if line then
+        if line and row.role == "heading" then
+            line:EnableMouse(false)
+        elseif line then
             line:SetScript("OnMouseUp", nil)
-            Render.WireTipTooltip(line, row.tooltipTitle, row.tips, row.tooltipKind, row.tooltipID)
+            Render.WireTipTooltip(line, row.tooltipTitle or row.text, row.tips, row.tooltipKind, row.tooltipID, nil, row)
             if row.linkURL then
                 WireLink(line, row.linkURL)
             elseif Common.QuestDetails then
@@ -230,7 +233,10 @@ local function RenderModule(self)
     guideBlock.parentModule = self
     Controls.SetBlockHeaderText(guideBlock, s.title or "RestedXP Guide", true, nil, s.guideGroup)
     local lineCount, currentVisible = 0, false
+    local presentation = NS.Internal.GuidePresentation
+    local settings = Settings()
     for _, step in ipairs(s.steps) do
+        local rows = presentation.ViewerRows(step.rows, settings)
         guideBlock._awpOwnerStepIndex = step.index
         if step.sticky then
             local block = self:GetBlock("AwpRXPStep" .. tostring(step.index or "tip"))
@@ -240,12 +246,13 @@ local function RenderModule(self)
                 Controls.SetBlockHeaderText(block, "Sticky: " .. step.title)
                 if Common.QuestDetails then Common.QuestDetails.BindSection(block, "rxp", step.rows) end
                 Controls.SetStepCheckbox(block, block.HeaderText, nil)
-                local count = RenderRows(block, step.headerRows)
+                if rows[1] and not rows[1].linkURL then rows = presentation.PromoteHeaderRow(rows, step.title) end
+                local count = RenderRows(block, rows)
                 block.height = math.max(block.height or 0, count > 0 and 28 or 22)
                 self:LayoutBlock(block)
             end
         else
-            lineCount = RenderRows(guideBlock, step.rows, lineCount)
+            lineCount = RenderRows(guideBlock, rows, lineCount)
             if step.index == s.current then currentVisible = true end
         end
     end

@@ -650,21 +650,22 @@ function NS.PublishQueueProjectionPins()
         return false
     end
 
-    local entries, queueKey = nil, nil
+    local entries, queueKey, projection
     if type(NS.GetActiveQueuePublishedEntries) == "function" then
-        entries, queueKey = NS.GetActiveQueuePublishedEntries()
+        entries, queueKey, projection = NS.GetActiveQueuePublishedEntries()
     end
     if type(entries) ~= "table" or #entries == 0 or type(queueKey) ~= "string" then
         NS.ClearPublishedQueuePins()
         return false
     end
 
-    local signature = BuildQueueProjectionSignature(entries, queueKey)
+    local signature = projection or BuildQueueProjectionSignature(entries, queueKey)
     local published = state.routing.publishedQueueState or {}
     local carrier = state.routing.carrierState
     local carrierUID = carrier and carrier.uid
     local carrierTitle = type(carrierUID) == "table" and carrierUID.title or nil
-    if published.signature == signature and published.carrierUID == carrierUID and published.carrierTitle == carrierTitle then
+    if published.queueKey == queueKey and published.signature == signature
+        and published.carrierUID == carrierUID and published.carrierTitle == carrierTitle then
         return true
     end
 

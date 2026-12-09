@@ -2,8 +2,8 @@
 -- Polestar guide actions
 -- ============================================================
 --
--- Tracks Polestar's native item and target buttons and supplies their
--- ownership and artwork to the action panel.
+-- Collects native buttons and keeps quest items available when the guide
+-- window is turned off in Polestar.
 
 local NS = _G.AzerothWaypointNS
 if not NS.IsWoWForever() then return end
@@ -13,6 +13,7 @@ local P, Source = NS.Internal.PolestarPresentation, NS.Internal.GuideSourceRunti
 local frames, lastFrames, cloakFrames = {}, {}, {}
 local placement = Source.CreateObservation()
 local subscribedRuntime
+local itemSelection
 local bagObservation, bagRevision = Source.CreateObservation(), 0
 local bagLabelRevision, bagLabel
 local bagFields = { "bag", "slot", "id", "count", "into", "value", "link" }
@@ -59,6 +60,73 @@ local function Identity()
         return guide and guide.id, p.Call(r.Engine, "GetStepIndex")
     end
 end
+-- ============================================================
+-- Quest item selection
+-- ============================================================
+
+local function CanSelectHiddenItem(r)
+    return P.Call(r, "Get", "ui.shown") == false and P.Call(r, "Hidden") == false
+        and P.Call(r, "PauseHides", "window") == false and P.Call(r.QoL, "On", "itemButton") == true
+        and P.Call(r.Compat, "IsOnTaxi") == false
+end
+
+local function RequestItemRefresh()
+    itemSelection = nil
+    if A.NeedsModel("polestar") then A.Request("polestar") end
+end
+
+local function InvalidateItemSelection()
+    if itemSelection then RequestItemRefresh() end
+end
+
+local function ItemOwner(guide, index, item)
+    if not item then return index end
+    local s = API.GetSnapshot()
+    if s.id ~= guide or s.rawCurrent ~= index then return index end
+    local owner
+    for _, step in ipairs(s.steps or {}) do
+        if step.index == index and not step.sticky and step.section ~= "nearby" then
+            for _, row in ipairs(step.rows) do
+                if row.objectiveKey and row.tooltipKind == "item" and row.tooltipID == item then
+                    if owner then return index end
+                    owner = row.objectiveKey
+                end
+            end
+        end
+    end
+    return owner or index
+end
+
+local function CollectItem(builder, r, buttons, guide, index)
+    local native = buttons.item
+    if A.IsNativeVisible(native) then
+        itemSelection = nil
+        local item = Source.Scalar(native.itemID)
+        A.Native(builder, native, "items", ItemOwner(guide, index, item), "Polestar guide item")
+    elseif guide and index and NS.GetGuideActionSettings("polestar").types.items ~= false and CanSelectHiddenItem(r) then
+        -- The native chooser handles open goals, owned quest items, quest-log
+        -- items, and the current While You're Here suggestion.
+        if not itemSelection or itemSelection.runtime ~= r or itemSelection.guide ~= guide or itemSelection.step ~= index then
+            itemSelection = {
+                runtime = r,
+                guide = guide,
+                step = index,
+                item = Source.Scalar(P.Call(buttons, "ChooseQuestItem")),
+            }
+        end
+        local item = itemSelection.item
+        if type(item) == "number" and item > 0 and item < math.huge and item == math.floor(item) then
+            A.Typed(builder, "item", "items", item, ItemOwner(guide, index, item), nil, "Polestar guide item")
+        end
+    else
+        itemSelection = nil
+    end
+end
+
+-- ============================================================
+-- Native controls and model refresh
+-- ============================================================
+
 local function ReadFrames(buttons)
     local count = 0
     if buttons then
@@ -126,6 +194,12 @@ A.Register("polestar", {
     stepActions = true,
     placementEvents = true,
     identity = Identity,
+    isActionCurrent = function(action)
+        local r = API.GetRuntime()
+        local buttons = Buttons(r)
+        return itemSelection ~= nil and buttons ~= nil and itemSelection.runtime == r
+            and itemSelection.item == action.payload and not A.IsNativeVisible(buttons.item)
+    end,
     nativeRevision = NativeRevision,
     subscribe = function(refresh)
         API.Subscribe(function(_, changed) if changed then refresh() end end)
@@ -140,7 +214,7 @@ A.Register("polestar", {
         local r = API.GetRuntime()
         local buttons = Buttons(r)
         if buttons then
-            A.Native(builder, buttons.item, "items", index, "Polestar guide item")
+            CollectItem(builder, r, buttons, guide, index)
             local targetCategory
             for _, row in ipairs(buttons.rows or {}) do
                 if row.applied then
@@ -175,6 +249,8 @@ A.Register("polestar", {
                 end
                 A.Native(builder, bag, "helpers", index, bagLabel)
             end
+        else
+            itemSelection = nil
         end
         return builder:Finish()
     end,
@@ -182,7 +258,31 @@ A.Register("polestar", {
         local r = API.GetRuntime()
         if not r or r == subscribedRuntime then return end
         subscribedRuntime = r
+        itemSelection = nil
         P.Call(r, "On", "QUEST_BUTTONS_PLACED", PlacementChanged)
         P.Call(r, "On", "QOL_TARGET_MARK_CHANGED", PlacementChanged)
+        P.Call(r.QoL, "OnStep", InvalidateItemSelection)
+        P.Call(r, "On", "WHILE_HERE_CHANGED", InvalidateItemSelection)
+        P.Call(r, "On", "QUESTDB_LOADED", InvalidateItemSelection)
+        for _, event in ipairs({ "GUIDE_SHOWN", "POLESTAR_HIDDEN", "POLESTAR_PAUSED" }) do
+            P.Call(r, "On", event, RequestItemRefresh)
+        end
+        P.Call(r, "On", "SETTING_CHANGED", function(path)
+            if path == "ui.shown" or path == "ui" or path == "qol.itemButton" or path == "qol" or path == "" then
+                RequestItemRefresh()
+            end
+        end)
+        P.Call(r, "RegisterEvent", "BAG_UPDATE_DELAYED", InvalidateItemSelection)
+        P.Call(r, "RegisterEvent", "PLAYER_CONTROL_LOST", InvalidateItemSelection)
+        P.Call(r, "RegisterEvent", "PLAYER_CONTROL_GAINED", RequestItemRefresh)
+        -- Polestar already filters repeated quest-log events against the
+        -- active step's quests and its While You're Here suggestion.
+        local _, onLog = P.Call(r.QoL, "Coalesce", InvalidateItemSelection)
+        if onLog then
+            P.Call(r, "RegisterEvent", "QUEST_LOG_UPDATE", function()
+                if not itemSelection then return end
+                if A.NeedsModel("polestar") then onLog() else itemSelection = nil end
+            end)
+        end
     end,
 })

@@ -69,6 +69,18 @@ local provider = NS.Internal.DugiProvider
 expect(registered and registered.key == "dugi", "Dugi provider was not registered")
 expect(presentation.StripMarkup("|cffff0000Red|r\nText") == "Red Text", "markup stripping failed")
 
+do
+    local d = DugisGuideViewer
+    local action, title = d.actions[3], d.quests1L[3]
+    d.actions[3], d.quests1L[3] = "F", "Fixture Landing"
+    NS.Internal.TaxiWindow = { HasGuideLanding = function(name) return name == "Fixture Landing" end }
+    local t = provider.ExtractTarget()
+    local owner, _, name = registered.adapter.getFlightInstruction(t)
+    expect(owner and name == "Fixture Landing", "Dugi flight lost its ticket name")
+    d.quests1L[3] = "Mount up"
+    expect(not registered.adapter.getFlightInstruction(t), "Dugi mounted movement produced a flight")
+    d.actions[3], d.quests1L[3], NS.Internal.TaxiWindow = action, title, nil
+end
 local resolved = presentation.ResolveStep(_G.DugisGuideViewer, 3)
 expect(resolved.semantic == "accept", "accept semantics were not preserved")
 expect(resolved.questID == 12345, "quest ID was not preserved")
@@ -405,8 +417,13 @@ print("Dugi nearest services, native tabs and progress reload fixtures passed")
 do
     local root, title, faction = DugisWorldMapTrackingPoints, CurrentTitle, UnitFactionGroup
     local index = DugisGuideUser.CurrentQuestIndex or 3
-    local data = { action = dugi.actions[index], qid = dugi.qid[index], title = dugi.quests1L[index], note = dugi
-    .quests2[index] }
+    local data = {
+        action = dugi.actions[index],
+        qid = dugi.qid[index],
+        title = dugi.quests1L[index],
+        note = dugi
+            .quests2[index]
+    }
     local previousTag, previousFinal, previousDescription = dugi.ReturnTag, finalWaypoint, dugi.GetQuestDescription
     local previousCoords = dugi.getCoords
     _G.CurrentTitle = "Fixture Profession"

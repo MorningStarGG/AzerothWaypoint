@@ -6,8 +6,15 @@ local function noop() end
 for _, client in ipairs({ "retail", "forever" }) do
     for _, key in ipairs({ "zygor", "dugi", "apr", "wowpro", "rxp", "polestar", "questierouter" }) do
         if client == "forever" or key ~= "polestar" and key ~= "questierouter" then
-            local scenario = { current = 1, stop = { kind = "accept", npc = "Quartermaster Brevin", quests = {
-                { id = 21001, name = "Quest A", state = "available" }, { id = 21002, name = "Quest B", state = "available" } } } }
+            local scenario = {
+                current = 1,
+                stop = {
+                    kind = "accept",
+                    npc = "Quartermaster Brevin",
+                    quests = {
+                        { id = 21001, name = "Quest A", state = "available" }, { id = 21002, name = "Quest B", state = "available" } }
+                }
+            }
             local f = fixture.setup(client, scenario)
             adapters[key](f, scenario, client)
             local r = f.native.runtime
@@ -19,7 +26,7 @@ for _, client in ipairs({ "retail", "forever" }) do
                 assert(target.mapID == f.map and target.x == f.x and target.y == f.y)
                 -- Freeze the provider's resolved protocol before constructing a
                 -- separate coordinator namespace. No expected string enters it.
-                local copy = {}; for k,v in pairs(target) do copy[k] = v end
+                local copy = {}; for k, v in pairs(target) do copy[k] = v end
                 copy.title, copy.subtext = shown.overlayTitle, shown.pinpointSubtext
                 copy.semanticKind, copy.semanticQuestID = shown.semanticKind, shown.semanticQuestID
                 copy.iconHintKind, copy.iconHintQuestID = shown.iconHintKind, shown.semanticQuestID
@@ -43,14 +50,21 @@ for _, client in ipairs({ "retail", "forever" }) do
                 r.QuestLog[21001] = { title = "Quest A" }
                 f.NS.Internal.WoWProProvider.Schedule("QUEST_LOG_UPDATE"); f.flush()
             elseif key == "rxp" then
-                r.functions, r.pickUpList, r.recentAccept, r.disabledQuests, r.questAccept, r.skipPreReq = {}, {}, {}, {}, {}, {}
+                r.functions, r.pickUpList, r.recentAccept, r.disabledQuests, r.questAccept, r.skipPreReq = {}, {}, {}, {},
+                    {}, {}
                 r.InsertQuestGuide, r.UpdateStepText, r.UpdateItemFrame, r.IsOnTurnInGuide = noop, noop, noop, noop
                 r.comms, r.icons = { grouping = { ShareQuest = noop } }, { accept = "" }
                 r.GetQuestName = C_QuestLog.GetTitleForQuestID
                 r.SetElementComplete = function(self) self.element.completed = true end
                 r.SetElementIncomplete = function(self) self.element.completed = false end
-                local env = { addon = r, IsOnQuest = C_QuestLog.IsOnQuest, IsQuestTurnedIn = C_QuestLog.IsQuestFlaggedCompleted,
-                    GetQuestId = tonumber, ProcessItems = noop, bit = { band = function() return 0 end } }
+                local env = {
+                    addon = r,
+                    IsOnQuest = C_QuestLog.IsOnQuest,
+                    IsQuestTurnedIn = C_QuestLog.IsQuestFlaggedCompleted,
+                    GetQuestId = tonumber,
+                    ProcessItems = noop,
+                    bit = { band = function() return 0 end }
+                }
                 native(client, "RXPGuides/functions.lua", "addon.functions.accept", env)
                 for _, e in ipairs(r.currentGuide.steps[1].elements) do
                     if e.tag == "accept" then r.functions.accept({ element = e }, "QUEST_ACCEPTED", 21001) end
@@ -73,5 +87,25 @@ for _, client in ipairs({ "retail", "forever" }) do
             coordinator(client, key, first, second)
             print(client .. " / " .. key .. " native quest progression and asynchronous routing passed")
         end
+    end
+end
+
+-- The two recommendation providers publish one quest at a time. Check the
+-- same-coordinate ownership change for both kinds of quest interaction.
+local handoff = dofile("tests/guide_parity/recommendation_handoff.lua")
+for _, key in ipairs({ "beeline", "auroraguide" }) do
+    for _, kind in ipairs({ "accept", "turnin" }) do
+        local state = kind == "accept" and "available" or "ready"
+        local a, b = handoff(key, {
+            stop = {
+                kind = kind,
+                npc = "Quartermaster Brevin",
+                quests = {
+                    { id = 21001, name = "Quest A", state = state }, { id = 21002, name = "Quest B", state = state },
+                }
+            }
+        })
+        coordinator("forever", key, a, b, kind == "accept" and "QUEST_ACCEPTED" or "QUEST_TURNED_IN")
+        print("forever / " .. key .. " native " .. kind .. " handoff and asynchronous routing passed")
     end
 end

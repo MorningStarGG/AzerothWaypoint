@@ -2,7 +2,7 @@
 -- Backend search and TomTom's UI are boundaries; guide authority, acceptance,
 -- cancellation and destination metadata synchronization are production code.
 local make = dofile("tests/route_planning_fixture.lua")
-return function(client, provider, first, second)
+return function(client, provider, first, second, event)
     local f = make("direct", client == "forever")
     local ns = f.NS
     ns.Constants, ns.RecomputeCarrier = {}, f.recompute
@@ -14,19 +14,25 @@ return function(client, provider, first, second)
     dofile("bridge/routing/carrier_tomtom.lua")
     dofile("bridge/routing/presentation.lua")
     local current = first
-    ns.RegisterGuideTargetProvider(provider, { structuredPresentation = true,
-        isLoaded = function() return true end, hasGuide = function() return true end,
-        getVisibilityState = function() return "visible" end, extractTarget = function() return current end })
+    ns.RegisterGuideTargetProvider(provider, {
+        structuredPresentation = true,
+        isLoaded = function() return true end,
+        hasGuide = function() return true end,
+        getVisibilityState = function() return "visible" end,
+        extractTarget = function() return current end
+    })
     f.behavior.direct = function() return "pending" end
     assert(ns.SelectGuideProvider(provider)); f.drain(); f.drain()
     local initial = assert(f.lastAttempt)
     current = second
-    ns.ScheduleGuideProviderEvaluation(provider, "QUEST_ACCEPTED"); f.drain()
+    ns.ScheduleGuideProviderEvaluation(provider, event or "QUEST_ACCEPTED"); f.drain()
     local latest = assert(f.lastAttempt)
     local leg = ns.RouteSpecials.MakeDestinationLeg("direct", first.mapID, first.x, first.y, first.title)
-    leg.semanticQuestID, leg.iconHintQuestID, leg.subtext = first.semanticQuestID, first.iconHintQuestID, "Stale instructions"
+    leg.semanticQuestID, leg.iconHintQuestID, leg.subtext = first.semanticQuestID, first.iconHintQuestID,
+        "Stale instructions"
     if latest ~= initial then
-        assert(not initial:Complete({ status = "success", legs = { leg } }), "An obsolete native step's plan was accepted")
+        assert(not initial:Complete({ status = "success", legs = { leg } }),
+            "An obsolete native step's plan was accepted")
     end
     assert(latest:Complete({ status = "success", legs = { leg } })); f.drain()
     local record = assert(ns.GetActiveGuideRouteState())

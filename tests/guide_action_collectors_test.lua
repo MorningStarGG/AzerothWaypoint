@@ -1,6 +1,7 @@
 local f = assert(loadfile("tests/daylight_fixture.lua"))()
 assert(loadfile("core/core.lua"))()
 assert(loadfile("core/scheduling.lua"))()
+assert(loadfile("integrations/guides/presentation.lua"))()
 assert(loadfile("integrations/guides/source_runtime.lua"))()
 local NS = AzerothWaypointNS
 local Common = NS.Internal.GuideTrackerViewer
@@ -33,9 +34,11 @@ local function Art(file, coords)
 end
 _G.C_Item = { GetItemNameByID = function() return "Item" end, GetItemIconByID = function() return 123 end }
 local spellLookups = 0
-_G.C_Spell = { GetSpellInfo = function()
-    spellLookups = spellLookups + 1; return { name = "Spell", iconID = 234 }
-end }
+_G.C_Spell = {
+    GetSpellInfo = function()
+        spellLookups = spellLookups + 1; return { name = "Spell", iconID = 234 }
+    end
+}
 local zButton = Button({ itemid = 42, macrotext1 = "#showtooltip Item\n/use item:42", type = "macro" })
 _G.ZGV = { CurrentGuide = { title = "z" }, CurrentStepNum = 5, ActionBar = { Buttons = { zButton } } }
 assert(loadfile("integrations/guides/zygor/actions.lua"))()
@@ -83,8 +86,11 @@ do
     ZGV.CurrentStep = { num = 5, goals = { goal } }
     ZGV.Professions = { KnowsRecipe = function() return true end }
     ZGV.GOALTYPES = { create = { onclick = function(g) crafted = g end } }
-    local button = Button({ type = "macro", macrotext1 =
-    "#showtooltip Minor Healing Potion\n/run ZGV.ActionBar:CreateGoaltype(1)" })
+    local button = Button({
+        type = "macro",
+        macrotext1 =
+        "#showtooltip Minor Healing Potion\n/run ZGV.ActionBar:CreateGoaltype(1)"
+    })
     ZGV.ActionBar.Buttons = { button }
     local action = assert(A.providers.zygor.collect().actions[1])
     assert(action.owner == "goal:5:1" and action.tooltipID == 2330 and not A.IsSecureNative(action))
@@ -121,10 +127,14 @@ assert(model.actions[1].category == "items" and model.actions[1].kind == "native
 assert(model.actions[1].tooltipKind == "item" and model.actions[1].tooltipID == 42)
 assert(model.actions[2].category == "hostile" and model.actions[2].owner == 5)
 local rSpell = Button({ type1 = "spell", spell = "Spell" }); rSpell.itemId, rSpell.spell, rSpell.name = 17, true, "Spell"
-local rTarget = Button({ type = "macro", macrotext = "/cleartarget\n/targetexact Person" }); rTarget.targetData = { name =
-"Person" }
-local rEnemy = Button({ type = "macro", macrotext = "/cleartarget\n/targetexact Enemy\n/tm ~8" }); rEnemy.targetData = { name =
-"Enemy" }
+local rTarget = Button({ type = "macro", macrotext = "/cleartarget\n/targetexact Person" }); rTarget.targetData = {
+    name =
+    "Person"
+}
+local rEnemy = Button({ type = "macro", macrotext = "/cleartarget\n/targetexact Enemy\n/tm ~8" }); rEnemy.targetData = {
+    name =
+    "Enemy"
+}
 rTarget.icon = Art(345)
 local rxp = {
     currentGuide = { group = "g", name = "r" },
@@ -256,12 +266,14 @@ local pTarget = Button({ type = "macro", macrotext = "/native mixed targets" })
 local pRow = Button({ type = "macro", macrotext = "/native row targeting" }); pRow.applied, pRow.kind = "Mob", "mob"
 pRow.npc, pRow.face, pRow.Mark = 901, "model", Art("polestar-crosshair")
 pRow.Model = { drawn = 901, GetDisplayInfo = function() return 902 end }
+local polestarStep = 5
 local polestar = {
-    Engine = { GetGuide = function() return { id = "p" } end, GetStepIndex = function() return 5 end },
+    Engine = { GetGuide = function() return { id = "p" } end, GetStepIndex = function() return polestarStep end },
     QoL = { Buttons = { item = pItem, target = pTarget, rows = { pRow } } }
 }
-NS.Internal.PolestarProvider = API(polestar, { state = "ready", id = "p", current = 4, rawCurrent = 5 })
-NS.Internal.PolestarPresentation = { Call = function(object, method, ...) return object[method](...) end }
+local psSnapshot = { state = "ready", id = "p", current = 4, rawCurrent = 5 }
+NS.Internal.PolestarProvider = API(polestar, psSnapshot)
+assert(loadfile("integrations/guides/polestar/polestar_presentation.lua"))()
 assert(loadfile("integrations/guides/polestar/actions.lua"))()
 model = A.providers.polestar.collect()
 assert(model.step == 5 and model.actions[2].category == "hostile" and model.actions[3].native == pRow)
@@ -270,8 +282,19 @@ pRow.Model.drawn = 903
 assert(not A.providers.polestar.collect().actions[3].portrait,
     "Polestar displayed a portrait belonging to a previous target")
 do
-    local listeners = {}
+    local listeners, events, stepChanged = {}, {}
     polestar.On = function(event, callback) listeners[event] = callback end
+    polestar.RegisterEvent = function(event, callback) events[event] = callback end
+    polestar.QoL.OnStep = function(callback) stepChanged = callback end
+    local questVersion = 0
+    polestar.QoL.Coalesce = function(callback)
+        local seen
+        return callback, function()
+            if questVersion ~= seen then
+                seen = questVersion; callback()
+            end
+        end
+    end
     local savedRefresh = NS.RefreshGuideTrackerViewerProvider
     actionSettings.inline = true
     NS.RefreshGuideTrackerViewerProvider = function() end
@@ -306,6 +329,97 @@ do
     local received = A.counters.received
     placed()
     assert(A.counters.received == received, "Unchanged Polestar bindings queued a refresh")
+
+    local item, reads, shouldShow, hidden, paused, onTaxi, itemOption = 17117, 0, false, false, false, false, true
+    polestar.Get = function(key)
+        assert(key == "ui.shown"); return shouldShow
+    end
+    polestar.Hidden = function() return hidden end
+    polestar.PauseHides = function(part)
+        assert(part == "window"); return paused
+    end
+    polestar.QoL.On = function(key)
+        assert(key == "itemButton"); return itemOption
+    end
+    polestar.Compat = { IsOnTaxi = function() return onTaxi end }
+    polestar.QoL.Buttons.ChooseQuestItem = function()
+        reads = reads + 1; return item
+    end
+    pItem.shown, pTarget.shown, pRow.shown = false, false, false
+    local view = {
+        index = 5,
+        goals = {
+            { index = 1, t = "accept", status = "done",   quest = 6661, text = "Accept Deeprun Rat Roundup" },
+            { index = 2, t = "use",    status = "active", item = 17117, quest = 6661,                       text = "Use Rat Catcher's Flute" },
+        }
+    }
+    local buildStep = NS.Internal.PolestarPresentation.BuildStep
+    local function SetStep() psSnapshot.steps = { buildStep(polestar, view) } end
+    local function PublishedItem()
+        f.Flush()
+        local actions = A.models.polestar.actions
+        assert(#actions <= 1, "Native and fallback actions both appeared")
+        return actions[1]
+    end
+    SetStep()
+    listeners.SETTING_CHANGED("ui.shown")
+    local action = assert(PublishedItem())
+    local itemRow = psSnapshot.steps[1].rows[2]
+    assert(action.kind == "item" and action.payload == 17117 and not action.native and A.IsCurrent("polestar", action))
+    assert(action.owner == "goal:5:2" and action.owner == itemRow.objectiveKey and itemRow.actionStepOwner == 5,
+        "The flute was not tied to its own row")
+    assert(reads == 1)
+    A.Request("polestar"); f.Flush()
+    assert(reads == 1 and PublishedItem() == action, "An unrelated refresh repeated Polestar's item selection")
+
+    item = nil
+    events.BAG_UPDATE_DELAYED()
+    assert(not A.IsCurrent("polestar", action) and not PublishedItem(), "A removed bag item remained usable")
+    item, questVersion = 99, 1
+    events.QUEST_LOG_UPDATE()
+    local questItem = assert(PublishedItem())
+    assert(questItem.payload == 99 and questItem.owner == 5, "An item without a proven row was not grouped with the step")
+    local readsAfterQuest = reads
+    events.QUEST_LOG_UPDATE(); A.Request("polestar"); f.Flush()
+    assert(reads == readsAfterQuest and PublishedItem() == questItem, "An unchanged quest log repeated item selection")
+
+    item = 17117
+    view.goals[3] = { index = 3, t = "use", status = "pending", item = 17117, text = "Use the same item again" }
+    SetStep(); stepChanged()
+    assert(PublishedItem().owner == 5, "An item shared by two goals was attached to an arbitrary row")
+    view.goals[3] = nil
+    SetStep(); stepChanged()
+    assert(PublishedItem().owner == itemRow.objectiveKey)
+    local oldStepItem = PublishedItem()
+    polestarStep, item = 6, 100
+    assert(not A.IsCurrent("polestar", oldStepItem), "The flute survived a guide step change before publication")
+    stepChanged()
+    local nextStepItem = assert(PublishedItem())
+    assert(nextStepItem.step == 6 and nextStepItem.payload == 100 and nextStepItem.owner == 6)
+    polestarStep, item = 5, 17117
+    stepChanged(); f.Flush()
+
+    onTaxi = true; events.PLAYER_CONTROL_LOST()
+    assert(not PublishedItem(), "A quest item was offered on a flight")
+    onTaxi = false; events.PLAYER_CONTROL_GAINED()
+    assert(PublishedItem())
+    hidden = true; listeners.POLESTAR_HIDDEN()
+    assert(not PublishedItem(), "Hiding all of Polestar still offered its quest item")
+    hidden, paused = false, true; listeners.POLESTAR_PAUSED()
+    assert(not PublishedItem(), "Paused Polestar still offered a quest item")
+    paused, itemOption = false, false; listeners.SETTING_CHANGED("qol.itemButton")
+    assert(not PublishedItem(), "Polestar's disabled item button was ignored")
+    itemOption = true; listeners.SETTING_CHANGED("qol.itemButton")
+    actionSettings.types.items = false
+    assert(not PublishedItem(), "Disabling AWP item actions still selected a hidden quest item")
+    actionSettings.types.items = nil; A.Request("polestar", true)
+    local fallback = assert(PublishedItem())
+    local readsWhileHidden = reads
+    shouldShow, pItem.shown, pItem.itemID = true, true, 17117
+    pItem.attributes.item = "item:17117"
+    listeners.SETTING_CHANGED("ui.shown"); placed()
+    assert(not A.IsCurrent("polestar", fallback) and PublishedItem().native == pItem and reads == readsWhileHidden,
+        "Reopening Polestar did not restore the native action cleanly")
     actionSettings.inline = nil
     NS.RefreshGuideTrackerViewerProvider = savedRefresh
 end

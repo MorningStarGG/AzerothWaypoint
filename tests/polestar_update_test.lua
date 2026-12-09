@@ -17,14 +17,16 @@ assert(context.items[9173] and context.items ~= membership, "Portal eligibility 
 local ok, haveItem = NS.validator(); assert(ok)
 membership[9173] = nil
 local valid, noItem = NS.validator()
-assert(valid and haveItem ~= noItem and context.items[9173], "Portal eligibility change was missed or retained mutable data")
+assert(valid and haveItem ~= noItem and context.items[9173],
+    "Portal eligibility change was missed or retained mutable data")
 replaceMethod(r.Nav.travel, "PortalItems", function() error("inaccessible inventory") end)
 assert(NS.validator() == false, "Failed portal inventory replaced the accepted fingerprint")
 replaceMethod(r.Nav.travel, "PortalItems", function() return nil end)
 assert(NS.validator(), "No gated portal items is a valid native result")
 
 local from, to = { c = 1, wx = 0, wy = 0, map = 1 }, { c = 2, wx = 500, wy = 500, map = 2 }
-replaceMethod(r.Nav, "PlanRoute", function() return { { kind = "airship", from = from, to = to, label = "Board the skycutter" } } end)
+replaceMethod(r.Nav, "PlanRoute",
+    function() return { { kind = "airship", from = from, to = to, label = "Board the skycutter" } } end)
 r.Compat.GetPlayerWorldPosition = function() return 1, 0, 0 end
 backend.PlanRoute(NS.record, 2, .85, .85, "Exact quest")
 local first = NS.record.currentLeg
@@ -45,11 +47,43 @@ assert(NS.record.currentLeg ~= first, "Airship did not advance at its arrival do
 -- Native text supplies positive/negative verbs; AWP must not manufacture
 -- executable travel actions from ordinary equipment or aura goals.
 local categories = {
-    accept="accept", turnin="turnin", complete="complete", abandon="info", destroy="info", deposit="use", equip="use",
-    kill="kill", collect="collect", ["goto"]="travel", talk="talk", interact="click", use="use", sethome="bind",
-    hearth="hearth", die="travel", getfp="learnflight", fly="flight", enter="travel", train="learn", buy="buy",
-    auction="buy", vendor="buy", level="level", money="note", task="note", note="note", skill="learn", learn="learn",
-    cast="cast", buff="cast", craft="craft", spec="learn", rep="complete", explore="travel", achieve="achieve", wait="note",
+    accept = "accept",
+    turnin = "turnin",
+    complete = "complete",
+    abandon = "info",
+    destroy = "info",
+    deposit = "use",
+    equip = "use",
+    kill = "kill",
+    collect = "collect",
+    ["goto"] = "travel",
+    talk = "talk",
+    interact = "click",
+    use = "use",
+    sethome = "bind",
+    hearth = "hearth",
+    die = "travel",
+    getfp = "learnflight",
+    fly = "flight",
+    enter = "travel",
+    train = "learn",
+    buy = "buy",
+    auction = "buy",
+    vendor = "buy",
+    level = "level",
+    money = "note",
+    task = "note",
+    note = "note",
+    skill = "learn",
+    learn = "learn",
+    cast = "cast",
+    buff = "cast",
+    craft = "craft",
+    spec = "learn",
+    rep = "complete",
+    explore = "travel",
+    achieve = "achieve",
+    wait = "note",
 }
 for verb, action in pairs(categories) do
     local fact = assert(P.Resolve(r, { t = verb, text = "Native instruction (keep this condition)", status = "active" }))
@@ -61,17 +95,48 @@ local required = assert(nativeVerbs:match("local REQUIRED = {(.-)\n}"))
 for verb in required:gmatch("\n%s*([%a]+)%s*=") do assert(categories[verb], "New native goal verb needs review: " .. verb) end
 
 local nativeView = r.Engine.GetStepView(1)
+do
+    local guide, view = r.Engine.GetGuide(), nativeView.goals[1]
+    local oldSteps, status = guide.steps, view.status
+    local record, clicked = {}, nil
+    guide.steps = { { goals = { record } } }
+    view.status, view.alternatives, view.spots = "active", 1, 3
+    r.Engine.CycleCandidate = function(i, j)
+        assert(i == 1 and j == 1); clicked = "target"; return 2
+    end
+    r.Engine.CycleSpot = function(i, j)
+        assert(i == 1 and j == 1); clicked = "spot"; return 2
+    end
+    local s, row = api.GetSnapshot(), { stepIndex = 1, goalIndex = 1 }
+    local target = assert(api.GetCycleAction(s, row))
+    assert(target.label == "Next Target" and api.RunRowAction(target) and clicked == "target")
+    view.alternatives = 0
+    local spot = assert(api.GetCycleAction(s, row))
+    assert(spot.label == "Next Spawn Spot" and not api.RunRowAction(target))
+    assert(api.RunRowAction(spot) and clicked == "spot")
+    guide.steps[1].goals[1] = {}
+    assert(not api.RunRowAction(spot))
+    view.status = "done"
+    assert(not api.GetCycleAction(s, row))
+    guide.steps, view.status, view.alternatives, view.spots = oldSteps, status, nil, nil
+    r.Engine.CycleCandidate, r.Engine.CycleSpot = nil, nil
+end
 local viewReads, builds, getView, buildStep = 0, 0, r.Engine.GetStepView, P.BuildStep
 r.Engine.GetStepView = function(index, shared)
     assert(shared == true, "Polestar's shared native view was not requested")
     viewReads = viewReads + 1; return getView(index)
 end
-P.BuildStep = function(...) builds = builds + 1; return buildStep(...) end
+P.BuildStep = function(...)
+    builds = builds + 1; return buildStep(...)
+end
 api.Schedule("observe"); f.drain()
 local saved = api.GetSnapshot()
 local before = builds
-for _ = 1, 200 do api.Schedule("unchanged"); f.drain() end
-assert(viewReads > 0 and builds == before and api.GetSnapshot() == saved, "Unchanged observations rebuilt normalized presentation")
+for _ = 1, 200 do
+    api.Schedule("unchanged"); f.drain()
+end
+assert(viewReads > 0 and builds == before and api.GetSnapshot() == saved,
+    "Unchanged observations rebuilt normalized presentation")
 nativeView.goals[1].npcName = "Localized NPC"
 api.Schedule("native_update"); f.drain()
 assert(api.GetSnapshot().target.subtext == "Talk to Localized NPC", "Native name change was not observed")
@@ -84,10 +149,14 @@ f.drain()
 local plain = r.UI.PlainGoalText
 r.UI.PlainGoalText = function(goal) return goal.t == "accept" and "Localized quest ready" or plain(goal) end
 f.fire("NAME_LEARNED"); f.drain()
-assert(refreshes > 0 and api.GetSnapshot().target.title == "Localized quest ready", "Unchanged raw goal missed name readiness")
+assert(refreshes > 0 and api.GetSnapshot().target.title == "Localized quest ready",
+    "Unchanged raw goal missed name readiness")
 nativeView.goals[1].tickable = false
 api.Schedule("native_update"); f.drain()
-assert(api.GetSnapshot().steps[1].rows[1].tickable == false, "Checkbox change was lost")
+local handoffRows = api.GetSnapshot().steps[1].rows
+assert(handoffRows[1].role == "heading" and handoffRows[1].text == "Talk to Localized NPC")
+assert(handoffRows[2].goalIndex == nativeView.goals[1].index and handoffRows[2].tickable == false,
+    "Checkbox change was lost")
 
 local previous = r.Engine.GetStepView
 replaceMethod(r.Engine, "GetStepView", function(index, shared)
@@ -109,8 +178,17 @@ assert(api.GetSnapshot().steps[1].rows[#rows].tips[1].text:find("Changed native 
 local getWaypoint = r.Engine.GetWaypoint
 r.Engine.GetWaypoint = function()
     local wp = assert(getWaypoint(), "Fixture must have a waypoint to attach a hint")
-    return { stepIndex = wp.stepIndex, goalIndex = wp.goalIndex, via = 3, map = 1, x = 22, y = 30,
-        work = { map = 1, x = 75, y = 60, z = 18 }, z = 4, keepHearth = true }
+    return {
+        stepIndex = wp.stepIndex,
+        goalIndex = wp.goalIndex,
+        via = 3,
+        map = 1,
+        x = 22,
+        y = 30,
+        work = { map = 1, x = 75, y = 60, z = 18 },
+        z = 4,
+        keepHearth = true
+    }
 end
 api.Schedule("hint"); f.drain()
 local target = assert(api.GetSnapshot().target)
@@ -156,18 +234,41 @@ replaceMethod(r.Engine, "GetWaypoint", function() end)
 r.Engine.GuideKind = function() return "profession" end
 r.Engine.KindModel = function(region, view, kind)
     assert(kind == "profession" and view.index == 1)
-    if region == "meter" then return { pair = {
-        { name = "Mining", value = 100, max = 150 }, { name = "Engineering", value = 80, max = 150 },
-    } } end
-    if region == "choice" then return { covers = { 1 }, options = {
-        { name = "Gnomish Engineering", goalIndex = 1, spell = 20219 },
-    } } end
-    if region == "get" then return { items = { { name = "Copper Bar", item = 2840, have = 3, need = 4, ways = {
-        { way = "buy", goalIndex = 2 }, { way = "gather", goalIndex = 3 },
-    } } } } end
+    if region == "meter" then
+        return {
+            pair = {
+                { name = "Mining", value = 100, max = 150 }, { name = "Engineering", value = 80, max = 150 },
+            }
+        }
+    end
+    if region == "choice" then
+        return {
+            covers = { 1 },
+            options = {
+                { name = "Gnomish Engineering", goalIndex = 1, spell = 20219 },
+            }
+        }
+    end
+    if region == "get" then
+        return {
+            items = { {
+                name = "Copper Bar",
+                item = 2840,
+                have = 3,
+                need = 4,
+                ways = {
+                    { way = "buy", goalIndex = 2 }, { way = "gather", goalIndex = 3 },
+                }
+            } }
+        }
+    end
 end
-r.Engine.ToggleGoal = function(_, goal) selectGoal = goal; return true end
-r.Materials = { SetWay = function(_, item, way) selectedWay = { item, way }; return true end }
+r.Engine.ToggleGoal = function(_, goal)
+    selectGoal = goal; return true
+end
+r.Materials = { SetWay = function(_, item, way)
+    selectedWay = { item, way }; return true
+end }
 api.Schedule("profession"); f.drain()
 local profession = api.GetSnapshot()
 local byText = {}

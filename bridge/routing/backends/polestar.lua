@@ -1174,6 +1174,13 @@ function backend.ReleasePlan(owner)
     states[owner] = nil
 end
 
+function backend.AllowsGuideFlight(record)
+    local s = states[record]
+    local r = Runtime()
+    return r and P.Call(r, "Get", "nav.travel") == true and not (s and s.context and s.context.walkOnly)
+        and not P.Call(r.Engine, "EscortRunning")
+end
+
 function backend.AdoptPlan(attempt, owner, result)
     owner._routeDestinationAreaState = attempt.record._routeDestinationAreaState
     local s = states[attempt.record]

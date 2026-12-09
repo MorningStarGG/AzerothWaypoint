@@ -2,12 +2,12 @@
 ## Title: AzerothWaypoint
 ## Notes: Unified navigation with smart travel routing, integrated guide viewers, waypoint queues, and customizable 3D world markers powered by TomTom.
 ## Author: MorningStarGG
-## Version: 5.1.2
+## Version: 5.2.0
 ## IconTexture: Interface\AddOns\AzerothWaypoint\media\icon.png
 ## SavedVariables: AzerothWaypointDB
 ## SavedVariablesPerCharacter: AzerothWaypointCharDB
 ## RequiredDeps: TomTom
-## OptionalDeps: ZygorGuidesViewer, ZygorGuidesViewerForever, DugisGuideViewerZ, RXPGuides, Polestar, APR, WoWPro, BtWQuests, QuestieDB, Questie, QuestieRouter, Mapzeroth, FarstriderLib, FarstriderLibData, !KalielsTracker, EllesmereUI, EllesmereUIBlizzardSkin, EllesmereUIQuestTracker, ElvUI, DaylightUI, DaylightUI_Quests, GW2_UI, WorldQuestTab, HandyNotes, HandyNotes_MapNotes, SilverDragon, RareScanner, InFlight
+## OptionalDeps: ZygorGuidesViewer, ZygorGuidesViewerForever, DugisGuideViewerZ, RXPGuides, Polestar, APR, WoWPro, BtWQuests, QuestieDB, Questie, QuestieRouter, Beeline, AuroraGuide, Mapzeroth, FarstriderLib, FarstriderLibData, !KalielsTracker, EllesmereUI, EllesmereUIBlizzardSkin, EllesmereUIQuestTracker, ElvUI, DaylightUI, DaylightUI_Quests, GW2_UI, WorldQuestTab, HandyNotes, HandyNotes_MapNotes, SilverDragon, RareScanner, InFlight
 ## AddonCompartmentFunc: AzerothWaypoint_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: AzerothWaypoint_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: AzerothWaypoint_OnAddonCompartmentLeave
@@ -104,6 +104,11 @@ integrations/guides/polestar/polestar_provider.lua
 integrations/guides/questierouter/runtime.lua
 integrations/guides/questierouter/questierouter_presentation.lua
 integrations/guides/questierouter/questierouter_provider.lua
+integrations/guides/beeline/navigation.lua
+integrations/guides/beeline/provider.lua
+integrations/guides/beeline/controls.lua
+integrations/guides/auroraguide/source.lua
+integrations/guides/auroraguide/provider.lua
 bridge/routing/shared.lua
 bridge/routing/walking.lua
 bridge/routing/walking_presentation.lua
@@ -131,6 +136,7 @@ bridge/takeovers/tomtom_bridge_housingplot_takeover.lua
 bridge/takeovers/tomtom_bridge_gossipoi_takeover.lua
 bridge/flightmap_window.lua
 bridge/flightmap_match.lua
+bridge/flightmap_departures.lua
 bridge/flightmap_assist.lua
 bridge/flightmap_times.lua
 bridge/flightmap_catalog.lua
@@ -149,6 +155,7 @@ integrations/guides/viewer_tabs.lua
 integrations/guides/viewer_styles.lua
 integrations/guides/viewer_chat.lua
 integrations/guides/viewer_actions.lua
+integrations/guides/viewer_map.lua
 integrations/guides/viewer_controls.lua
 integrations/guides/zygor/professions.lua
 integrations/guides/zygor/viewer/shared.lua
@@ -189,6 +196,8 @@ integrations/guides/polestar/actions.lua
 integrations/guides/apr/actions.lua
 integrations/guides/wowpro/actions.lua
 integrations/guides/questierouter/actions.lua
+integrations/guides/beeline/viewer.lua
+integrations/guides/auroraguide/viewer.lua
 interface/help_frame.lua
 interface/help_notifications.lua
 interface/framework/primitives.lua

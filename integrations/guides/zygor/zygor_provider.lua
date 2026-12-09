@@ -106,7 +106,7 @@ local function ExtractTarget()
     local action, npc, skill, spell, recipe
     if goal then action, npc, skill, spell, recipe = goal.action, goal.npcid, goal.skill, goal.spellid, goal.recipeid end
     if not cached or cached.step ~= Z.CurrentStep or cached.catalog ~= Z.NPCData or cached.source ~= target.source
-        or cached.action ~= action or cached.npc ~= npc or cached.skill ~= skill or cached.spell ~= spell or cached.recipe ~= recipe
+        or cached.goalAction ~= action or cached.npc ~= npc or cached.skill ~= skill or cached.spell ~= spell or cached.recipe ~= recipe
         or cached.map ~= target.mapID or cached.x ~= target.x
         or cached.y ~= target.y or cached.title ~= target.title or cached.facts ~= facts or cached.dialog ~= dialog then
         cached = {
@@ -114,6 +114,7 @@ local function ExtractTarget()
             catalog = Z.NPCData,
             source = target.source,
             index = index,
+            goalAction = action,
             action = action,
             npc = npc,
             skill = skill,
@@ -148,6 +149,8 @@ local function ExtractTarget()
     target.destinationName, target.destinationKind, target.destinationAction, target.destinationPurpose = cached.name,
         cached.kind, cached.action, cached.purpose
     target.destinationServiceIcon = cached.serviceIcon
+    target.authoredFlight = goal and (action == "fly" or goal.temporary and (action == "goto" or action == "talk")) or
+        nil
     return target, false
 end
 
@@ -453,6 +456,20 @@ NS.RegisterGuideTargetProvider(PROVIDER, {
     isLoaded = IsLoaded,
     getVisibilityState = GetVisibilityState,
     getActivationToken = GetActivationToken,
+    getFlightInstruction = function(target)
+        local z, cached = GetZygor(), destinationCache
+        if not z or not cached or cached.step ~= z.CurrentStep or cached.source ~= target.source then return end
+        local goals = cached.step and cached.step.goals
+        local selected = goals and goals[cached.index]
+        if not selected then return end
+        for _, goal in ipairs(goals) do
+            if goal.action == "fly" and (goal == selected or goal.sub_goto == selected or goal.sub_talk == selected)
+                and not goal.hidden and goal.landing and (not goal.IsVisible or goal:IsVisible())
+                and not (goal.IsComplete and goal:IsComplete()) then
+                return goal, nil, goal.landing, goal.map, goal.x, goal.y
+            end
+        end
+    end,
     extractTarget = ExtractTarget,
     installHooks = InstallHooks,
 })

@@ -49,11 +49,13 @@ function Modal.Close(reason)
     if not current then
         frame.data = nil; frame.editBox:SetText("")
     end
-    local nav = rawget(_G, "SmartNavigation")
-    if not current and not InCombatLockdown() and nav and nav:GetActiveFrame() == state.nativeRoot
-        and state.focus and Pad.CanFocus(state.focus)
-        and (not state.focusID or Pad.controls[state.focus] and Pad.controls[state.focus].id == state.focusID) then
-        if Pad.Select(state.focus, state.focusRoot) then Pad.Observe() end
+    if not current and state.focus and Pad.Enabled() and not InCombatLockdown() then
+        local focus, root, active = Pad.CurrentSelection()
+        if focus == state.focus and root == state.focusRoot and active == state.nativeRoot
+            and (not state.focusID or Pad.controls[focus] and Pad.controls[focus].id == state.focusID)
+            and Pad.Select(focus, root) then
+            Pad.Observe()
+        end
     end
     Pad.Arm()
     Pad.SecuritySnapshot("after " .. state.kind .. " close")
@@ -174,8 +176,10 @@ local function AcquireRow(kind, used)
             row.line:SetColorTexture(0.65, 0.65, 0.65, 0.45)
             row.line:SetPoint("LEFT", 6, 0); row.line:SetPoint("RIGHT", -6, 0); row.line:SetHeight(1)
             local appearance = NS.Internal.Appearance
-            if appearance then appearance.RegisterVisual(row,
-                    { kind = "decoration", target = row.line, regions = { row.line } }) end
+            if appearance then
+                appearance.RegisterVisual(row,
+                    { kind = "decoration", target = row.line, regions = { row.line } })
+            end
         else
             assert(role == "spacer", "Unsupported AWP menu entry kind")
         end
@@ -314,11 +318,10 @@ local function Ensure()
         elapsed = elapsed + delta
         if elapsed < 0.1 or not current then return end
         elapsed = 0
-        local nav = rawget(_G, "SmartNavigation")
         local ownerRecord = current.owner and Pad.controls[current.owner]
-        if (current.owner and current.owner.IsVisible and not current.owner:IsVisible())
+        if (current.owner and (not Pad.AccessibleFrame(current.owner) or not current.owner:IsVisible()))
             or (current.ownerID and (not ownerRecord or ownerRecord.id ~= current.ownerID))
-            or (nav and nav:GetActiveFrame() ~= current.nativeRoot) then
+            or Pad.ActiveFrame() ~= current.nativeRoot then
             Modal.Close("override")
         end
     end)
@@ -383,13 +386,11 @@ local function Open(owner, state)
     if InCombatLockdown() then return end
     if current then Modal.Close("override") end
     Ensure()
-    local nav = rawget(_G, "SmartNavigation")
-    state.focus = Pad.focus or nav and nav:GetCurrentButton()
-    state.focusRoot = state.focus and Pad.Root(state.focus)
+    if Pad.Enabled() then state.focus, state.focusRoot, state.nativeRoot = Pad.CurrentSelection() end
+    state.nativeRoot = state.nativeRoot or Pad.ActiveFrame()
     state.focusID = state.focus and Pad.controls[state.focus] and Pad.controls[state.focus].id
-    state.nativeRoot = nav and nav:GetActiveFrame()
-    state.owner = owner
-    state.ownerID = owner and Pad.controls[owner] and Pad.controls[owner].id
+    state.owner = Pad.AccessibleFrame(owner)
+    state.ownerID = state.owner and Pad.controls[state.owner] and Pad.controls[state.owner].id
     Pad.SecuritySnapshot("before " .. state.kind .. " open")
     current, Pad.modalActive = state, true
     Pad.ClearFocus()

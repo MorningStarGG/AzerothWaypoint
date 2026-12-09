@@ -231,24 +231,117 @@ API.GetRuntime, API.IsReady, API.TaskKey = Runtime, Ready, TaskKey
 -- Task selection and row actions
 -- ============================================================
 
-local function FindTask(key)
+local function FindTask(key, includePreview)
     local q = Runtime()
-    for _, task in ipairs(q and q.Planner.plan and q.Planner.plan.steps or EMPTY) do
-        if TaskKey(task) == key and not task.future then return task end
+    local found, ordinal
+    for index, task in ipairs(q and q.Planner.plan and q.Planner.plan.steps or EMPTY) do
+        if (includePreview or not task.future) and TaskKey(task) == key then
+            -- Replanning can replace the native task tables. Accept one
+            -- matching identity, and never dispatch to an ambiguous sibling.
+            if found then return end
+            found, ordinal = task, index
+        end
     end
+    return found, ordinal
 end
-function API.GetRowActionState(d)
+local questTasks = { pickup = true, objective = true, turnin = true }
+
+local function CanEditSkipped(q)
+    return q.charDB and q.Target and type(q.Target.Refresh) == "function"
+end
+
+local function CanAddNote(q)
+    return q.GuideUI and type(q.GuideUI.NoteForStep) == "function"
+        and q.Obs and type(q.Obs.Snapshot) == "function"
+        and q.NoteEditor and type(q.NoteEditor.Open) == "function"
+end
+
+local function ResolveRowAction(d)
     if InCombatLockdown() then return false, "This action cannot be completed during combat." end
     local q = Runtime()
-    if not q or not Ready() or not Guide(q) or Guide(q).key ~= d.guide
-        or not API.IsCurrent(d.guide, d.current, d.epoch) then
+    local g = Guide(q)
+    if not Ready() or not g or g.key ~= d.guide or not API.IsCurrent(d.guide, d.current, d.epoch) then
         return false, "The guide or task changed."
     end
-    if not FindTask(d.task) then return false, "This task is unavailable, pick up its quest first if it is a preview." end
+    local skipped = q.charDB and q.charDB.skipped or EMPTY
+    local action = d.action or "pin"
+    if action == "restore_quest" then
+        if CanEditSkipped(q) and skipped[d.quest] then return q end
+        return false, "This quest is no longer skipped."
+    end
+
+    local task, ordinal = FindTask(d.task, action ~= "pin")
+    if not task then return false, "This task is no longer available." end
+    if action == "pin" then
+        if type(q.Planner.PinStep) == "function" then return q, task, ordinal end
+        return false, "Native task selection is unavailable."
+    end
+    if action == "map" then
+        if Point(q, task.point) then return q, task, ordinal end
+        return false, "This task has no map location."
+    end
+
+    local steps = q.Planner.plan and q.Planner.plan.steps
+    local first = steps and steps[1]
+    if not first or TaskKey(first) ~= d.origin then return false, "The guide or task changed." end
+
+    local ids = task.questIds
+    if not (questTasks[task.kind] and ids and #ids > 0) then
+        return false, "This task has no quests."
+    end
+    if action == "note" then
+        if CanAddNote(q) then return q, task, ordinal end
+        return false, "QuestieRouter's note editor is unavailable."
+    end
+    if CanEditSkipped(q) then
+        if action == "skip_quest" then
+            for _, id in ipairs(ids) do
+                if id == d.quest and not skipped[id] then return q, task, ordinal end
+            end
+        elseif action == "skip_task" and #ids > 1 then
+            for _, id in ipairs(ids) do
+                if not skipped[id] then return q, task, ordinal end
+            end
+        end
+    end
+    return false, "These quests are no longer available to skip."
+end
+
+function API.GetRowActionState(d)
+    local q, reason = ResolveRowAction(d)
+    if not q then return false, reason end
     return true
 end
 
-function API.RunRowAction(d) return API.RunAction("pin", d.guide, d.current, d.task, d.epoch) end
+function API.RunRowAction(d)
+    local q, task, ordinal = ResolveRowAction(d)
+    if not q then return false, task end
+    local action = d.action or "pin"
+    if task then
+        if action == "map" then
+            return NS.Internal.GuideMapPreview.Show(Point(q, task.point))
+        elseif action == "pin" then
+            local ok = pcall(q.Planner.PinStep, q.Planner, task)
+            if not ok then return false, "Native task selection failed." end
+            return true
+        elseif action == "note" then
+            q.GuideUI:NoteForStep(task, ordinal, q.Obs:Snapshot())
+            return true
+        end
+    end
+
+    q.charDB.skipped = q.charDB.skipped or {}
+    local skipped = q.charDB.skipped
+    if action == "restore_quest" then
+        skipped[d.quest] = nil
+    elseif action == "skip_quest" then
+        skipped[d.quest] = true
+    elseif task then
+        for _, id in ipairs(task.questIds) do skipped[id] = true end
+    end
+    q.Target:Refresh(true)
+    return true
+end
 
 function API.RunAction(action, guide, index, requested, epoch)
     local q, s = Runtime(), API.GetSnapshot()
@@ -279,17 +372,12 @@ function API.RunAction(action, guide, index, requested, epoch)
     if action == "automatic" then
         R.Call(q.Planner, "UnpinStep"); return true
     end
-    local task = FindTask(requested or s.taskKey)
-    if not task then return false, "The task is no longer eligible." end
     if action == "pin" then
-        local ok = type(q.Planner.PinStep) == "function" and pcall(q.Planner.PinStep, q.Planner, task)
-        return ok == true, not ok and "Native task selection failed." or nil
+        return API.RunRowAction({
+            action = "pin", guide = s.id, current = s.current, epoch = s.epoch, task = requested or s.taskKey,
+        })
     end
-    if action == "tasks" or action == "skip" then
-        R.Call(q.GuideUI, "StepMenu", task, 1); return true
-    end
-    return false,
-        "QuestieRouter uses task selection, not Back/Next or quest completion. Use Choose Task or Native Task Actions."
+    return false, "Use Choose Task to select a QuestieRouter task."
 end
 
 function API.GetGuideList()
@@ -336,17 +424,96 @@ end
 -- Task menus and registration
 -- ============================================================
 
-function API.AddTaskMenu(root)
-    root:CreateButton("Make Active", function() API.Activate() end)
-    root:CreateButton("Route This Task", function() API.Activate("route") end)
-    local s = API.GetSnapshot()
+local function MenuTask(s, row)
+    if not row then return s.taskKey end
+    local section = s.steps[row.ownerStepIndex]
+    return section and section.taskKey
+end
+
+local function AddAction(root, s, anchor, action, label, task, quest, detail)
+    return NS.Internal.GuideTrackerViewer.Actions.AddRowMenuEntry(root, {
+        provider = "questierouter",
+        action = action,
+        label = label,
+        detail = detail,
+        guide = s.id,
+        current = s.current,
+        epoch = s.epoch,
+        origin = s.taskKey,
+        task = task,
+        quest = quest,
+    }, anchor)
+end
+
+local function QuestName(q, id)
+    local quest = R.Call(q.Bridge, "GetQuest", id)
+    return R.PlainText(quest and quest.name) or ("Quest #" .. id)
+end
+
+local function AddRestoreMenu(root, s, q, anchor)
+    local skipped = {}
+    for id, value in pairs(q.charDB.skipped or EMPTY) do
+        if value and type(id) == "number" then
+            skipped[#skipped + 1] = { id = id, label = QuestName(q, id) }
+        end
+    end
+    if #skipped == 0 then return end
+    table.sort(skipped, function(a, b)
+        if a.label == b.label then return a.id < b.id end
+        return a.label < b.label
+    end)
+    local restore = root:CreateButton("Restore Skipped Quest")
+    restore:SetEnabled(not InCombatLockdown())
+    for _, quest in ipairs(skipped) do
+        AddAction(restore, s, anchor, "restore_quest", quest.label, nil, quest.id)
+    end
+end
+
+local function AddQuestTaskActions(root, s, row, anchor, q, key, task)
+    local ids = task.questIds
+    if not (questTasks[task.kind] and ids and #ids > 0) then return end
+    local heading = not row or row.rows ~= nil
+    local quest = row and row.questID or heading and #ids == 1 and ids[1]
+    if CanEditSkipped(q) then
+        if quest then
+            AddAction(root, s, anchor, "skip_quest", "Skip This Quest", key, quest)
+        elseif heading and #ids > 1 then
+            local names = {}
+            for _, id in ipairs(ids) do names[#names + 1] = QuestName(q, id) end
+            AddAction(root, s, anchor, "skip_task", "Skip All Quests in This Task", key, nil, table.concat(names, ", "))
+        end
+    end
+    if CanAddNote(q) then AddAction(root, s, anchor, "note", "Add a note...", key) end
+end
+
+function API.AddMapMenu(root, s, row, anchor)
+    local key = MenuTask(s, row)
+    local task = key and FindTask(key, true)
+    if task and Point(Runtime(), task.point) then
+        AddAction(root, s, anchor, "map", "Show on Map", key)
+    end
+end
+
+function API.AddTaskMenu(root, snapshot, row, anchor)
+    local s = snapshot or API.GetSnapshot()
+    local key = MenuTask(s, row)
+    local q = Runtime()
+    if row then
+        NS.Internal.GuideTrackerViewer.Actions.CreateBoundMenuButton(root, "Follow QuestieRouter's Active Task", anchor,
+            function()
+                if API.IsCurrent(s.id, s.current, s.epoch) then API.RunAction("active") end
+            end)
+    end
     local chooser = root:CreateButton("Choose Task")
     API.AddTaskChoices(chooser, s)
     root:CreateButton("Return to Automatic Order",
         function() API.RunAction("automatic", s.id, s.current, nil, s.epoch) end)
         :SetEnabled(s.state == "ready" and s.pinned and not InCombatLockdown())
-    root:CreateButton("Native Task Actions (including Skip Quests)",
-        function() API.RunAction("tasks", s.id, s.current, nil, s.epoch) end)
+    if q and s.state == "ready" then
+        local task = key and FindTask(key, true)
+        if task then AddQuestTaskActions(root, s, row, anchor, q, key, task) end
+        if not row and CanEditSkipped(q) then AddRestoreMenu(root, s, q, anchor) end
+    end
     root:CreateButton("Recheck Progress", function() API.RunAction("reload", s.id, s.current, nil, s.epoch) end)
 end
 

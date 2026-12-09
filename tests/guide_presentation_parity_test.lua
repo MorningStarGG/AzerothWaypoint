@@ -1,24 +1,51 @@
 local fixture = dofile("tests/guide_parity/fixture.lua")
 local adapters = dofile("tests/guide_parity/native_adapters.lua")
 local cases = dofile("tests/guide_parity/cases.lua")
-for _, case in ipairs(dofile("tests/guide_parity/extended_cases.lua")) do cases[#cases+1] = case end
+for _, case in ipairs(dofile("tests/guide_parity/extended_cases.lua")) do cases[#cases + 1] = case end
 local nativePath = dofile("tests/native_path.lua")
 local clients = { "retail", "forever" }
-local installed = { dugi = "DugisGuideViewerZ", apr = "APR", wowpro = "WoWPro", rxp = "RXPGuides",
-    questierouter = "QuestieRouter", polestar = "Polestar" }
-local providers = { "zygor", "dugi", "apr", "wowpro", "rxp", "questierouter", "polestar" }
+local installed = {
+    dugi = "DugisGuideViewerZ",
+    apr = "APR",
+    wowpro = "WoWPro",
+    rxp = "RXPGuides",
+    questierouter = "QuestieRouter",
+    polestar = "Polestar",
+    beeline = "Beeline",
+    auroraguide = "AuroraGuide"
+}
+local providers = { "zygor", "dugi", "apr", "wowpro", "rxp", "questierouter", "polestar", "beeline", "auroraguide" }
+local foreverOnly = { questierouter = true, polestar = true, beeline = true, auroraguide = true }
+local recommendations = dofile("tests/guide_parity/forever_recommendations.lua")
+for key, adapter in pairs(recommendations) do adapters[key] = adapter end
 local scenarioStages = "canonical_scenariogoal_completed_stage_advances_to_next_objective"
 local inapplicable = {
     polestar = { [scenarioStages] = "The native goal and condition format has no scenario stage counter." },
     questierouter = { [scenarioStages] = "The zone planner tracks Questie quests and objectives without a scenario stage counter." },
 }
-inapplicable.questierouter.passive_kill_preferred_over_get = "Guide/Steps.lua FromTasks publishes quest notes only on objective tasks; pickup tasks expose giver and quest identities without passive kill/get helper rows. The objective-task helper counterpart is covered."
+inapplicable.questierouter.passive_kill_preferred_over_get =
+"Guide/Steps.lua FromTasks publishes quest notes only on objective tasks, pickup tasks expose giver and quest identities without passive kill/get helper rows. The objective-task helper counterpart is covered."
 inapplicable.questierouter.passive_get_fallback = inapplicable.questierouter.passive_kill_preferred_over_get
-for _, provider in ipairs({ "dugi" }) do
-    inapplicable[provider] = {}
-    for _, id in ipairs({ "visible_or_accept_cluster", "visible_or_turnin_cluster", "hidden_or_cluster",
-        "alternate_or_direct_live_match_prefers_direct_entry", "alternate_or_ambiguous_live_match_falls_back_generic" }) do
-        inapplicable[provider][id] = "Guides.lua ReturnTag reads one QID per current row. OID is a skip dependency, not unresolved sibling quest ownership. Native ordered handoffs and separate-row boundaries are tested."
+local unresolvedQuestAlternatives = { "visible_or_accept_cluster", "visible_or_turnin_cluster", "hidden_or_cluster",
+    "alternate_or_direct_live_match_prefers_direct_entry", "alternate_or_ambiguous_live_match_falls_back_generic" }
+inapplicable.dugi = {}
+for _, id in ipairs(unresolvedQuestAlternatives) do
+    inapplicable.dugi[id] =
+    "Guides.lua ReturnTag reads one QID per current row. OID is a skip dependency, not unresolved sibling quest ownership. Native ordered handoffs and separate-row boundaries are tested."
+end
+local nativeHandoff = dofile("tests/guide_parity/recommendation_handoff.lua")
+local equivalents = {
+    polestar = {
+        hidden_or_cluster =
+        "Native either goals support alternatives. This fixture checks their display without a hidden-goal flag.",
+    }
+}
+for key in pairs(recommendations) do
+    inapplicable[key] = { [scenarioStages] = "The native format has no scenario-stage counter." }
+    equivalents[key] = {}
+    for _, id in ipairs(unresolvedQuestAlternatives) do
+        equivalents[key][id] =
+        "One native quest owns the stop, including during sibling quest dialogs and after a log-driven handoff."
     end
 end
 local detailed = arg[1] == "--strict"
@@ -64,6 +91,10 @@ local function runZygorGoalFacts(resolver)
 end
 
 local function runCase(client, provider, scenario)
+    if recommendations[provider] and scenario.stop.alternatives then
+        nativeHandoff(provider, scenario)
+        return
+    end
     local f = fixture.setup(client, scenario)
     local target = adapters[provider](f, scenario, client)
     if scenario.stop.noAnchor and provider == "zygor" then
@@ -74,7 +105,7 @@ local function runCase(client, provider, scenario)
         equal("no neighboring queue quest", nil, queue and queue.semanticQuestID)
         return
     end
-    if scenario.stop.noAnchor and (provider == "polestar" or provider == "questierouter") then
+    if scenario.stop.noAnchor and (provider == "polestar" or provider == "questierouter" or recommendations[provider]) then
         -- These native planners have already selected Quest B. They do not
         -- supply Zygor's detached, completed Quest A pointer. Verify the exact
         -- native-selected point rather than imposing its absence on them.
@@ -87,7 +118,9 @@ local function runCase(client, provider, scenario)
         equal("native queue quest", 18002, queue.semanticQuestID)
         return
     end
-    if scenario.expected.suppressed then equal("inactive native destination", nil, target); return end
+    if scenario.expected.suppressed then
+        equal("inactive native destination", nil, target); return
+    end
     if scenario.expected.noAction then
         if target then
             local shown = fixture.publish(f, target)
@@ -99,23 +132,26 @@ local function runCase(client, provider, scenario)
     local expected = scenario.expected
     if provider == "questierouter" and scenario.stop.alternatives then
         local quest = scenario.stop.quests[1]
-        expected = { questID = quest.id, title = (scenario.stop.kind == "accept" and "Accept" or "Turn in") .. " '" .. quest.name .. "'",
+        expected = {
+            questID = quest.id,
+            title = (scenario.stop.kind == "accept" and "Accept" or "Turn in") .. " '" .. quest.name .. "'",
             subtext = "Talk to " .. scenario.stop.npc,
-            icon = scenario.stop.kind == "accept" and "AvailableQuest" or "CompleteQuest" }
+            icon = scenario.stop.kind == "accept" and "AvailableQuest" or "CompleteQuest"
+        }
     end
     if provider == "dugi" and expected.subtext then
-        local adapted = {}; for k,v in pairs(expected) do adapted[k] = v end
+        local adapted = {}; for k, v in pairs(expected) do adapted[k] = v end
         adapted.subtext = adapted.subtext:gsub("%.$", "")
         expected = adapted
     end
     if scenario.id == "talk_invehicle_instruction_neighbor" or scenario.id == "taxi_npcid_proof_neutral_subtext"
         or scenario.id == "taxi_text_fallback_begin_flying" then
-        local adapted = {}; for k,v in pairs(expected) do adapted[k] = v end
+        local adapted = {}; for k, v in pairs(expected) do adapted[k] = v end
         if provider == "zygor" or provider == "dugi" then adapted.icon = "taxi" end
         expected = adapted
     end
     if provider == "questierouter" and scenario.stop.objectName then
-        local adapted = {}; for k,v in pairs(expected) do adapted[k] = v end
+        local adapted = {}; for k, v in pairs(expected) do adapted[k] = v end
         adapted.subtext = "Interact with " .. scenario.stop.objectName
         expected = adapted
     end
@@ -124,17 +160,32 @@ local function runCase(client, provider, scenario)
         -- the selected interaction. They do not expose Zygor's stale pointer
         -- seed. Keep that native owner, including after the player clicks it.
         local quest = scenario.stop.quests[scenario.current]
-        expected = { questID = quest.id, title = (quest.kind == "accept" and "Accept" or "Turn in") .. " '" .. quest.name .. "'",
+        expected = {
+            questID = quest.id,
+            title = (quest.kind == "accept" and "Accept" or "Turn in") .. " '" .. quest.name .. "'",
             subtext = scenario.stop.npc and "Talk to " .. scenario.stop.npc,
-            icon = quest.kind == "accept" and "AvailableQuest" or "CompleteQuest" }
+            icon = quest.kind == "accept" and "AvailableQuest" or "CompleteQuest"
+        }
     end
     if provider == "polestar" and scenario.stop.objective then
-        local adapted = {}; for k,v in pairs(expected) do adapted[k] = v end
+        local adapted = {}; for k, v in pairs(expected) do adapted[k] = v end
         if scenario.stop.objective.action == "kill" then
             adapted.subtext = "for '" .. scenario.stop.quests[1].name .. "'"
         else
             adapted.title = "0/1 " .. expected.title
         end
+        expected = adapted
+    end
+    if provider == "auroraguide" and scenario.stop.objective then
+        local adapted = {}; for k, v in pairs(expected) do adapted[k] = v end
+        -- The Viewer carries the live counter. The route title is stable.
+        adapted.title = expected.title:gsub("%s*%(%d+/%d+%)$", "")
+        expected = adapted
+    end
+    if recommendations[provider] and scenario.stop.objective and not scenario.stop.objective.instruction then
+        local adapted = {}; for k, v in pairs(expected) do adapted[k] = v end
+        local name = scenario.stop.quests[1].name
+        adapted.subtext = provider == "beeline" and name or ("for '" .. name .. "'")
         expected = adapted
     end
     if provider ~= "zygor" then equal("provider quest", expected.questID, target.semanticQuestID) end
@@ -207,16 +258,19 @@ for _, client in ipairs(clients) do
         client, version, results.passed, results.total, results.settingsPassed, results.total * 2))
     print(string.format("%s / zygor | goal extraction into resolver %d/%d, settings %d/%d",
         client, goalFacts.passed, goalFacts.total, goalFacts.settingsPassed, goalFacts.total * 2))
-    for _, run in ipairs({results, goalFacts}) do
+    for _, run in ipairs({ results, goalFacts }) do
         for _, result in ipairs(run.results) do
-            if not result.pass then print("  FAIL " .. result.id .. " " .. (result.error or table.concat(result.mismatches or {}, ", "))) end
+            if not result.pass then
+                print("  FAIL " ..
+                    result.id .. " " .. (result.error or table.concat(result.mismatches or {}, ", ")))
+            end
         end
         failures = failures + run.failed
     end
     for _, provider in ipairs(providers) do
-        if client == "forever" or (provider ~= "questierouter" and provider ~= "polestar") then
+        if client == "forever" or not foreverOnly[provider] then
             version = checkInstall(client, installed[provider] or zygor)
-            local checked, passed, missing, excluded = {}, 0, 0, 0
+            local checked, passed, missing, excluded, equivalent = {}, 0, 0, 0, 0
             for id, reason in pairs(inapplicable[provider] or {}) do
                 assert(byID[id], "Unknown inapplicable reference " .. id)
                 checked[id] = "inapplicable"
@@ -231,20 +285,37 @@ for _, client in ipairs(clients) do
                         assert(byID[id], "Unknown reference case " .. id)
                         assert(not checked[id], "Duplicate coverage for " .. id)
                         checked[id] = ok and "passed" or "failed"
-                        if ok then passed = passed + 1 else failures = failures + 1 end
+                        if ok then
+                            passed = passed + 1
+                            local reason = equivalents[provider] and equivalents[provider][id]
+                            if reason then
+                                equivalent = equivalent + 1
+                                if detailed then
+                                    print("  EQUIVALENT " ..
+                                        client .. " / " .. provider .. " / " .. id .. " | " .. reason)
+                                end
+                            end
+                        else
+                            failures = failures + 1
+                        end
                     end
                 end
             end
             local boundary = ({ rxp = "native directives and completion", wowpro = "native tagged rows",
-                apr = "native step lookup and text", polestar = "native engine views and goal selection",
-                questierouter = "native task construction, exclusion, selection and grouping",
-                dugi = "native tag parser and unchecked-step selection" })[provider] or "runtime goals and canonical selection"
+                    apr = "native step lookup and text", polestar = "native engine views and goal selection",
+                    questierouter = "native task construction, exclusion, selection and grouping",
+                    auroraguide = "published recommendations and log-driven Planner.Compute handoff",
+                    beeline = "published cards and log-driven Engine.Refresh handoff",
+                    dugi = "native tag parser and unchecked-step selection" })[provider] or
+                "runtime goals and canonical selection"
             for _, case in ipairs(reference.GetCases()) do
                 if not checked[case.id] then missing = missing + 1 end
             end
             untested = untested + missing
-            print(string.format("%s / %s (%s) | %d pass, %d fail, %d inapplicable, %d untested | %s",
-                client, provider, version, passed, results.total - passed - missing - excluded, excluded, missing, boundary))
+            print(string.format(
+                "%s / %s (%s) | %d pass (%d marked equivalent), %d fail, %d inapplicable, %d untested | %s",
+                client, provider, version, passed, equivalent, results.total - passed - missing - excluded, excluded,
+                missing, boundary))
             if detailed or missing > 0 then
                 for _, case in ipairs(reference.GetCases()) do
                     if not checked[case.id] then print("  UNTESTED " .. case.id) end

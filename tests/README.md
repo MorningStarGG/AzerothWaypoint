@@ -22,6 +22,8 @@ Walking recovery checks include `walking_deviation_test.lua` (shared deviation, 
 
 `guide_action_tooltip_test.lua` covers native item/toy/spell dispatch, item-comparison preferences, delayed data, ownership cleanup and prepared combat actions. `guide_quest_details_test.lua` checks row/section identity, stale menus, right-click preservation and host dispatch, `guide_quest_identity_test.lua` verifies rendered quest metadata from all seven native guide formats on their supported clients. `quest_details_native_contract_test.lua` executes installed Kaliel, Daylight and Ellesmere methods. Source-viewer controls also exercise the real right-click dispatch on an upcoming QuestieRouter task. Fixtures do not establish in-game tooltip rendering or controller/taint safety.
 
+`guide_contact_order_test.lua` checks the visible order of pickup and hand-in rows for all nine guides on their supported clients. It covers existing interactive headings, verified contacts and cases where a guide supplies only a note or an unrelated target. The Beeline integration fixture also covers shared visits, patrol instructions, object and item starters, return visits and count-only updates.
+
 The Daylight native contract fixture initializes the row-clipping frame introduced in 2.2.4 and executes its real pinned-header clipping method, including shared content coordinates while guide sections are present.
 
 Open the addon folder in VS Code for WoW development. To edit fixtures, open the tests folder in its own window with `code -n tests` from the addon root. Each window runs its own Lua language server. The addon profile excludes fixtures from background indexing, but LuaLS can still compile an open fixture and assign its mock signatures to live addon functions.

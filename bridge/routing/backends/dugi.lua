@@ -45,6 +45,16 @@ local function Runtime()
     local r = rawget(_G, "DugisGuideViewer")
     return type(r) == "table" and r or nil
 end
+
+local function TaxiSystemEnabled(runtime)
+    local key = rawget(_G, "DGV_USETAXISYSTEM")
+    return runtime and key ~= nil and type(runtime.UserSetting) == "function" and runtime:UserSetting(key)
+end
+
+function backend.AllowsGuideFlight()
+    return TaxiSystemEnabled(Runtime())
+end
+
 local function Call(owner, method, ...)
     local fn = owner and owner[method]
     if type(fn) ~= "function" then return nil end
@@ -742,7 +752,7 @@ local function PlanRoute(record, mapID, x, y, title)
     if type(runtime) ~= "table" then
         return
     end
-    if not runtime:UserSetting(rawget(_G, "DGV_USETAXISYSTEM")) then
+    if not TaxiSystemEnabled(runtime) then
         jobs[record] = nil
         Fallback(record, destination, "dugi_planning_disabled", "intentional_direct")
         return
@@ -940,7 +950,7 @@ function backend.Initialize()
         if not ok or coroutine.status(job.thread) == "dead" then Finish(job, ok, reason) end
     end)
     for _, event in ipairs({ "SPELL_UPDATE_COOLDOWN", "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED", "SPELLS_CHANGED", "TOYS_UPDATED",
-        "HEARTHSTONE_BOUND", "CONFIRM_BINDER", "TAXIMAP_OPENED", "TAXI_NODE_STATUS_CHANGED", "NEW_TAXI_PATH", "PLAYER_CONTROL_GAINED",
+        "HEARTHSTONE_BOUND", "CONFIRM_BINDER", "TAXIMAP_OPENED", "TAXI_NODE_STATUS_CHANGED", "PLAYER_CONTROL_GAINED",
         "PLAYER_LEVEL_UP", "SKILL_LINES_CHANGED", "PLAYER_EQUIPMENT_CHANGED", "UPDATE_SHAPESHIFT_FORM", "PLAYER_MOUNT_DISPLAY_CHANGED", "QUEST_LOG_UPDATE", "UPDATE_FACTION", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA",
         "PLAYER_LOGOUT", "ADDON_LOADED" }) do pcall(frame.RegisterEvent, frame, event) end
     frame:SetScript("OnEvent", function(_, event, name)
@@ -956,7 +966,7 @@ function backend.Initialize()
             dataEpoch = dataEpoch + 1
         end
         if event == "UPDATE_FACTION" then reputationDirty = true end
-        if event == "TAXIMAP_OPENED" or event == "NEW_TAXI_PATH" or event == "TAXI_NODE_STATUS_CHANGED"
+        if event == "TAXIMAP_OPENED" or event == "TAXI_NODE_STATUS_CHANGED"
             or event == "HEARTHSTONE_BOUND" or event == "CONFIRM_BINDER" or event == "PLAYER_ENTERING_WORLD" then
             flightDirty = true
         end

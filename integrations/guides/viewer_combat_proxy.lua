@@ -18,7 +18,6 @@ local Host = NS.Internal.GuideTrackerViewer.Host
 
 local Proxy = {}
 NS.Internal.GuideTrackerViewer.CombatProxy = Proxy
-NS.Internal.GuideTrackerViewer = NS.Internal.GuideTrackerViewer or {}
 
 -- Blizzard's quest header buttons are unprotected, so a secure script wrapper
 -- cannot suppress their OnClick handler during combat. Keep Blizzard's frames
@@ -70,7 +69,7 @@ end
 -- ============================================================
 
 local function HideOverlay(overlay)
-    if not overlay then return end
+    if not overlay or not overlay.header then return end
     overlay:Hide()
     overlay.block = nil
     overlay.header = nil
@@ -112,58 +111,53 @@ local function IsHeaderVisible(header)
     return ok and visible == true
 end
 
-local function PlaceOverlay(overlay, block)
-    local header = block and block.HeaderButton
-    if not IsHeaderVisible(header) then
-        HideOverlay(overlay)
-        return false
-    end
-
+local function PlaceOverlay(overlay, block, header)
+    local hidden = overlay.header == nil
     overlay.block = block
-    overlay.header = header
-    overlay:ClearAllPoints()
-    overlay:SetPoint("TOPLEFT", header, "TOPLEFT")
-    overlay:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT")
+    if overlay.header ~= header then
+        overlay.header = header
+        overlay:ClearAllPoints()
+        overlay:SetPoint("TOPLEFT", header, "TOPLEFT")
+        overlay:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT")
+    end
 
     if type(header.GetFrameStrata) == "function" then
         local ok, strata = pcall(header.GetFrameStrata, header)
-        if ok and type(strata) == "string" then
+        if ok and type(strata) == "string" and strata ~= overlay.headerStrata then
             overlay:SetFrameStrata(strata)
+            overlay.headerStrata = strata
+            overlay.headerLevel = nil
         end
     end
     if type(header.GetFrameLevel) == "function" then
         local ok, level = pcall(header.GetFrameLevel, header)
-        if ok and type(level) == "number" then
+        if ok and type(level) == "number" and level ~= overlay.headerLevel then
             overlay:SetFrameLevel(level + 1)
+            overlay.headerLevel = level
         end
     end
 
-    overlay:Show()
-    return true
+    if hidden then overlay:Show() end
 end
 
 -- ============================================================
 -- Visible blocks and refresh
 -- ============================================================
 
+local blocks, seen = {}, {}
+local function AddBlock(block)
+    if not block or seen[block] or not block.HeaderButton then return end
+    seen[block] = true
+    blocks[#blocks + 1] = block
+end
+
 local function CollectActiveBlocks()
-    local blocks = {}
-    local seen = {}
-
-    local function AddBlock(block)
-        if not block or seen[block] or not block.HeaderButton then return end
-        seen[block] = true
-        blocks[#blocks + 1] = block
-    end
-
     for _, trackerName in ipairs(TRACKER_NAMES) do
         local tracker = rawget(_G, trackerName)
         if tracker and type(tracker.EnumerateActiveBlocks) == "function" then
             pcall(tracker.EnumerateActiveBlocks, tracker, AddBlock)
         end
     end
-
-    return blocks
 end
 
 function Proxy.Refresh()
@@ -172,13 +166,15 @@ function Proxy.Refresh()
         return
     end
 
-    local activeBlocks = CollectActiveBlocks()
+    CollectActiveBlocks()
     local overlayIndex = 0
-    for _, block in ipairs(activeBlocks) do
-        local overlay = GetOverlay(overlayIndex + 1)
-        if PlaceOverlay(overlay, block) then
+    for index, block in ipairs(blocks) do
+        local header = block.HeaderButton
+        if IsHeaderVisible(header) then
             overlayIndex = overlayIndex + 1
+            PlaceOverlay(GetOverlay(overlayIndex), block, header)
         end
+        seen[block], blocks[index] = nil, nil
     end
 
     for index = overlayIndex + 1, #overlays do
@@ -225,10 +221,7 @@ end
 
 function Proxy.Install(owner)
     owners[owner or "zygor"] = true
-    if installed then
-        Proxy.Refresh()
-        return true
-    end
+    if installed then return true end
     if not IsBlizzardHost() then
         HideAllOverlays()
         return false
@@ -250,10 +243,7 @@ end
 
 function Proxy.Uninstall(owner)
     owners[owner or "zygor"] = nil
-    if next(owners) ~= nil then
-        Proxy.Refresh()
-        return
-    end
+    if next(owners) ~= nil then return end
     installed = false
     SetCombatRefreshEnabled(false)
     HideAllOverlays()

@@ -140,6 +140,11 @@ local function Clamp(value, minimum, maximum)
     return value
 end
 
+local function PageBlocks(page)
+    if not page.blocks and page.buildBlocks then page.blocks = page.buildBlocks() end
+    return page.blocks or {}
+end
+
 local function GetHelpPages()
     local pages = NS.HELP_PAGES
     if type(pages) ~= "table" then
@@ -181,7 +186,7 @@ local function ResolveHelpLink(target)
     local pageIndex = GetPageIndex(pageID or target, true)
     if not pageIndex then return end
     if sectionID then
-        for _, block in ipairs(GetHelpPages()[pageIndex].blocks or {}) do
+        for _, block in ipairs(PageBlocks(GetHelpPages()[pageIndex])) do
             if block.type == "heading" and block.id == sectionID then
                 return { pageIndex = pageIndex, sectionID = sectionID }
             end
@@ -924,7 +929,7 @@ local function LayoutPage(frameRef, pageIndex, resetScroll)
         frameRef.pageIntro:Hide()
     end
 
-    for _, block in ipairs(page.blocks or {}) do
+    for _, block in ipairs(PageBlocks(page)) do
         cursorY = cursorY - (tonumber(block.spacingBefore) or 0)
 
         if block.type == "heading" then

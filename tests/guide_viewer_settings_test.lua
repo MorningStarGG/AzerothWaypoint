@@ -15,7 +15,7 @@ expect(guideStore.SetOpenGuides("dugi", identities), "Could not persist provider
 identities[1] = "Mutated source"
 local restored = guideStore.GetOpenGuides("dugi")
 expect(
-#restored == 5 and restored[3] == "2393(80-83 Story)" and restored[4] == "" and restored[1] == "2393(80-83 Story)",
+    #restored == 5 and restored[3] == "2393(80-83 Story)" and restored[4] == "" and restored[1] == "2393(80-83 Story)",
     "Dugi slot storage lost duplicate or empty slots")
 restored[1] = "Mutated output"
 expect(guideStore.GetOpenGuides("dugi")[1] == "2393(80-83 Story)", "Open-guide reads exposed saved mutable state")
@@ -33,8 +33,8 @@ NS.SetGuideTrackerViewerProviderSetting("dugi", "textColorMode", "custom")
 NS.SetGuideTrackerViewerProviderSetting("dugi", "textCustomColor", { r = 0.2, g = 0.4, b = 0.6 })
 expect(NS.GetGuideTrackerViewerSettings("dugi").textCustomColor.g == 0.4, "Dugi did not read its text color")
 expect(
-NS.GetGuideTrackerViewerSettings("zygor").textColorMode == "auto" and
-NS.GetGuideTrackerViewerSettings("rxp").textColorMode == "auto", "Dugi color changed another provider")
+    NS.GetGuideTrackerViewerSettings("zygor").textColorMode == "auto" and
+    NS.GetGuideTrackerViewerSettings("rxp").textColorMode == "auto", "Dugi color changed another provider")
 NS.SetZygorStepChatSetting("textColorMode", "custom")
 NS.SetZygorStepChatSetting("textCustomColor", { r = 1, g = 0, b = 0 })
 NS.SetGuideTrackerViewerProviderSetting("dugi", "chatTextColorMode", "custom")
@@ -85,8 +85,16 @@ local function toggle(label, _, get, set, default) entries[label] = { get = get,
 local function dropdown(label, _, _, get, set, default) toggle(label, nil, get, set, default) end
 local function slider(label, _, _, _, _, _, get, set, default) toggle(label, nil, get, set, default) end
 local function color(label, _, get, set, getColor, setColor, apply, _, default, defaultColor)
-    entries[label] = { get = get, set = set, getColor = getColor, setColor = setColor, apply = apply, default = default, defaultColor =
-    defaultColor }
+    entries[label] = {
+        get = get,
+        set = set,
+        getColor = getColor,
+        setColor = setColor,
+        apply = apply,
+        default = default,
+        defaultColor =
+            defaultColor
+    }
 end
 NS.Internal.Interface = {
     canvas = {
@@ -150,12 +158,16 @@ for _, provider in ipairs({ "zygor", "dugi", "rxp" }) do
     local before = { zygor = refresh.zygor, dugi = refresh.dugi, rxp = refresh.rxp }
     entries["Tracker Viewer Text"].set("auto")
     entries["Tracker Viewer Text"].apply()
-    for key, count in pairs(before) do expect(refresh[key] == count + (key == provider and 1 or 0),
-            "Color refreshed the wrong provider: " .. provider .. " -> " .. key) end
+    for key, count in pairs(before) do
+        expect(refresh[key] == count + (key == provider and 1 or 0),
+            "Color refreshed the wrong provider: " .. provider .. " -> " .. key)
+    end
     before = { zygor = refresh.zygor, dugi = refresh.dugi, rxp = refresh.rxp }
     entries["Tracker Viewer Progress Bar"].set("none")
-    for key, count in pairs(before) do expect(refresh[key] == count + (key == provider and 1 or 0),
-            "Progress refreshed the wrong provider") end
+    for key, count in pairs(before) do
+        expect(refresh[key] == count + (key == provider and 1 or 0),
+            "Progress refreshed the wrong provider")
+    end
     expect(NS.GetGuideTrackerViewerSettings(provider).progressStyle == "none", "Provider progress style did not persist")
     entries["Match Kaliel Header Font"].set(true)
     expect(NS.GetGuideTrackerViewerSettings(provider).ktHeaderStyle.font, "KT facet was not stored for provider")
@@ -203,6 +215,16 @@ controls.Update(frame, 22, 450)
 expect(frame._awpControls.progressBar._awpStepText == "22 / 450", "Progress tooltip did not use the shared step count")
 controls.Update(frame, 22, 450, 42)
 expect(frame._awpControls.counter.text == "42%", "Dugi's native completion percentage was replaced by its step index")
+local questFrame = widget()
+questFrame.Header = widget(); questFrame.Header.Text = widget()
+questFrame._awpGuideProvider = "auroraguide"
+controls.Create(questFrame, { progressUnit = "quests" })
+controls.Update(questFrame, 0, 14, 0)
+expect(questFrame._awpControls.progressBar._awpStepText == "0 / 14 quests completed"
+    and questFrame._awpControls.counter.text == "0%", "The quest tooltip and percentage disagree at zero progress")
+controls.Update(questFrame, 1, 14, 100 / 14)
+expect(questFrame._awpControls.progressBar._awpStepText == "1 / 14 quests completed"
+    and questFrame._awpControls.counter.text == "7%", "The quest tooltip and percentage disagree after completion")
 print("Shared header controls and progress tooltip passed")
 local providerReads = 0
 NS.Internal.Appearance.GetProviders = function()
@@ -232,7 +254,7 @@ for _, definition in ipairs(NS.Constants.GUIDE_PROVIDERS) do
     local key = definition.key
     local actions = NS.GetGuideActionSettings(key)
     assert(not actions.enabled and not actions.inline and not actions.hideNative and actions.types.items and
-    not actions.types.cleanup)
+        not actions.types.cleanup)
     assert(actions.groupPosition == "below")
     assert(NS.SetGuideActionSetting(key, "items", false))
     assert(not NS.GetGuideActionSettings(key).types.items)
@@ -241,14 +263,14 @@ end
 assert(NS.SetGuideActionSetting("zygor", "groupPosition", "above"))
 assert(NS.SetGuideActionSetting("zygor", "inline", true))
 assert(NS.GetGuideActionSettings("zygor").groupPosition == "above" and
-NS.GetGuideActionSettings("polestar").groupPosition == "below")
+    NS.GetGuideActionSettings("polestar").groupPosition == "below")
 assert(NS.SetGuideActionSetting("zygor", "groupPosition", NS.Internal.GuideActionDefaults.groupPosition))
 assert(NS.GetGuideActionSettings("zygor").groupPosition == "below" and NS.GetGuideActionSettings("zygor").inline)
 assert(NS.SetGuideActionSetting("apr", "enabled", true))
 assert(NS.GetGuideActionSettings("apr").enabled and not NS.GetGuideActionSettings("wowpro").enabled)
 assert(NS.SetGuideTrackerViewerProviderSetting("apr", "enabled", true))
 assert(NS.GetGuideTrackerViewerProviderSettings("apr").enabled and
-not NS.GetGuideTrackerViewerProviderSettings("wowpro").enabled)
+    not NS.GetGuideTrackerViewerProviderSettings("wowpro").enabled)
 
 for index = 1, 8 do assert(guideStore.RememberOpenGuide("wowpro", "guide" .. index)) end
 local recent = guideStore.GetOpenGuides("wowpro")

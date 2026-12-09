@@ -626,11 +626,10 @@ local function handleChurn(rest)
             NS.Msg(string.format("[CHURN] GW2 UI tracker layouts=%d coalesced=%d",
                 counts.layouts - (churn.gw2HostStart or 0), counts.coalesced - (churn.gw2HostCoalescedStart or 0)))
         end
-        for _, key in ipairs({ "apr", "wowpro", "questierouter" }) do
-            local definition = C.GUIDE_PROVIDER_BY_KEY[key]
-            local source = NS.Internal[definition.suffix .. "Provider"]
+        for _, definition in ipairs(C.GUIDE_PROVIDERS) do
+            local source = definition.sourceViewer and NS.Internal[definition.suffix .. "Provider"]
             if source then
-                local a, b = source.counters, churn.guideSourceStart[key] or {}
+                local a, b = source.counters, churn.guideSourceStart[definition.key] or {}
                 NS.Msg(string.format("[CHURN] %s received=%d coalesced=%d built=%d reused=%d", definition.label,
                     a.received - (b.received or 0), a.coalesced - (b.coalesced or 0), a.built - (b.built or 0),
                     a.reused - (b.reused or 0)))

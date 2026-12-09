@@ -4,6 +4,7 @@ local NS = { State = { routing = {} }, Internal = {}, RouteQueueInternal = {} }
 AzerothWaypointNS = NS
 local routing, Queue = NS.State.routing, NS.RouteQueueInternal
 GetTime = function() return 100 end
+assert(loadfile("bridge/routing/queues/state.lua"))()
 Queue.GetTimeSafe = GetTime
 Queue.TrimString = function(v) return v end
 Queue.EnsureQueueState = function() return routing end
@@ -17,14 +18,22 @@ TomTom = {
         pins[uid] = true
         return uid
     end,
-    RemoveWaypoint = function(_, uid) pins[uid] = nil; removes = removes + 1 end,
+    RemoveWaypoint = function(_, uid)
+        pins[uid] = nil; removes = removes + 1
+    end,
 }
 assert(loadfile("bridge/routing/queues/projection.lua"))()
 assert(loadfile("bridge/routing/carrier_tomtom.lua"))()
 local record = { mapID = 1, x = .8, y = .8, title = "Final", currentLegIndex = 1, legs = {} }
 for i = 1, 4 do
-    record.legs[i] = { mapID = 1, x = i * .2, y = i * .2, title = "Leg " .. i,
-        routeLegKind = i == 4 and "destination" or "carrier", kind = "movement" }
+    record.legs[i] = {
+        mapID = 1,
+        x = i * .2,
+        y = i * .2,
+        title = "Leg " .. i,
+        routeLegKind = i == 4 and "destination" or "carrier",
+        kind = "movement"
+    }
 end
 local queue = { id = "fixture" }
 local function publish(index)
@@ -62,4 +71,55 @@ assert(projection.publishedEntries[2].mapID == 2, "Top-level queued destination 
 routing.activeQueueProjection = projection
 NS.PublishQueueProjectionPins()
 assert(removes > 0, "Old projection UIDs were never removed")
-print("Passed route pin removal, future pins, stable publication and destination queue projection passed")
+
+-- A path and its future pins are shared while their display inputs agree.
+-- Include native updates that keep the same leg, item and snapshot tables.
+do
+    local builds = 0
+    local build = Queue.BuildProjectionEntry
+    Queue.BuildProjectionEntry = function(...)
+        builds = builds + 1; return build(...)
+    end
+    local long = { mapID = 1, x = 1, y = .5, title = "Guide", currentLegIndex = 1, legs = {} }
+    for i = 1, 100 do
+        long.legs[i] = { mapID = 1, x = i / 100, y = .5, title = "Walk", routeLegKind = "carrier" }
+    end
+    long.legs[100].routeLegKind = "destination"
+    local active = { mirrorTitle = "Current", contentSig = "stable" }
+    local ctx = { source = "guide", activePresentation = active, finalSnapshot = { mirrorTitle = "Final" } }
+    local first = Queue.BuildRouteProjection(queue, long, ctx)
+    routing.activeQueueProjection = first
+    local future = NS.GetActiveQueuePublishedEntries()
+    for i = 1, 50 do
+        assert(Queue.BuildRouteProjection(queue, long, ctx) == first)
+        assert(NS.GetActiveQueuePublishedEntries() == future)
+    end
+    assert(builds == 100, "Stable route rebuilt entries")
+    long.legs[60].title = "Bridge"
+    local changed = Queue.BuildRouteProjection(queue, long, ctx)
+    assert(changed.entries[60].title == "Bridge" and first.entries[60].title == "Walk")
+    long.legs[60].x = .594
+    assert(Queue.BuildRouteProjection(queue, long, ctx).entries[60].x == .594)
+    active.iconHintQuestID = 42
+    assert(Queue.BuildRouteProjection(queue, long, ctx).entries[1].iconHintQuestID == 42)
+    local manual = Queue.BuildDestinationQueueProjection(queue, long)
+    assert(Queue.BuildDestinationQueueProjection(queue, long) == manual)
+    queue.items[2].title = "Renamed"
+    assert(Queue.BuildDestinationQueueProjection(queue, long).publishedEntries[100].title == "Renamed")
+    local progress = "0/3"
+    long.meta = { manualQuestID = 42 }
+    NS.ResolveQuestPresentation = function() return { title = progress } end
+    assert(Queue.BuildRouteProjection(queue, long).entries[100].title == "0/3")
+    progress = "1/3"
+    assert(Queue.BuildRouteProjection(queue, long).entries[100].title == "1/3")
+    long.meta.mapPinInfo = { icon = { id = 10 } }
+    local pinned = Queue.BuildRouteProjection(queue, long)
+    long.meta.mapPinInfo.icon.id = 11
+    assert(Queue.BuildRouteProjection(queue, long).entries[1].mapPinInfo.icon.id == 11)
+    assert(pinned.entries[1].mapPinInfo.icon.id == 10)
+    local snapshot = Queue.ResolveGuideFinalProjectionSnapshot(long)
+    assert(snapshot == Queue.ResolveGuideFinalProjectionSnapshot(long))
+    long.iconHintQuestID = 55
+    assert(Queue.ResolveGuideFinalProjectionSnapshot(long).iconHintQuestID == 55 and snapshot.iconHintQuestID == nil)
+end
+print("Route pin removal, future pins, stable publication and destination queue projection passed")

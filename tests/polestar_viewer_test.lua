@@ -51,6 +51,7 @@ NS.Internal.PolestarProvider = {
     GetRuntime = function() return runtime end,
     GetSnapshot = function() return snapshot end,
     GetRowActionState = function() return true end,
+    GetCycleAction = function() end,
     RunRowAction = function(action)
         actions[#actions + 1] = action; return true
     end,
@@ -97,7 +98,10 @@ Common.Controls = {
     SetBlockHeaderText = function(block, text) block.text = text end,
     SetStepCheckbox = function(block, _, binding) block.checkbox = binding end,
 }
+assert(loadfile("integrations/guides/presentation.lua"))()
+assert(loadfile("integrations/guides/viewer_render.lua"))()
 Common.Render = {
+    SectionRows = Common.Render.SectionRows,
     EnsureBlockHeight = function(block, minimum) block.height = block.height or minimum end,
     AddObjective = function(block, index, row)
         block.rows = block.rows or {}
@@ -204,9 +208,11 @@ local nativeClick = function(button)
     assert(button == anchor, "Native menu anchored to the hidden guide window")
     owner, open = button, not open
 end
-guide.menuButton = { GetScript = function(_, event)
-    assert(event == "OnClick"); return nativeClick
-end }
+guide.menuButton = {
+    GetScript = function(_, event)
+        assert(event == "OnClick"); return nativeClick
+    end
+}
 runtime.UI = { GuideFrame = guide }
 a = #actions
 assert(module.buttons.onSettings(anchor) and owner == anchor and open and renders == 0, "Cog did not open native menu")
@@ -265,12 +271,14 @@ print("Polestar arrow recommendation preserves native arrow preferences")
 
 -- Hover metadata is separate from authored tips and never acquires the
 -- original goal's route/checkoff action on a heading or supporting line.
-Common.Render.WireTipTooltip = function(line, title, tips) line.hoverTitle, line.hoverTips = title, tips end
+Common.Render.WireTipTooltip = function(line, title, tips, _, _, _, row)
+    line.hoverTitle, line.hoverTips = title, tips or row and row.hoverTips
+end
 snapshot.steps = { {
     index = 7,
     rows = {
-        { text = "Lorekeeper",             role = "heading", kind = "tip" },
-        { text = "Accept quest",           kind = "goal",  stepIndex = 7, goalIndex = 3, questID = 31, hoverTips = { { text = "from Lorekeeper" } } },
+        { text = "Lorekeeper",               role = "heading", kind = "tip" },
+        { text = "Accept quest",             kind = "goal",    stepIndex = 7, goalIndex = 3, questID = 31, hoverTips = { { text = "from Lorekeeper" } } },
         { text = "Bring the required items", role = "support", kind = "tip" },
     }
 }, { index = 7, sticky = true, section = "nearby", rows = {} } }

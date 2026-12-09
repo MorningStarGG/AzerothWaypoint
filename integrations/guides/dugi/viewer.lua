@@ -252,10 +252,18 @@ local function ShowDugiActionMenu(anchor, snapshot, step)
         root:CreateTitle("Dugi Tracker Viewer")
         if Common.QuestDetails then Common.QuestDetails.AddMenu(root, anchor) end
         root:CreateButton("Make Dugi Active", function() RunDugiAction("active") end)
-        root:CreateButton("Route This Step", function() RunDugiAction("route") end)
         local source, target = snapshot or viewerSnapshot, step
+        local function Current(action)
+            return function()
+                if source.guide == GetRawGuideTitle(GetDugi()) and source.current == CurrentIndex() then
+                    return RunDugiAction(action, source.current, source.guide)
+                end
+                if NS.Msg then NS.Msg("Dugi's step changed. Open its menu again.") end
+            end
+        end
+        root:CreateButton("Route to Current Step", Current("route"))
         if not snapshot then
-            root:CreateButton("Mark Step Complete", function() RunDugiAction("complete") end)
+            root:CreateButton("Mark Current Step Complete", Current("complete"))
             for _, entry in ipairs(source.steps) do
                 if entry.ownerStepIndex == source.current then
                     target = entry
@@ -312,12 +320,13 @@ local function OnGuideChoiceClick(_, mouseButton)
     if mouseButton == "LeftButton" then RunDugiAction("chooser") end
 end
 
-local function WireDugiLine(line, hasGuideLinks, tooltipTitle, tips, snapshot, step, kind, id)
+local function WireDugiLine(line, hasGuideLinks, tooltipTitle, tips, snapshot, step, kind, id, row)
     if not line then return end
     if type(line.EnableMouse) == "function" then
-        line:EnableMouse(hasGuideLinks == true or id ~= nil or type(tips) == "table" and #tips > 0)
+        line:EnableMouse(hasGuideLinks == true or id ~= nil or row and row.hoverTips ~= nil or
+        type(tips) == "table" and #tips > 0)
     end
-    SharedRender.WireTipTooltip(line, tooltipTitle, tips, kind, id)
+    SharedRender.WireTipTooltip(line, tooltipTitle, tips, kind, id, nil, row)
     if type(line.SetScript) == "function" then
         local function menu(anchor) return ShowDugiActionMenu(anchor, snapshot, step) end
         local leftClick = hasGuideLinks and function(anchor) OnGuideChoiceClick(anchor, "LeftButton") end or nil
@@ -400,6 +409,11 @@ local function RefreshViewerSnapshot()
     then
         return false
     end
+    local stickySteps
+    if #nextStickies > 0 then
+        stickySteps = {}
+        for _, step in ipairs(nextStickies) do stickySteps[step] = true end
+    end
     viewerSnapshot = {
         guide = guide,
         title = title,
@@ -408,7 +422,8 @@ local function RefreshViewerSnapshot()
         total = total,
         percent = percent,
         steps = nextSteps,
-        stickies = nextStickies
+        stickies = nextStickies,
+        stickySteps = stickySteps,
     }
     nextSteps, nextStickies = previous.steps, previous.stickies
     return true
@@ -488,17 +503,30 @@ local function RenderModule(self)
         local line = SharedRender.AddObjective(block, objectiveKey, EMPTY_GUIDE_ROW)
         WireDugiLine(line, true)
     else
+        local previousContact, previousStep
+        local settings = GetSettings()
         for _, presentation in ipairs(snapshot.steps) do
             block._awpOwnerStepIndex = presentation.ownerStepIndex
-            for rowIndex, row in ipairs(presentation.rows) do
+            local first = presentation.rows[1]
+            local contact = first and first.role == "heading" and first or nil
+            local sticky = snapshot.stickySteps and snapshot.stickySteps[presentation]
+            local consecutive = not sticky and previousStep and presentation.ownerStepIndex == previousStep + 1
+            local sharedContact = consecutive and contact and
+            NS.Internal.GuidePresentation.SameQuestContact(previousContact, contact)
+            local firstIndex = sharedContact and 2 or 1
+            previousContact, previousStep = contact, not sticky and presentation.ownerStepIndex
+            local rows = NS.Internal.GuidePresentation.ViewerRows(presentation.rows, settings)
+            for rowIndex = firstIndex, #rows do
+                local row = rows[rowIndex]
                 objectiveKey = objectiveKey + 1
                 local line = SharedRender.AddObjective(block, objectiveKey, row)
-                local tips = row.tips
-                if rowIndex == 1 and not tips and presentation.fullNote then
-                    tips = presentation.tooltipTips
+                if line and row == contact then
+                    line:EnableMouse(false)
+                else
+                    local tips = row.tips
+                    WireDugiLine(line, presentation.hasGuideLinks, row.tooltipTitle or presentation.title, tips, snapshot,
+                        row.kind == "goal" and presentation or nil, row.tooltipKind, row.tooltipID, row)
                 end
-                WireDugiLine(line, presentation.hasGuideLinks, row.tooltipTitle or presentation.title, tips, snapshot,
-                    row.kind == "goal" and presentation or nil, row.tooltipKind, row.tooltipID)
             end
         end
     end
@@ -662,6 +690,9 @@ end
 
 local refreshQueue = NS.Internal.Scheduling.CreateCoalescer(RunRefresh)
 local function ScheduleRefresh(reason, install)
+    if reason == "inline_guidance" then
+        MarkDirty(); return
+    end
     if install then pendingHookInstaller = install end
     if reason == "data_ready" then refreshData = true else refreshContent = true end
     if reason == "settings" then refreshSettings = true end

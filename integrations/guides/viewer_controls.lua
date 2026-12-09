@@ -112,6 +112,7 @@ end
 
 function API.SetBlockHeaderText(block, text, isGuideTitle, suppressTitle, subtitle)
     if not block then return false end
+    if block.HeaderButton and block.HeaderButton._awpSectionTips then Common.Render.ClearSectionTips(block) end
     if Common.QuestDetails then Common.QuestDetails.Clear(block) end
     EnsureHeaderColorGuard(block)
     local header = block.HeaderText

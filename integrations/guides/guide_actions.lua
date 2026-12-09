@@ -24,6 +24,11 @@ local modifiers = { "shift", "ctrl", "alt" }
 local function Scalar(value) return NS.Internal.GuideSourceRuntime.Scalar(value) end
 local function Combat() return InCombatLockdown() == true end
 local function Settings(key) return NS.GetGuideActionSettings(key) end
+local function ApplyNativeCloak(provider, wanted)
+    wanted = wanted or provider.viewerHidesControls == true
+    if wanted or provider.nativeHideWanted then provider.cloak:Refresh() end
+    provider.nativeHideWanted = wanted
+end
 local function NeedsCoverage(key)
     local provider = Actions.providers[key]
     return provider and provider.refreshViewerCloak and NS.GetGuideTrackerViewerProviderSettings(key).hideNative
@@ -325,6 +330,9 @@ function Actions.IsCurrent(key, action)
             local accessible, value = pcall(BindingValue, action.native, index)
             if not accessible or action.binding[index] ~= value then return false end
         end
+    elseif provider.isActionCurrent then
+        local valid, current = pcall(provider.isActionCurrent, action)
+        return valid and current == true
     end
     return true
 end
@@ -706,7 +714,7 @@ function Actions.CanHideNative(key)
     local model, panel = Actions.models[key], Actions.panels[key]
     if provider and provider.lastError then
         return false,
-            "Guide actions could not be read; native controls remain visible."
+            "Guide actions could not be read, native controls remain visible."
     end
     if not model or not model.guide or not model.step then return false, "Guide action coverage is not ready." end
     if provider and provider.identity then
@@ -768,10 +776,7 @@ local queue = NS.Internal.Scheduling.CreateCoalescer(function()
         elseif not combat then
             if Actions.panels[key] and Actions.panels[key]:IsShown() then Apply(key) end
         end
-        if provider then
-            if settings.hideNative or provider.nativeHideWanted then provider.cloak:Refresh() end
-            provider.nativeHideWanted = settings.hideNative
-        end
+        if provider then ApplyNativeCloak(provider, settings.hideNative) end
         if not combat then
             if refreshRows then NS.RefreshGuideTrackerViewerProvider(key, "guide_actions") end
             inlineState[key] = settings.inline
@@ -814,10 +819,17 @@ function Actions.Register(key, provider)
     provider.cloak = Common.CreateNativeFrameCloak({
         actionControls = true,
         resolve = function()
-            local wanted = Settings(key).hideNative
+            local wanted = Settings(key).hideNative or provider.viewerHidesControls == true
             return wanted and provider.frames and provider.frames() or {}, wanted
         end
     })
+end
+
+function Actions.SetViewerHidesControls(key, hidden)
+    local provider = Actions.providers[key]
+    if not provider or provider.viewerHidesControls == hidden then return end
+    provider.viewerHidesControls = hidden
+    ApplyNativeCloak(provider, Settings(key).hideNative)
 end
 
 function Actions.RegisterViewerCloak(key, refresh)
@@ -1097,6 +1109,39 @@ function Actions.GetTrailingPadding(module)
     return line and line:IsShown() and INLINE_BOTTOM_PADDING or 0
 end
 
+-- Only loads that supply action controls or their source data can change a
+-- provider's bindings. PLAYER_LOGIN also covers guides loaded before AWP.
+local actionProviderByAddon = {
+    APR = "apr",
+    WoWPro = "wowpro",
+    RXPGuides = "rxp",
+    DugisGuideViewerZ = "dugi",
+    ZygorGuidesViewer = "zygor",
+    ZygorGuidesViewerForever = "zygor",
+    QuestieRouter = "questierouter",
+    Questie = "questierouter",
+    QuestieDB = "questierouter",
+    Polestar = "polestar",
+    Polestar_QuestDB = "polestar",
+    Polestar_ItemDB = "polestar",
+    Beeline = "beeline",
+    AuroraGuide = "auroraguide",
+}
+
+local function OnProviderEvent(key, provider, event, argument)
+    if event == "PLAYER_LOGIN" or event == "ADDON_LOADED" then
+        if provider.install then pcall(provider.install) end
+    end
+    if (event ~= "GET_ITEM_INFO_RECEIVED" or HasItemDependency(key, argument))
+        and (Interested(key) or Actions.panels[key]
+            or (event == "PLAYER_LOGIN" or event == "ADDON_LOADED") and Settings(key).hideNative) then
+        if event == "GET_ITEM_INFO_RECEIVED" or event == "SPELLS_CHANGED" then
+            dataRevisions[key] = (dataRevisions[key] or 0) + 1
+        end
+        Actions.Request(key, event == "PLAYER_REGEN_ENABLED")
+    end
+end
+
 local watcher = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_LOGIN", "ADDON_LOADED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
     "BAG_UPDATE_DELAYED", "SPELLS_CHANGED", "GET_ITEM_INFO_RECEIVED", "QUEST_LOG_UPDATE" }) do
@@ -1111,20 +1156,19 @@ watcher:SetScript("OnEvent", function(_, event, argument)
             if provider and not provider.placementEvents and Interested(key) then Actions.Request(key) end
         end)
     end
+    if event == "ADDON_LOADED" and argument ~= "AzerothWaypoint" then
+        local key = actionProviderByAddon[argument]
+        local provider = Actions.providers[key]
+        if provider then OnProviderEvent(key, provider, event, argument) end
+        return
+    end
+    if event == "PLAYER_REGEN_DISABLED" then
+        for key, coverage in pairs(inlineCoverage) do
+            if next(coverage) then NS.RefreshGuideTrackerViewerProvider(key, "combat_inline_hidden") end
+        end
+        return
+    end
     for key, provider in pairs(Actions.providers) do
-        if event == "PLAYER_LOGIN" or event == "ADDON_LOADED" then
-            if provider.install then pcall(provider.install) end
-        end
-        if event == "PLAYER_REGEN_DISABLED" then
-            NS.RefreshGuideTrackerViewerProvider(key, "combat_inline_hidden")
-        elseif (event ~= "GET_ITEM_INFO_RECEIVED" or HasItemDependency(key, argument))
-            and (Interested(key) or Actions.panels[key]
-                or (event == "PLAYER_LOGIN" or event == "ADDON_LOADED") and Settings(key).hideNative) then
-            if event == "GET_ITEM_INFO_RECEIVED" or event == "SPELLS_CHANGED" then
-                dataRevisions[key] = (dataRevisions[key] or 0) +
-                    1
-            end
-            Actions.Request(key, event == "PLAYER_REGEN_ENABLED")
-        end
+        OnProviderEvent(key, provider, event, argument)
     end
 end)

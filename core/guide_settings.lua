@@ -141,6 +141,13 @@ local function GetProviderFields(providerKey)
     if not def then return nil end
     local prefix = "guideTrackerViewer" .. def.suffix
     local fields = { key = key, surface = "guide." .. key, actions = prefix .. "Actions", bySetting = {}, tracked = {} }
+    for _, option in ipairs(C.GUIDE_VIEWER_GUIDANCE) do
+        if not option.providers or option.providers[key] then
+            local field = prefix .. option.suffix
+            fields.bySetting[option.key] = field
+            fields.tracked[#fields.tracked + 1] = field
+        end
+    end
     for name, suffix in pairs(providerSettingSuffixes) do
         local field = prefix .. suffix
         fields.bySetting[name] = field
@@ -412,6 +419,10 @@ function NS.GetGuideTrackerViewerProviderSettings(providerKey)
         chatStickySummary = NormalizeGuideStepChatStickySummary(db[keys.chatStickySummary]),
     }
     for key, definition in pairs(viewerTextSizes) do settings[key] = NormalizeTextSize(db[keys[key]], definition) end
+    for _, option in ipairs(C.GUIDE_VIEWER_GUIDANCE) do
+        local field = keys[option.key]
+        if field then settings[option.key] = db[field] ~= false end
+    end
     providerSettingsCache[fields.key] = CaptureSettingsInputs(settings, db, fields.tracked,
         keys.textCustomColor, nil, keys.chatTextCustomColor)
     return settings

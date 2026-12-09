@@ -1172,6 +1172,18 @@ local function RenderGuideTrackerViewerAppearance(providerKey)
         opts.CreateGuideTrackerViewerColorModeOptions)
 
     Spacer()
+    SectionHeader("Inline Guidance")
+    for _, option in ipairs(C.GUIDE_VIEWER_GUIDANCE) do
+        if not option.providers or option.providers[providerKey] then
+            AddToggle(option.label, option.desc,
+                function() return NS.GetGuideTrackerViewerProviderSettings(providerKey)[option.key] end,
+                function(value)
+                    NS.SetGuideTrackerViewerProviderSetting(providerKey, option.key, value)
+                    NS.RefreshGuideTrackerViewerProvider(providerKey, "inline_guidance")
+                end, ViewerDefault(providerKey, option.suffix))
+        end
+    end
+    Spacer()
     SectionHeader("Viewer Text Sizes")
     AddToggle(GuideOption.customTextSizes.label, GuideOption.customTextSizes.desc,
         function() return NS.GetGuideTrackerViewerSettings(providerKey).customTextSizes end,
@@ -1388,29 +1400,38 @@ Renderers.navigator = RenderNavigator
 Renderers.zygor = RenderZygor
 Renderers.dugi = RenderDugi
 Renderers.rxp = RenderRXP
-for _, key in ipairs({ "apr", "wowpro", "questierouter" }) do
-    local providerKey = key
-    Renderers[providerKey] = function()
-        local definition = C.GUIDE_PROVIDER_BY_KEY[providerKey]
-        SectionHeader(definition.title)
-        AddToggle("Hide Native Guide Frame",
-            "Cloak the native guide without stopping its engine. Required action controls must be covered before the native guide is hidden.",
-            function() return NS.GetGuideTrackerViewerProviderSettings(providerKey).hideNative end,
-            function(value)
-                NS.SetGuideTrackerViewerProviderSetting(providerKey, "hideNative", value); RefreshGuideTrackerViewers(
-                    providerKey)
-            end, ViewerDefault(providerKey, "HideNative"))
-        AddText(
-            providerKey == "questierouter" and
-            "QuestieRouter dynamically orders tasks. Choose Task pins an eligible task, Return to Automatic Order releases it. Native Task Actions includes skipping that task's quests. Progress counts completed quests, not fixed steps."
-            or
-            providerKey == "apr" and
-            "Next and the header checkbox use APR's native Skip Step. Back uses APR's native undo. Route selection stays in APR's route browser."
-            or
-            "Back recovers an unambiguous missing quest acceptance, otherwise asks for an earlier step. WoWPro rechecks quest progress. Skipping dependent steps requires confirmation.",
-            "GameFontHighlightSmall", COLOR_TEXT_DIM, 0, 8)
-        AddActionRow("Open " .. definition.label .. " Guide Browser", 240,
-            function() NS.Internal.GuideTrackerViewer.Actions.Run(providerKey, "picker") end)
+local function RenderGuideSource(definition)
+    local providerKey = definition.key
+    SectionHeader(definition.title)
+    AddToggle("Hide Native Guide Frame",
+        "Cloak the native guide without stopping its engine. Required action controls must be covered before the native guide is hidden.",
+        function() return NS.GetGuideTrackerViewerProviderSettings(providerKey).hideNative end,
+        function(value)
+            NS.SetGuideTrackerViewerProviderSetting(providerKey, "hideNative", value); RefreshGuideTrackerViewers(
+                providerKey)
+        end, ViewerDefault(providerKey, "HideNative"))
+    AddText(
+        providerKey == "questierouter" and
+        "Choose Task pins an eligible task. Return to Automatic Order lets QuestieRouter choose again. Right-click a quest to skip it, or use the guide dropdown to restore it. Progress counts completed quests."
+        or
+        providerKey == "apr" and
+        "Next and the header checkbox use APR's native Skip Step. Back uses APR's native undo. Route selection stays in APR's route browser."
+        or
+        providerKey == "auroraguide" and
+        "AuroraGuide dynamically chooses the next step. Its compact and preview settings control how many recommendations appear. Choose Guide to This Quest to pin a quest, or return to automatic recommendations from the menu."
+        or
+        providerKey == "beeline" and
+        "Beeline chooses and advances its active step. Preview earlier steps without moving your waypoint. Use Do This Step to change the active step. AWP handles navigation while routing is enabled."
+        or
+        "Back recovers an unambiguous missing quest acceptance, otherwise asks for an earlier step. WoWPro rechecks quest progress. Skipping dependent steps requires confirmation.",
+        "GameFontHighlightSmall", COLOR_TEXT_DIM, 0, 8)
+    AddActionRow("Open " .. definition.label .. " Guide Browser", 240,
+        function() NS.Internal.GuideTrackerViewer.Actions.Run(providerKey, "picker") end)
+end
+for _, definition in ipairs(C.GUIDE_PROVIDERS) do
+    if definition.sourceViewer then
+        local guide = definition
+        Renderers[guide.key] = function() RenderGuideSource(guide) end
     end
 end
 Renderers.polestar = function()

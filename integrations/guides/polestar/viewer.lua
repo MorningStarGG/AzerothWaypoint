@@ -157,8 +157,8 @@ end
 -- ============================================================
 
 local function WireLine(line, row, snapshot)
-    local tips = row.hoverTips or row.tips
-    Render.WireTipTooltip(line, row.tooltipTitle, tips, row.tooltipKind, row.tooltipID)
+    local tips = row.tips
+    Render.WireTipTooltip(line, row.tooltipTitle or row.text, tips, row.tooltipKind, row.tooltipID, nil, row)
     if row.interaction and Common.Actions then
         local more = row.interaction.action == "level_return" and function(anchor) Menu(anchor) end or nil
         Common.Actions.BindRowAction(line, row.interaction, more)
@@ -166,7 +166,7 @@ local function WireLine(line, row, snapshot)
     end
     line:SetScript("OnMouseUp", nil)
     line:EnableMouse(row.hereSerial ~= nil or row.goalIndex ~= nil and row.stepIndex ~= nil
-        or row.tooltipID ~= nil or type(tips) == "table" and #tips > 0)
+        or row.tooltipID ~= nil or row.hoverTips ~= nil or row.resolveHover ~= nil or type(tips) == "table" and #tips > 0)
     if not row.hereSerial and (not row.goalIndex or not row.stepIndex) then
         if Common.QuestDetails then Common.QuestDetails.WireRow(line) end
         return
@@ -182,6 +182,8 @@ local function WireLine(line, row, snapshot)
             if Common.QuestDetails then Common.QuestDetails.AddMenu(root, anchor) end
             if not row.skippedQuest then
                 root:CreateButton("Route This Goal", route)
+                local cycle = API.GetCycleAction(snapshot, row)
+                if cycle then Common.Actions.AddRowMenuEntry(root, cycle, anchor) end
                 if row.tickable then
                     root:CreateButton(row.ticked and "Undo Manual Checkoff" or "Mark Goal Complete",
                         function() API.Action("toggle", guide, step, goal, epoch) end)
@@ -218,6 +220,7 @@ local function Layout(self)
         block.height = math.max(block.height or 0, 42)
         self:LayoutBlock(block); self.hasContents = true; return
     end
+    local settings = Settings()
     for ordinal, step in ipairs(s.steps) do
         local block = self:GetBlock("AwpPolestarStep" .. ordinal)
         if block then
@@ -237,11 +240,12 @@ local function Layout(self)
                     if not ok and reason and NS.Msg then NS.Msg(reason) end
                 end,
             } or nil)
-            for i, row in ipairs(step.rows) do
+            local rows = Render.SectionRows(block, step.rows, settings, step.title or s.title)
+            for i, row in ipairs(rows) do
                 local line = Render.AddObjective(block, i, row)
                 if line then WireLine(line, row, s) end
             end
-            Render.EnsureBlockHeight(block, #step.rows > 0 and 28 or 22)
+            Render.EnsureBlockHeight(block, #rows > 0 and 28 or 22)
             self:LayoutBlock(block)
         end
     end

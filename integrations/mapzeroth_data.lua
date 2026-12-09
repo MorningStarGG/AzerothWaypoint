@@ -130,15 +130,21 @@ local function NextRank(addon, knowsSpell, token)
     local ranks = addon.ProfessionRanks[token]
     if not ranks then return end
     for i = #ranks, 1, -1 do
-        if knowsSpell(ranks[i]) then return ranks[i + 1] end
+        if knowsSpell(ranks[i]) then return ranks[i + 1], i + 1 end
     end
 end
 
-local function TeachesRank(npcs, faction, rank)
+local function TeachesRank(addon, node, npcs, faction, rank, rankIndex)
     for _, npc in ipairs(npcs or {}) do
-        if not npc.faction or npc.faction == faction then
-            for _, spellID in ipairs(npc.teaches or {}) do
-                if spellID == rank then return true end
+        if (not npc.faction or npc.faction == faction) and not npc.specialty then
+            -- Mapzeroth's titled trainers use the tier as their teaching limit.
+            -- Books and quests still identify the rank by its spell.
+            if node.kind == "trainer" and addon.PROFESSION_TIER_SKILL and addon.PROFESSION_TIER_SKILL[npc.tier] then
+                if npc.tier >= rankIndex then return true end
+            else
+                for _, spellID in ipairs(npc.teaches or {}) do
+                    if spellID == rank then return true end
+                end
             end
         end
     end
@@ -162,16 +168,16 @@ local function MeetsRequirement(actual, required)
     return not required or (type(actual) == "number" and actual >= required)
 end
 
-local function FindProfessionSources(addon, ctx, nodes, rank, skill)
+local function FindProfessionSources(addon, ctx, nodes, rank, rankIndex, skill)
     local targets, ids = {}, {}
     for _, node in ipairs(nodes) do
-        if MeetsRequirement(skill, node.skill) and MeetsRequirement(ctx.level, node.level)
-            and TeachesRank(node.npcs, ctx.faction, rank) then
+        if MeetsRequirement(skill, node.skill) and MeetsRequirement(ctx.level, node.level) then
             local eligible
             if node.kind == "trainer" then
-                eligible = TeachesRank(addon.Trainers:RelevantNPCs(node, ctx), ctx.faction, rank)
+                eligible = TeachesRank(addon, node, addon.Trainers:RelevantNPCs(node, ctx), ctx.faction, rank, rankIndex)
             else
-                eligible = addon.Trainers:IsRankSourceRelevant(node, ctx)
+                eligible = TeachesRank(addon, node, node.npcs, ctx.faction, rank, rankIndex)
+                    and addon.Trainers:IsRankSourceRelevant(node, ctx)
             end
             if eligible then
                 targets[#targets + 1] = node
@@ -207,10 +213,10 @@ local function GetCapabilities()
     local addon, queries = data.addon, {}
     local faction = UnitFactionGroup and UnitFactionGroup("player")
     for token, nodes in pairs(data.professions) do
-        local rank = NextRank(addon, addon.IsSpellKnown, token)
+        local rank, rankIndex = NextRank(addon, addon.IsSpellKnown, token)
         if rank then
             for _, node in ipairs(nodes) do
-                if TeachesRank(node.npcs, faction, rank) then
+                if TeachesRank(addon, node, node.npcs, faction, rank, rankIndex) then
                     local query = Search.Query("next_rank", ProfessionKey(token), addon:GetTrainerTypeName(token))
                     if query then queries[#queries + 1] = query end
                     break
@@ -229,7 +235,7 @@ local function FindNextRank(query)
     local addon = data.addon
     local token = query.profession == "first aid" and "FIRSTAID" or query.profession:upper()
     local ctx = addon:GetPlayerContext()
-    local rank = NextRank(addon, ctx.knowsSpell, token)
+    local rank, rankIndex = NextRank(addon, ctx.knowsSpell, token)
     if not rank then return nil, "There is no verified next rank for " .. query.label .. "." end
     local skill = ReadProfessionSkill(ctx, token, addon:GetTrainerTypeName(token))
     if type(skill) == "number" then
@@ -239,7 +245,7 @@ local function FindNextRank(query)
             if original then return original(requested) end
         end
     end
-    local targets, ids = FindProfessionSources(addon, ctx, data.professions[token] or {}, rank, skill)
+    local targets, ids = FindProfessionSources(addon, ctx, data.professions[token] or {}, rank, rankIndex, skill)
     if #targets == 0 then return nil, "No verified source for your next " .. query.label .. " rank is available." end
     local start = addon:GetPlayerStart()
     local session = start and addon.Journey:Build(ctx, start)

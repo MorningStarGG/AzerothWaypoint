@@ -112,6 +112,32 @@ local C = NS.Constants
 -- Shared guide identity, target registration order remains owned by the TOC.
 C.QUESTIEROUTER_VIEWER_MAX_TASKS = 14
 C.GUIDE_VIEWER_COLOR_THEME = "theme"
+C.GUIDE_VIEWER_GUIDANCE = {
+    {
+        key = "inlineTips",
+        suffix = "InlineTips",
+        purpose = "tip",
+        label = "Show tips and notes inline",
+        desc = "Show short guide notes beside the step. Turn this off to read them in the step tooltip."
+    },
+    {
+        key = "inlineWarnings",
+        suffix = "InlineWarnings",
+        purpose = "warning",
+        label = "Show warnings inline",
+        desc = "Show the guide's warning notes under the step. Turn this off to read them in the step tooltip.",
+        providers = { auroraguide = true, beeline = true, polestar = true }
+    },
+    {
+        key = "inlineReasons",
+        suffix = "InlineReasons",
+        purpose = "reason",
+        label = "Show recommendation reasons inline",
+        desc =
+        "Show why the guide recommends this step when it includes a reason. Turn this off to read it in the step tooltip.",
+        providers = { auroraguide = true, polestar = true }
+    },
+}
 C.GUIDE_VIEWER_TEXT_SIZES = {
     { key = "headingSize",  suffix = "HeadingSize",  role = "heading",  label = "Heading Text Size",         default = 14, min = 10, max = 20 },
     { key = "bodySize",     suffix = "BodySize",     role = "body",     label = "Goal Text Size",            default = 13, min = 9,  max = 24 },
@@ -124,9 +150,11 @@ C.GUIDE_PROVIDERS = {
     { key = "dugi",          label = "Dugi",          title = "Dugi Guides",            suffix = "Dugi",          module = "AwpDugiTrackerModule",          order = 2.1 },
     { key = "rxp",           label = "RestedXP",      title = "RestedXP Guides",        suffix = "RXP",           module = "AwpRXPTrackerModule",           order = 2.2, recentGuides = true },
     { key = "polestar",      label = "Polestar",      title = "Polestar",               suffix = "Polestar",      module = "AwpPolestarTrackerModule",      order = 2.3, forever = true },
-    { key = "questierouter", label = "QuestieRouter", title = "QuestieRouter",          suffix = "QuestieRouter", module = "AwpQuestieRouterTrackerModule", order = 2.4, recentGuides = true, forever = true },
-    { key = "apr",           label = "APR",           title = "Azeroth Pilot Reloaded", suffix = "APR",           module = "AwpAPRTrackerModule",           order = 2.5 },
-    { key = "wowpro",        label = "WoWPro",        title = "WoWPro",                 suffix = "WoWPro",        module = "AwpWoWProTrackerModule",        order = 2.6, recentGuides = true },
+    { key = "questierouter", label = "QuestieRouter", title = "QuestieRouter",          suffix = "QuestieRouter", module = "AwpQuestieRouterTrackerModule", order = 2.4, recentGuides = true, forever = true,     sourceViewer = true },
+    { key = "apr",           label = "APR",           title = "Azeroth Pilot Reloaded", suffix = "APR",           module = "AwpAPRTrackerModule",           order = 2.5, sourceViewer = true },
+    { key = "wowpro",        label = "WoWPro",        title = "WoWPro",                 suffix = "WoWPro",        module = "AwpWoWProTrackerModule",        order = 2.6, recentGuides = true, sourceViewer = true },
+    { key = "beeline",       label = "Beeline",       title = "Beeline",                suffix = "Beeline",       module = "AwpBeelineTrackerModule",       order = 2.7, forever = true,      sourceViewer = true },
+    { key = "auroraguide",   label = "AuroraGuide",   title = "AuroraGuide",            suffix = "AuroraGuide",   module = "AwpAuroraGuideTrackerModule",   order = 2.8, forever = true,      sourceViewer = true },
 }
 C.GUIDE_PROVIDER_BY_KEY = {}
 for _, definition in ipairs(C.GUIDE_PROVIDERS) do C.GUIDE_PROVIDER_BY_KEY[definition.key] = definition end

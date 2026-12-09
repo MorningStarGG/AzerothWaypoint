@@ -9,15 +9,21 @@ local controls
 _G.DugisGuideViewer, _G.DugisGuideUser = nil, { CurrentQuestIndex = 1 }
 _G.CurrentTitle = "Native Guide"
 local tickers = {}
-_G.C_Timer = { After = function(_, fn) fn() end, NewTicker = function(_, callback)
-    local timer = { tick = callback, Cancel = function(self) self.cancelled = true end }
-    tickers[#tickers + 1] = timer
-    return timer
-end }
+_G.C_Timer = {
+    After = function(_, fn) fn() end,
+    NewTicker = function(_, callback)
+        local timer = { tick = callback, Cancel = function(self) self.cancelled = true end }
+        tickers[#tickers + 1] = timer
+        return timer
+    end
+}
 _G.CreateFrame = function()
-    created.watcher = { events = {}, RegisterEvent = function(self, event) self.events[event] = true end,
+    created.watcher = {
+        events = {},
+        RegisterEvent = function(self, event) self.events[event] = true end,
         UnregisterEvent = function(self, event) self.events[event] = nil end,
-        SetScript = function(self, _, fn) self.onEvent = fn end }
+        SetScript = function(self, _, fn) self.onEvent = fn end
+    }
     return created.watcher
 end
 _G.hooksecurefunc = function(object, method, fn)
@@ -28,28 +34,46 @@ local manager = { GetContainerForModule = function() return nil end }
 local common = {
     Host = {
         IsBlizzardHost = function() return not AzerothWaypointNS.Internal.GuideTrackerViewer.Host.IsKTLoaded() end,
-        GetHostID = function() return AzerothWaypointNS.Internal.GuideTrackerViewer.Host.IsKTLoaded() and "kaliel" or "blizzard" end,
-        IsKTLoaded = function() return false end, GetManager = function() return manager end,
-        GetTrackerFrame = function() return {} end, IsActuallyRegistered = function() return registered end,
-        TryRegisterOnce = function() registered = true; return true end,
+        GetHostID = function() return AzerothWaypointNS.Internal.GuideTrackerViewer.Host.IsKTLoaded() and "kaliel" or
+            "blizzard" end,
+        IsKTLoaded = function() return false end,
+        GetManager = function() return manager end,
+        GetTrackerFrame = function() return {} end,
+        IsActuallyRegistered = function() return registered end,
+        TryRegisterOnce = function()
+            registered = true; return true
+        end,
     },
-    Render = {}, Controls = { Create = function(_, value) controls = value end },
-    ModuleFactory = { Create = function()
-        creations = creations + 1
-        created.frame = { Show = function(self) self.shown = true end, Hide = function(self) self.shown = false; registered = false end,
-            MarkDirty = function(self) self.dirty = (self.dirty or 0) + 1 end }
-        return created.frame
-    end },
+    Render = {},
+    Controls = { Create = function(_, value) controls = value end },
+    ModuleFactory = {
+        Create = function()
+            creations = creations + 1
+            created.frame = {
+                Show = function(self) self.shown = true end,
+                Hide = function(self)
+                    self.shown = false; registered = false
+                end,
+                MarkDirty = function(self) self.dirty = (self.dirty or 0) + 1 end
+            }
+            return created.frame
+        end
+    },
 }
 _G.AzerothWaypointNS = {
-    Internal = { GuideTrackerViewer = common, DugiPresentation = {
-        GetRelevantIndices = function() return {} end, Invalidate = function() end,
-        RetainViewerSteps = function() end,
-        SetRouteOwner = function() end,
-    } },
+    Internal = {
+        GuideTrackerViewer = common,
+        DugiPresentation = {
+            GetRelevantIndices = function() return {} end,
+            Invalidate = function() end,
+            RetainViewerSteps = function() end,
+            SetRouteOwner = function() end,
+        }
+    },
     GetGuideTrackerViewerSettings = function() return settings end,
     RegisterGuideTrackerViewerProvider = function(_, value) created.provider = value end,
 }
+assert(loadfile("integrations/guides/presentation.lua"))()
 assert(loadfile("integrations/guides/viewer_controller.lua"))()
 assert(loadfile("integrations/guides/viewer_chat.lua"))()
 assert(loadfile("integrations/guides/viewer_actions.lua"))()
@@ -72,10 +96,17 @@ watcher.onEvent(watcher, "ADDON_LOADED", "DugisGuideViewerZ")
 watcher.onEvent(watcher, "PLAYER_ENTERING_WORLD")
 expect(#tickers == 1, "Late Dugi initialization did not share its readiness timer")
 local on = true
-local dugi = { firstGuideLoaded = true, actions = { "N" }, quests1L = { "Step" },
-    GuideOn = function() return on end, GetQuestStepText = function() return "Step" end,
-    GetLastUsedStepIndex = function() return 450 end, SetPercentComplete = function() end,
-    UpdateIconStatus = function() end, Modules = { Guides = { percentComplete = 42 } } }
+local dugi = {
+    firstGuideLoaded = true,
+    actions = { "N" },
+    quests1L = { "Step" },
+    GuideOn = function() return on end,
+    GetQuestStepText = function() return "Step" end,
+    GetLastUsedStepIndex = function() return 450 end,
+    SetPercentComplete = function() end,
+    UpdateIconStatus = function() end,
+    Modules = { Guides = { percentComplete = 42 } }
+}
 _G.DugisGuideViewer = dugi
 tickers[1].tick()
 expect(tickers[1].cancelled and creations == 1, "Ready Dugi did not attach and cancel the retry")
@@ -89,13 +120,15 @@ dugi.SetPercentComplete = function() end
 hooks[dugi].UpdateIconStatus()
 local count = hookCounts.SetPercentComplete
 hooks[dugi].UpdateIconStatus()
-expect(count == 2 and hookCounts.SetPercentComplete == count, "Module reload did not rebind progress observation exactly once")
+expect(count == 2 and hookCounts.SetPercentComplete == count,
+    "Module reload did not rebind progress observation exactly once")
 on = false
 hooks[dugi].UpdateIconStatus()
 expect(not frame.shown and not provider.isAttached(), "Dugi Off mode left its Viewer visible")
 on = true
 hooks[dugi].UpdateIconStatus()
-expect(frame.shown and provider.isAttached() and creations == 1, "Mode restoration duplicated or failed to restore the module")
+expect(frame.shown and provider.isAttached() and creations == 1,
+    "Mode restoration duplicated or failed to restore the module")
 print("Dugi missing-addon, late readiness, mode lifecycle and safe hook rebinding passed")
 
 expect(type(provider.controls.tabState) == "function" and type(provider.controls.closeAll) == "function",
@@ -103,38 +136,61 @@ expect(type(provider.controls.tabState) == "function" and type(provider.controls
 
 local rows, entries, block = {}, {}, {}
 function frame:GetBlock() return block end
+
 function common.Controls.SetStepCheckbox() end
+
 function common.Render.EnsureBlockHeight() end
+
 function common.Render.WireTipTooltip() end
+
 function common.Render.AddObjective(owner, index, row)
     local line = { EnableMouse = function() end, SetScript = function(self, _, fn) self.click = fn end }
     rows[index] = line
     common.QuestDetails.BindRow(line, owner, row, "dugi")
     return line
 end
-_G.MenuUtil = { CreateContextMenu = function(_, build)
-    entries = {}
-    local root = { SetTag = function() end, CreateTitle = function() end }
-    function root:CreateButton(label, callback)
-        local entry = { click = callback }
-        function entry:SetEnabled(enabled) self.enabled = enabled end
-        entries[label] = entry
-        return entry
+
+_G.MenuUtil = {
+    CreateContextMenu = function(_, build)
+        entries = {}
+        local root = { SetTag = function() end, CreateTitle = function() end }
+        function root:CreateButton(label, callback)
+            local entry = { click = callback }
+            function entry:SetEnabled(enabled) self.enabled = enabled end
+
+            entries[label] = entry
+            return entry
+        end
+
+        build(nil, root)
     end
-    build(nil, root)
-end }
+}
 common.Tabs.AddMenu = function() end
 local state, readCount, skipped, restored, moves = { "U", "U", "U" }, 0, nil, nil, 0
 dugi.actions, dugi.qid = { "A", "K", "R" }, { 101, 202, 101 }
-function dugi:GetQuestState(index) readCount = readCount + 1; return state[index] end
-function dugi:SkipQuest(index) skipped = index; state[index] = "X" end
-function dugi:UnSkipQuest(index) restored = index; state[index] = "U" end
-dugi.Modules.Guides.MoveToNextQuest = function() moves = moves + 1; DugisGuideUser.CurrentQuestIndex = 2 end
+function dugi:GetQuestState(index)
+    readCount = readCount + 1; return state[index]
+end
+
+function dugi:SkipQuest(index)
+    skipped = index; state[index] = "X"
+end
+
+function dugi:UnSkipQuest(index)
+    restored = index; state[index] = "U"
+end
+
+dugi.Modules.Guides.MoveToNextQuest = function()
+    moves = moves + 1; DugisGuideUser.CurrentQuestIndex = 2
+end
 local presentation = AzerothWaypointNS.Internal.DugiPresentation
 presentation.GetRelevantIndices = function() return { 1, 2, 3 } end
 presentation.ResolveStep = function(_, index)
-    return { ownerStepIndex = index, facts = { action = dugi.actions[index], questID = dugi.qid[index], state = state[index] },
-        rows = { { kind = "goal", questID = dugi.qid[index] } } }
+    return {
+        ownerStepIndex = index,
+        facts = { action = dugi.actions[index], questID = dugi.qid[index], state = state[index] },
+        rows = { { kind = "goal", questID = dugi.qid[index] } }
+    }
 end
 hooks[dugi].SetPercentComplete()
 frame:LayoutContents()

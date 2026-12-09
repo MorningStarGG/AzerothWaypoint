@@ -200,7 +200,7 @@ end
 
 local function BuildSnapshot(frame, mapID)
     local classic = frame == TaxiFrame
-    local data = { frame = frame, mapID = mapID, bySlot = {}, reachable = {}, visible = {}, visibleByID = {} }
+    local data = { frame = frame, mapID = mapID, bySlot = {}, reachable = {}, visible = {}, visibleByID = {}, reachableByID = {} }
     local live, pins = {}, {}
     for _, node in ipairs(ReadLiveNodes(mapID) or {}) do
         if node.slotIndex then live[node.slotIndex] = node end
@@ -241,6 +241,10 @@ local function BuildSnapshot(frame, mapID)
             end
             if TaxiWindow.IsReachable(state) and type(name) == "string" and name ~= "" then
                 data.reachable[#data.reachable + 1] = node
+                if node.nodeID then
+                    local prior = data.reachableByID[node.nodeID]
+                    if prior == nil then data.reachableByID[node.nodeID] = node else data.reachableByID[node.nodeID] = false end
+                end
                 if node.pin then
                     data.visible[#data.visible + 1] = node
                     if node.nodeID then data.visibleByID[node.nodeID] = node end
@@ -295,6 +299,19 @@ function TaxiWindow.GetAnchor(frame, slotIndex, nodeID)
     if node and (not nodeID or node.nodeID == nodeID) and TaxiWindow.IsVisible(node.pin) then return node.pin end
 end
 
+-- Re-read the actual copper quote immediately before guide auto-selection.
+-- Special-currency offers remain a manual choice.
+function TaxiWindow.CanAffordGuideTicket(node)
+    if not node or not TaxiNodeCost or not GetMoney then return false end
+    local special = node.specialFare
+    if issecretvalue and issecretvalue(special) or type(special) == "string" and special ~= "" then return false end
+    local ok, cost = pcall(TaxiNodeCost, node.slotIndex)
+    local money = GetMoney()
+    return ok and type(cost) == "number" and type(money) == "number"
+        and not (issecretvalue and (issecretvalue(cost) or issecretvalue(money)))
+        and cost >= 0 and cost < math.huge and cost <= money
+end
+
 function TaxiWindow.Take(slotIndex, nodeID, name)
     if not slotIndex or slotIndex < 1 or not TakeTaxiNode or InCombatLockdown and InCombatLockdown()
         or UnitOnTaxi and UnitOnTaxi("player") then
@@ -328,6 +345,7 @@ local refresh = NS.Internal.Scheduling.CreateCoalescer(function()
     if frame and (pendingOpen or frame ~= activeFrame) then openSerial = openSerial + 1 end
     if frame then pendingOpen = nil end
     activeFrame = frame
+    if frame and TaxiWindow.ObserveDepartures then TaxiWindow.ObserveDepartures(TaxiWindow.GetSnapshot(frame)) end
     Notify(frame)
 end)
 
@@ -370,7 +388,14 @@ function TaxiWindow.Subscribe(listener)
         events:RegisterEvent("TAXIMAP_OPENED")
         events:RegisterEvent("TAXIMAP_CLOSED")
         events:RegisterEvent("TAXI_NODE_STATUS_CHANGED")
-        events:SetScript("OnEvent", function(_, event)
+        events:RegisterEvent("UI_INFO_MESSAGE")
+        events:SetScript("OnEvent", function(_, event, ...)
+            if event == "UI_INFO_MESSAGE" then
+                local _, message = ...
+                local discovered = rawget(_G, "ERR_NEWTAXIPATH")
+                if not discovered or message ~= discovered then return end
+                if TaxiWindow.InvalidateGuideFlightCatalog then TaxiWindow.InvalidateGuideFlightCatalog() end
+            end
             if event == "TAXIMAP_CLOSED" then
                 closed, activeFrame, snapshot, pendingOpen = true, nil, nil, nil
                 refresh:Cancel()

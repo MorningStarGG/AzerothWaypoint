@@ -144,6 +144,13 @@ NS.ResolveQuestTitle = names
 
 assert(loadfile("integrations/guides/apr/apr_provider.lua"))()
 local api = NS.Internal.APRProvider
+step = { UseFlightPath = 99411, NodeID = 42 }
+api.RefreshNow()
+local flightTarget = assert(provider.extractTarget())
+local flightStep, flightNode = provider.getFlightInstruction(flightTarget)
+assert(flightStep == step and flightNode == 42, "APR lost its authored landing or used the quest ID")
+step.GetFP = 43
+assert(not provider.getFlightInstruction(flightTarget), "APR skipped a required discovery")
 step = reported
 APR.currentStep.questsList["287505-287505"] = { questID = 287505 }
 local snapshot = api.RefreshNow()

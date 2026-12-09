@@ -365,7 +365,7 @@ end
 
 -- Both native menus and slash searches publish through the same manual handoff.
 -- Lookup never activates a guide or changes the saved travel planner.
-function Search.Publish(point)
+function Search.Publish(point, preferredBackend)
     if not ValidPoint(point) then return false end
     Search.Cancel()
     local meta = point.meta or {}
@@ -373,7 +373,8 @@ function Search.Publish(point)
     if NS.BuildManualIdentity and NS.BuildRouteMeta then
         meta = NS.BuildRouteMeta(NS.BuildManualIdentity(point.mapID, point.x, point.y), meta)
     end
-    return NS.RequestManualRoute(point.mapID, point.x, point.y, point.title, meta) == true
+    local opts = preferredBackend and { preferredBackend = preferredBackend }
+    return NS.RequestManualRoute(point.mapID, point.x, point.y, point.title, meta, opts) == true
 end
 
 function Search.Request(query, providerKey)
