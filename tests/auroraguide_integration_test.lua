@@ -205,11 +205,11 @@ r.Planner.steps, r.UI.current = { flight, turn }, flight
 r.Travel = { FirstRide = function() return ride end }
 r.Nav = { Between = function(a, b) return a.map == b.map and math.abs(a.x - b.x) * 1000 or math.huge end }
 local landX = landing.x
-NS.Internal.TaxiWindow = {
-    GetGuideLanding = function(_, name)
-        return { id = 6, title = name, mapID = landing.map, x = landX, y = landing.y }
-    end
-}
+f.load("core/scheduling")
+f.load("bridge/flightmap_window")
+NS.Internal.TaxiWindow.GetGuideLanding = function(_, name)
+    return { id = 6, title = name, mapID = landing.map, x = landX, y = landing.y }
+end
 s = publish()
 assert(s.target.semanticQuestID == 202 and s.target.x == pt.x and s.target.x ~= boarding.x)
 assert(not adapter.getFlightInstruction(s.target), "zone-only landing became a ticket")
@@ -392,4 +392,80 @@ assert(questRow.tips and #questRow.tips == 3 and questRow.text:find("(details)",
 local cachedReads = reasonReads
 assert(api.GetRowHoverTips(questRow)[3].text == "Third reason" and reasonReads == cachedReads,
     "The hover recalculated reasons already used for visible tips")
-print("AuroraGuide recommendations, hover details, hidden actions, native menus, ownership and flight proof passed")
+-- On chosen trips both native transport buttons can discard the destination.
+-- Their labels and UI.current are only refreshed while the compass is shown.
+local drops = 0
+r.UI.TripTarget = function(a)
+    if a.forStep and (a.forStep.kind == "goal" or a.forStep.pinned) then return a.forStep end
+end
+r.UI.DropTarget = function(_, targetStep)
+    assert(targetStep == r.Planner.steps[1].forStep)
+    drops = drops + 1
+    r.Planner.goal, r.Planner.pin = nil, nil
+    r.Planner.steps = { todo }
+    r.API._Computed()
+    return true
+end
+local function tripMenu(leg, chosen, compassShown)
+    local step = { kind = leg, map = landing.map, name = "Travel", pt = boarding, forStep = chosen }
+    r.Planner.steps, r.Planner.queue = { step }, {}
+    r.UI.current = compassShown and step or nil
+    r.UI.actBtns[2].label = r.UI.TripTarget(step) and "Drop target" or "Later"
+    r.UI.actBtns[3].label = leg == "usehearth" and "No hearthstone" or "I'd rather walk"
+    s = publish()
+    menu, choices = {}, {}
+    api.AddTaskMenu(root, s, s.steps[1])
+    return menu["Drop target"]
+end
+local goalStep = { kind = "goal", map = landing.map, pt = landing, name = "Chosen item" }
+for _, kind in ipairs({ "farm", "library", "pin" }) do
+    for _, leg in ipairs({ "travel", "fly", "usehearth" }) do
+        for _, shown in ipairs({ true, false }) do
+            turn.pinned = kind == "pin"
+            r.Planner.pin = turn.pinned and turn.qid or nil
+            r.Planner.goal = kind ~= "pin" and { kind = kind, item = 809 } or nil
+            goalStep.goal = r.Planner.goal
+            local drop = assert(tripMenu(leg, turn.pinned and turn or goalStep, shown))
+            assert(table.concat(choices, "|") == "Open AuroraGuide|Drop target")
+            drop()
+            f.flush()
+            assert(snapshot().taskKey == r.Planner.KeyOf(todo) and not r.Planner.goal and not r.Planner.pin)
+        end
+    end
+end
+assert(drops == 18)
+turn.pinned, r.Planner.pin = true, turn.qid
+tripMenu("fly", turn, false)
+assert(automatic.enabled(s) and api.RunAction("automatic", s.id, s.current, s.taskKey, s.epoch))
+assert(drops == 19 and not r.Planner.pin)
+turn.pinned = nil
+tripMenu("fly", turn, true)
+assert(menu["I'd rather walk"] and not menu["Drop target"])
+local ordinarySkip = menu["I'd rather walk"]
+local oldSkips = skipped
+ordinarySkip()
+assert(skipped == oldSkips + 1)
+
+goalStep.goal = { kind = "library", item = 809, bookQid = 701 }
+r.Planner.goal = goalStep.goal
+local oldDrop = assert(tripMenu("fly", goalStep, false))
+menu, choices = {}, {}
+api.AddTaskMenu(root, s, { ownerStepIndex = 2 })
+assert(not menu["Drop target"], "Preview offered a mutation for the current trip")
+ordinarySkip()
+combat = true
+oldDrop()
+combat, flying = false, true
+api.AddTaskMenu(root, s, s.steps[1])
+assert(not menu["Drop target"], "Offered to drop a target after boarding")
+oldDrop()
+flying = false
+assert(drops == 19 and skipped == oldSkips + 1)
+goalStep.goal.bookQid = 702
+oldDrop()
+assert(drops == 19, "An old menu dropped a different book at the same departure")
+oldDrop = assert(tripMenu("fly", goalStep, false))
+r.Planner.goal = { kind = "library", item = 809, bookQid = 702 }
+oldDrop()
+assert(drops == 19, "An old menu cleared a replacement goal before publication")
+print("AuroraGuide recommendations, hover details, hidden actions, chosen trips, ownership and flight proof passed")

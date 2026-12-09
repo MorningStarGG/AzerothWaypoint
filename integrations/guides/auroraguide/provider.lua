@@ -80,6 +80,20 @@ local function Button(r, a, index)
     if b and b.enabled then return b end
 end
 
+-- DropTarget clears the planner's current goal or pin. The travel step is rebuilt
+-- on each plan, but its underlying goal object or pinned quest ID survives.
+local function ChosenTrip(r, step)
+    local target = r.UI.TripTarget and r.UI.TripTarget(step)
+    if not target then return end
+    local owner
+    if target.kind == "goal" then
+        if target.goal == r.Planner.goal then owner = target.goal end
+    elseif target.qid == r.API.Guided() then
+        owner = target.qid
+    end
+    return target, owner
+end
+
 local function MutationLabel(a, action, button)
     if action == "later" then return button.label end
     if a.kind == "goal" then return "Clear Item Goal" end
@@ -91,7 +105,7 @@ local function MutationLabel(a, action, button)
     return button.label
 end
 
-function API.RunAction(action, id, index, requested, epoch)
+function API.RunAction(action, id, index, requested, epoch, expectedOwner)
     if InCombatLockdown() then return false, "Unavailable during combat." end
     local r = Source.Runtime()
     if not (r and r.API) then return false end
@@ -115,10 +129,17 @@ function API.RunAction(action, id, index, requested, epoch)
     if action == "reload" then
         r.Recompute(true); return true
     end
+    local grounded = not s.inFlight and not Source.InFlight()
+    local target, owner = ChosenTrip(r, a)
+    if action == "dropTarget" then
+        if grounded and target and owner and owner == expectedOwner then return r.UI:DropTarget(target) end
+        return false, "AuroraGuide's chosen target changed or is unavailable."
+    end
     if action == "automatic" and s.pinned and r.API.Guided() == s.pinned then
+        if grounded and target and owner == s.pinned then return r.UI:DropTarget(target) end
         r.API.ClearGuide(); return true
     end
-    if not s.inFlight and not Source.InFlight() then
+    if grounded and not target then
         if action == "skip" and Button(r, a, 3) then
             r.UI:SkipCurrent(); return true
         end
@@ -132,7 +153,7 @@ end
 function API.AddTaskMenu(root, snapshot, row)
     local s = snapshot or API.GetSnapshot()
     local r, a = Current(s)
-    local function Add(label, action, buttonIndex)
+    local function Add(label, action, buttonIndex, expectedOwner)
         local pin = r and r.Planner.pin
         root:CreateButton(label, function()
             if action ~= "open" then
@@ -143,18 +164,24 @@ function API.AddTaskMenu(root, snapshot, row)
                     if not b or MutationLabel(step, action, b) ~= label then return end
                 end
             end
-            API.RunAction(action, s.id, s.current, s.taskKey, s.epoch)
+            API.RunAction(action, s.id, s.current, s.taskKey, s.epoch, expectedOwner)
         end):SetEnabled(not InCombatLockdown())
     end
     Add("Open AuroraGuide", "open")
     if not r then return end
     if not s.inFlight and not Source.InFlight() and (not row or row.ownerStepIndex == 1) then
-        for i = 2, 3 do
-            local b = Button(r, a, i)
-            if b then
-                local action = i == 2 and "later" or "skip"
-                local label = MutationLabel(a, action, b)
-                if label then Add(label, action, i) end
+        local target, owner = ChosenTrip(r, a)
+        if target then
+            if owner then Add("Drop target", "dropTarget", nil, owner) end
+            if owner and owner == s.pinned then return end
+        else
+            for i = 2, 3 do
+                local b = Button(r, a, i)
+                if b then
+                    local action = i == 2 and "later" or "skip"
+                    local label = MutationLabel(a, action, b)
+                    if label then Add(label, action, i) end
+                end
             end
         end
     end
@@ -219,7 +246,7 @@ local function Flight(target)
     local node = name and window and window.GetGuideLanding(nil, name, map)
     if not node or not node.id then return end
     local distance = r.Nav.Between(pt, { map = node.mapID, x = node.x, y = node.y })
-    if distance and distance >= 0 and distance <= 35 then
+    if distance and distance >= 0 and distance <= window.FLIGHT_MASTER_RADIUS_YARDS then
         return s.taskKey, node.id, node.title, map, x, y
     end
 end

@@ -147,6 +147,19 @@ function Window.GetGuideLanding(id, name, map, landingMap, x, y)
     end
 end
 
+-- A timing source may record where the player boarded and landed without
+-- saving taxi node IDs. Require both the name and the position to identify
+-- the node. A taxi-map pin's display coordinates cannot measure yards.
+function Window.MatchesRecordedFlightMaster(name, nodeID, map, x, y)
+    if not nodeID or not Point(map, x, y) or map % 1 ~= 0 then return false end
+    local node = Window.GetGuideLanding(nil, name, map)
+    if not node or node.id ~= nodeID then return false end
+    local world, wx, wy = NS.GetWorldPositionFromMapCoords(map, x, y)
+    if not world then return false end
+    local other, nx, ny = NS.GetWorldPositionFromMapCoords(node.mapID, node.x, node.y)
+    return world == other and (wx - nx) ^ 2 + (wy - ny) ^ 2 <= Window.FLIGHT_MASTER_RADIUS_YARDS ^ 2
+end
+
 -- Some guides use the same action for taxis and other travel. A known node
 -- name or a unique live ticket establishes that their title names a master.
 function Window.HasGuideLanding(name, map)

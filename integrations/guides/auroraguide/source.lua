@@ -75,6 +75,9 @@ local function RecommendationID(r, a)
     if goal then
         id = table.concat(
             { id, goal.kind or "", goal.item or "", goal.npc or "", goal.qid or "", goal.dungeon or "" }, ":")
+        if goal.kind == "library" then
+            id = id .. ":" .. (goal.bookQid or "") .. ":" .. (a.book and a.book.qid or "")
+        end
     end
     if a.npc then id = id .. ":" .. a.npc end
     return id

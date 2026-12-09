@@ -130,6 +130,31 @@ local function GetDaylightRecordedTime(addon, sourceNodeID, destinationNodeID)
     end
 end
 
+local function GetAuroraRecordedTime(window, slotIndex, destinationNodeID)
+    local addon = rawget(_G, "AuroraGuide")
+    local db = type(addon) == "table" and addon.db
+    if type(db) ~= "table" or type(db.flightTimes) ~= "table" or type(db.flightPts) ~= "table" then return end
+    local from, to = window.source, window.reachableByID[destinationNodeID]
+    if not from or not to or (slotIndex and to.slotIndex ~= slotIndex)
+        or type(from.name) ~= "string" or type(to.name) ~= "string" then
+        return
+    end
+
+    -- AuroraGuide saves the localized text before the first comma in each
+    -- TaxiNodeName. A diverted flight can retain the original ticket's name.
+    local origin, destination = from.name:match("^([^,]+)"), to.name:match("^([^,]+)")
+    if not origin or not destination then return end
+    local key = origin .. ">" .. destination
+    local seconds, points = PositiveNumber(db.flightTimes[key]), db.flightPts[key]
+    if not seconds or type(points) ~= "table" then return end
+    local a, b = points.a, points.b
+    if type(a) == "table" and type(b) == "table"
+        and TaxiWindow.MatchesRecordedFlightMaster(origin, from.nodeID, a.m, a.x, a.y)
+        and TaxiWindow.MatchesRecordedFlightMaster(destination, to.nodeID, b.m, b.x, b.y) then
+        return seconds
+    end
+end
+
 local function GetDaylightGuess(addon)
     if type(addon) ~= "table" or type(addon.GetModule) ~= "function" then return nil end
     local ok, module = pcall(addon.GetModule, addon, "QoL")
@@ -277,6 +302,10 @@ function NS.GetFlightMapTaxiTime(slotIndex, destinationNodeID)
     end
 
     local seconds, provider, estimated = ResolveTaxiTime(window, slotIndex, sourceNodeID, destinationNodeID)
+    if not seconds and isForever then
+        seconds = GetAuroraRecordedTime(window, slotIndex, destinationNodeID)
+        if seconds then provider, estimated = "AuroraGuide", false end
+    end
     local result = seconds and {
         seconds = math.max(1, math.floor(seconds + 0.5)),
         estimated = estimated,

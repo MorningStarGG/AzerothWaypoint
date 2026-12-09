@@ -772,7 +772,8 @@ local function ShowRowTooltip(row)
     if timeText then
         local label = row.node.flightTime and row.node.flightTime.estimated and "Estimated flight time: " or
             "Flight time: "
-        GameTooltip:AddLine(label .. timeText, 0.58, 0.88, 1.00, true)
+        local provider = row.node.flightTime.provider
+        GameTooltip:AddLine(label .. timeText .. (provider and (" (" .. provider .. ")") or ""), 0.58, 0.88, 1.00, true)
     end
     GameTooltip:AddLine("Left-click to take this flight.", 0.55, 0.85, 1, true)
     GameTooltip:AddLine(row.favorite and "Right-click to remove favorite." or "Right-click to favorite.", 1, 0.82, 0.16,

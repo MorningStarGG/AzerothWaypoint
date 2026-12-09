@@ -9,6 +9,7 @@
 local NS = _G.AzerothWaypointNS
 local TaxiWindow = {}
 NS.Internal.TaxiWindow = TaxiWindow
+TaxiWindow.FLIGHT_MASTER_RADIUS_YARDS = 35
 
 local PIN_TEMPLATE = "FlightMap_FlightPointPinTemplate"
 local listeners = {}

@@ -9,6 +9,13 @@ local function OpenWindow(source, stop, destination)
         sourceNodeID = source or 10,
         bySlot = { { nodeID = source or 10 }, { nodeID = stop or 20 }, { nodeID = destination or 30 } },
     }
+    snapshot.source = snapshot.bySlot[1]
+    snapshot.reachableByID = {}
+    for slot, node in ipairs(snapshot.bySlot) do
+        node.slotIndex = slot
+        node.name = ({ "Origin, Zone A", "Stop, Zone B", "Landing, Zone C" })[slot]
+        if slot > 1 then snapshot.reachableByID[node.nodeID] = node end
+    end
 end
 
 GetNumRoutes = function(slot)
@@ -25,6 +32,8 @@ AzerothWaypointNS = {
 local NS = AzerothWaypointNS
 assert(loadfile("core/scheduling.lua"))()
 assert(loadfile("bridge/flightmap_window.lua"))()
+assert(loadfile("bridge/flightmap_match.lua"))()
+assert(loadfile("bridge/flightmap_departures.lua"))()
 NS.Internal.TaxiWindow.GetSnapshot = function() return snapshot end
 NS.Internal.TaxiWindow.Subscribe = function(callback) listener = callback end
 assert(loadfile("bridge/routing/backends/farstrider.lua"))()
@@ -217,6 +226,81 @@ ellesmereRecorded = { ["10:20:30"] = math.huge, ["30:20:10"] = 100, ["10:30"] = 
 OpenWindow()
 ExpectTime(3, 201, "FarstriderLib", true)
 DaylightUI = daylight
+
+-- Aurora stores localized settlement names and the actual takeoff/landing
+-- points. Exercise the real Blizzard catalogue matcher, without an active guide.
+local nodes = {
+    { nodeID = 10, name = "Origin, Zone A",  position = { x = .1, y = .1 } },
+    { nodeID = 20, name = "Stop, Zone B",    position = { x = .2, y = .2 } },
+    { nodeID = 30, name = "Landing, Zone C", position = { x = .4, y = .4 } },
+}
+C_TaxiMap = { GetTaxiNodesForMap = function() return nodes end }
+NS.GetMapContinentAncestor = function() return 1415 end
+local worldReads = 0
+NS.GetWorldPositionFromMapCoords = function(map, x, y)
+    worldReads = worldReads + 1
+    if map == 1426 or map == 1455 then return 0, x * 1000, y * 1000 end
+end
+local origin, landing = { m = 1426, x = .1, y = .1 }, { m = 1455, x = .4, y = .4 }
+local endpoints = { a = origin, b = landing }
+local observations = { ["Origin>Landing"] = 149, ["Landing>Origin"] = 271 }
+AuroraGuide = { db = { flightTimes = observations, flightPts = { ["Origin>Landing"] = endpoints } } }
+InFlight, DaylightUI = nil, nil
+speed, activeRank = 30.4, 1
+ellesmereRecorded = { ["10:20:30"] = 144 }
+OpenWindow()
+ExpectTime(3, 120, "EllesmereUI", false)
+ellesmereRecorded = {}
+OpenWindow()
+ExpectTime(3, 168, "FarstriderLib", true)
+FarstriderLibData = nil
+OpenWindow()
+ExpectTime(3, 250, "EllesmereUI", true)
+DaylightUI = daylight
+OpenWindow()
+ExpectTime(3, 183, "DaylightUI", true)
+recorded["10>30"] = 181
+OpenWindow()
+ExpectTime(3, 181, "DaylightUI", false)
+InFlight = inFlight
+timings[10][20] = 90
+OpenWindow()
+ExpectTime(3, 100, "InFlight", true)
+assert(worldReads == 0, "Aurora timing ran before an existing source")
+
+local ellesmere = EllesmereUI
+InFlight, DaylightUI, EllesmereUI = nil, nil, nil
+hopsBySlot[3] = nil
+OpenWindow()
+local observed = ExpectTime(3, 149, "AuroraGuide", false)
+assert(NS.FormatFlightMapTaxiTime(observed) == "2m 29s" and routeReads == 0 and perkReads == 0)
+assert(NS.GetFlightMapTaxiTime(3) == observed and worldReads == 4)
+observations["Origin>Landing"] = nil
+OpenWindow()
+assert(not NS.GetFlightMapTaxiTime(3), "Used the recording for the return flight")
+observations["Origin>Landing"] = 173
+assert(not NS.GetFlightMapTaxiTime(3), "Retried a cached miss")
+OpenWindow()
+ExpectTime(3, 173, "AuroraGuide", false)
+for _, bad in ipairs({ false, { m = 0 }, { m = 1455, x = .436, y = .4 }, { m = 9999, x = .4, y = .4 } }) do
+    endpoints.b = bad
+    OpenWindow()
+    assert(not NS.GetFlightMapTaxiTime(3), "Accepted an unverified landing")
+end
+endpoints.b, endpoints.a = landing, { m = 1426, x = .05, y = .1 }
+OpenWindow()
+assert(not NS.GetFlightMapTaxiTime(3), "Accepted a recording from a different origin")
+endpoints.a = origin
+nodes[4] = { nodeID = 40, name = "Landing, Different Zone", position = { x = .4, y = .4 } }
+NS.Internal.TaxiWindow.InvalidateGuideFlightCatalog()
+OpenWindow()
+assert(not NS.GetFlightMapTaxiTime(3), "Accepted an ambiguous settlement name")
+nodes[4] = nil
+NS.Internal.TaxiWindow.InvalidateGuideFlightCatalog()
+OpenWindow(nil, nil, 31)
+assert(not NS.GetFlightMapTaxiTime(3), "Accepted a name with the wrong Blizzard node ID")
+hopsBySlot[3] = { { 1, 2 }, { 2, 3 } }
+DaylightUI, EllesmereUI, FarstriderLibData = daylight, ellesmere, {}
 
 forever = false
 ellesmereRecorded = { ["10:20:30"] = 144 }
