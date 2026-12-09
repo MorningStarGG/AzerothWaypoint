@@ -13,17 +13,20 @@ issecretvalue = function(value) return secretChecks and value == secret end
 r.Compat.GetPlayerWorldPosition = function() return 1, 0, 0 end
 r.Compat.GetPlayerUnitPosition = function() return nil end
 r.Nav.walk.Floor = function() return 20 end
-r.Nav.danger = { Level = function() return 10 end, ZoneAt = function() return 1 end,
-    Table = function() return { [2] = policy } end }
+r.Nav.danger = {
+    Level = function() return 10 end,
+    ZoneAt = function() return 1 end,
+    Table = function() return { [2] = policy } end
+}
 local origins = {
-    { wx = 0, wy = 0, z = 20, start = true }, { wx = 100, wy = 0, z = 100 },
+    { wx = 0,   wy = 0, z = 20, start = true }, { wx = 100, wy = 0, z = 100 },
     { wx = 200, wy = 0 }, { wx = 300, wy = 0 }, { wx = 400, wy = 0 },
     { wx = 500, wy = 0 }, { wx = 600, wy = 0 }, { wx = 700, wy = 0 }, { wx = 800, wy = 0 },
 }
 r.Nav.PlanRoute = function(value)
     context = value
     for i, point in ipairs(origins) do value.places[i] = point end
-    return {{ kind = "walk", from = { c = 1, wx = 0, wy = 0, z = 20, map = 1 }, to = value.target }}
+    return { { kind = "walk", from = { c = 1, wx = 100, wy = 0, z = 100, map = 1 }, to = value.target } }
 end
 Polestar_NavEngine.FindMany = function(_, _, points, done)
     requests = requests + 1
@@ -41,14 +44,23 @@ plan(record)
 local batch = callbacks[#callbacks]
 local costs, yards = {}, {}
 for i, point in ipairs(batch.points) do
-    if point.x == 0 then costs[i], yards[i] = 12, 84
-    elseif point.x == 100 then costs[i] = false
-    elseif point.x == 300 then costs[i], yards[i] = 0, 0
-    elseif point.x == 400 then costs[i] = 0 / 0
-    elseif point.x == 500 then costs[i] = -1
-    elseif point.x == 600 then costs[i] = math.huge
-    elseif point.x == 700 then costs[i] = "invalid"
-    elseif point.x == 800 then costs[i] = secret end
+    if point.x == 0 then
+        costs[i], yards[i] = 12, 84
+    elseif point.x == 100 then
+        costs[i] = false
+    elseif point.x == 300 then
+        costs[i], yards[i] = 0, 0
+    elseif point.x == 400 then
+        costs[i] = 0 / 0
+    elseif point.x == 500 then
+        costs[i] = -1
+    elseif point.x == 600 then
+        costs[i] = math.huge
+    elseif point.x == 700 then
+        costs[i] = "invalid"
+    elseif point.x == 800 then
+        costs[i] = secret
+    end
 end
 secretChecks = true
 batch.done(costs, nil, { yards = yards, walkChecked = true, capped = true })
@@ -61,7 +73,7 @@ local cost, distance, checked = lookup(1, 0, 0, true, 20)
 assert(cost == 12 and distance == 84 and checked, "Verified measurement metadata changed")
 cost, distance = lookup(1, 300, 0, nil, nil)
 assert(cost == 0 and distance == 0, "Zero cost/distance was treated as missing")
-for _, x in ipairs({400, 500, 600, 700, 800}) do
+for _, x in ipairs({ 400, 500, 600, 700, 800 }) do
     assert(lookup(1, x, 0, nil, nil) == nil, "Malformed cost entered the planner")
 end
 assert(lookup(1, 0, 0, true, 100) == nil, "Measurement escaped its origin floor")
@@ -87,10 +99,10 @@ record.navigationHeight = 100
 plan(record)
 assert(requests == 4 and current().walkCost == nil, "Changed target floor reused old measurements")
 local stale = backend.counters.stale
-late.done({1}, nil, {walkChecked = true})
+late.done({ 1 }, nil, { walkChecked = true })
 assert(backend.counters.stale == stale + 1, "Superseded measurement was accepted")
 backend.Clear(record)
-callbacks[#callbacks].done({}, nil, {capped = true})
+callbacks[#callbacks].done({}, nil, { capped = true })
 assert(backend.counters.stale == stale + 2, "Cleared owner accepted a late batch")
 
 record = {}; plan(record, .8)
@@ -99,9 +111,9 @@ local before = requests
 record = {}; plan(record, .8)
 assert(requests == before + 1, "Equal coordinates coalesced searches belonging to different route owners")
 stale = backend.counters.stale
-abandoned.done({}, nil, {walkChecked = true})
+abandoned.done({}, nil, { walkChecked = true })
 assert(backend.counters.stale == stale + 1, "Replaced owner published an equal-coordinate batch")
-callbacks[#callbacks].done(nil, nil, {walkChecked = true})
+callbacks[#callbacks].done(nil, nil, { walkChecked = true })
 plan(record, .8)
 assert(prices()(1, 100, 0, nil, 100) == nil, "Malformed batch became an explicit refusal")
 before = requests
@@ -109,16 +121,48 @@ backend.frame.event(nil, "ADDON_LOADED", "Polestar_Nav_EK")
 plan(record, .8)
 assert(requests == before + 1 and current().walkCost == nil,
     "New terrain data reused a completed unknown measurement")
-callbacks[#callbacks].done({}, nil, {unjoined = true})
+callbacks[#callbacks].done({}, nil, { unjoined = true })
 
 -- The existing cache remains bounded, including completed unknown batches.
 for i = 1, 5 do
     record = {}; plan(record, .7 + i / 100)
-    callbacks[#callbacks].done({}, nil, {capped = true})
+    callbacks[#callbacks].done({}, nil, { capped = true })
 end
 local count = requests
 record = {}; plan(record, .71)
 assert(requests == count + 1, "Measurement cache exceeded its four-entry bound")
+-- Keep the verified landing prices on movement. A dearer start invalidates
+-- the comparisons pruned against its previous cost.
+do
+    local owner, roadData = {}, { [2] = 3 }
+    local saved = r.Nav.danger.Table
+    r.Nav.danger.Table = function() return roadData, "2=3" end
+    r.Nav.danger.Along = function(data, _, _, _, _, _, road)
+        assert(data == roadData and road == true)
+        return 3
+    end
+    plan(owner, .82)
+    assert(current().walkDanger(1, 0, 0, 10, 10, true) == 3)
+    local full = callbacks[#callbacks]
+    local prices = {}
+    for i, point in ipairs(full.points) do prices[i] = point.bound and 50 or 80 end
+    full.done(prices, nil, { walkChecked = true, pruned = true })
+    origins[1].wx = 45
+    plan(owner, .82)
+    local moved = callbacks[#callbacks]
+    assert(moved ~= full and #moved.points == 1 and moved.points[1].bound)
+    moved.done({ 40 }, nil, { walkChecked = true })
+    plan(owner, .82)
+    assert(current().walkCost(1, 300, 0) == 80 and callbacks[#callbacks] == moved)
+    origins[1].wx = 90
+    plan(owner, .82)
+    assert(#callbacks[#callbacks].points == 1)
+    callbacks[#callbacks].done({ 70 }, nil, { walkChecked = true })
+    plan(owner, .82)
+    assert(#callbacks[#callbacks].points > 1, "The old comparison bound survived a longer walk")
+    origins[1].wx, r.Nav.danger.Table = 0, saved
+end
+
 -- Use the accepted terrain path as planner evidence and only once for
 -- this origin. The next plan chooses a flight over the measured detour.
 Polestar_NavEngine.FindMany = nil
@@ -153,5 +197,29 @@ local detourCost = prices()(1, 0, 0, true, 20)
 assert(type(detourCost) == "number" and detourCost >= 1800 and trip.currentLeg.polestarKind == "fly")
 f.drain()
 assert(repriced == 1, "The same path continually requested replanning")
+
+-- Only a native unreachable result can rule out the direct walk from this origin.
+local refusals = 0
+replaceMethod(NS, "ScheduleActiveRouteRefresh", function(reason)
+    assert(reason == "polestar_walk_unreachable")
+    refusals = refusals + 1
+end)
+r.Nav.travel.ZoneOf = function() return 1426 end
+local refused = {}
+plan(refused, .68)
+backend.PollNavigationLeg(refused)
+detour(nil, "no safe walking route", { blockedReason = "danger" })
+f.drain()
+assert(refusals == 0)
+local unreachable = {}
+plan(unreachable, .69)
+backend.PollNavigationLeg(unreachable)
+detour(nil, "unreachable", {})
+f.drain()
+assert(refusals == 1)
+plan(unreachable, .69)
+assert(current().noDirect, "A verified unreachable walk was considered again at the same origin")
+plan(unreachable, .68)
+assert(not current().noDirect, "Unreachable evidence escaped its destination")
 
 print("Polestar sparse measurements, verified refusals, policy/floor/origin invalidation and bounded reuse passed")

@@ -243,39 +243,88 @@ local function ResolveTaxiTime(window, slotIndex, sourceNodeID, destinationNodeI
     if not isForever then return nil end
 
     local daylight = rawget(_G, "DaylightUI")
-    seconds = GetDaylightRecordedTime(daylight, sourceNodeID, destinationNodeID)
-    if seconds then return seconds, "DaylightUI", false end
-    if not slotIndex then return nil end
-
-    local daylightGuess = GetDaylightGuess(daylight)
-    local farstrider = NS.RoutingBackend_Farstrider
-    local hasFarstriderTimes = farstrider and farstrider.HasTaxiTimes and farstrider.HasTaxiTimes()
     local getSetting, routes = GetEllesmereFlightData()
-    if not (daylightGuess or hasFarstriderTimes or getSetting) then return nil end
-    if not inFlight then path = TaxiWindow.GetRouteNodePath(window, slotIndex, destinationNodeID) end
-    if not path then return nil end
-    if getSetting then
-        seconds = GetEllesmereRecordedTime(getSetting, path)
-        if seconds then return AdjustBaseFlightTime(seconds), "EllesmereUI", false end
+    local pathRead = inFlight ~= nil
+    local function route()
+        if not pathRead and slotIndex then
+            path = TaxiWindow.GetRouteNodePath(window, slotIndex, destinationNodeID)
+            pathRead = true
+        end
+        return path
     end
+    for _, source in ipairs(times.recordings) do
+        if source == "DaylightUI" then
+            seconds = GetDaylightRecordedTime(daylight, sourceNodeID, destinationNodeID)
+        elseif source == "EllesmereUI" and getSetting and route() then
+            seconds = GetEllesmereRecordedTime(getSetting, path)
+            if seconds then seconds = AdjustBaseFlightTime(seconds) end
+        elseif source == "AuroraGuide" then
+            seconds = GetAuroraRecordedTime(window, slotIndex, destinationNodeID)
+        elseif source == "Polestar" then
+            local addon = rawget(_G, "Polestar")
+            local maps = addon and addon.Maps
+            local node = window.reachableByID[destinationNodeID]
+            if maps and type(maps.LearnedFlight) == "function" and node and (not slotIndex or node.slotIndex == slotIndex) then
+                local ok, duration = pcall(maps.LearnedFlight, sourceNodeID, destinationNodeID)
+                seconds = ok and PositiveNumber(duration)
+            end
+        end
+        if seconds then return seconds, source, false end
+    end
+    if not slotIndex then return end
+    for _, source in ipairs(times.estimates) do
+        if source == "DaylightUI" then
+            local guess = GetDaylightGuess(daylight)
+            if guess and route() then seconds = EstimateDaylightTime(guess, path) end
+        elseif source == "FarstriderLib" then
+            local farstrider = NS.RoutingBackend_Farstrider
+            if farstrider and farstrider.HasTaxiTimes and farstrider.HasTaxiTimes() and route() then
+                seconds = farstrider.GetTaxiTime(path)
+            end
+        elseif routes and getSetting and route() then
+            seconds = EstimateEllesmereTime(routes, getSetting, path)
+        end
+        if seconds then return AdjustBaseFlightTime(seconds), source, true end
+    end
+end
 
-    if daylightGuess then
-        seconds = EstimateDaylightTime(daylightGuess, path)
-        if seconds then return AdjustBaseFlightTime(seconds), "DaylightUI", true end
+local recordingOrder = { "DaylightUI", "EllesmereUI", "AuroraGuide", "Polestar" }
+local estimateOrder = { "DaylightUI", "FarstriderLib", "EllesmereUI" }
+local styleNames = { daylight = "DaylightUI", ellesmere = "EllesmereUI" }
+local guideNames = { auroraguide = "AuroraGuide", polestar = "Polestar" }
+
+local function Priority()
+    local appearance = NS.Internal.Appearance
+    return styleNames[appearance and appearance.GetEffectiveID and appearance.GetEffectiveID()],
+        guideNames[NS.GetActiveGuideProvider and NS.GetActiveGuideProvider()]
+end
+
+local function Ordered(defaults, first, second)
+    local list = {}
+    if first then list[#list + 1] = first end
+    if second then list[#list + 1] = second end
+    for _, name in ipairs(defaults) do
+        if name ~= first and name ~= second then list[#list + 1] = name end
     end
-    if hasFarstriderTimes and farstrider then
-        seconds = farstrider.GetTaxiTime(path)
-        if seconds then return AdjustBaseFlightTime(seconds), "FarstriderLib", true end
-    end
-    if routes then
-        seconds = EstimateEllesmereTime(routes, getSetting, path)
-        if seconds then return AdjustBaseFlightTime(seconds), "EllesmereUI", true end
-    end
+    return list
 end
 
 local function ResetWindow(window)
     times.window, times.cache = window, window and {} or nil
     times.ellesmereRecords, times.ellesmereSpeed, times.frequentFlierMultiplier = nil, nil, nil
+    if window and isForever then
+        times.style, times.guide = Priority()
+        times.recordings = Ordered(recordingOrder, times.style, times.guide)
+        times.estimates = Ordered(estimateOrder, times.style)
+    end
+end
+
+function NS.RefreshFlightTimePriority()
+    if not isForever or not times.window then return end
+    local style, guide = Priority()
+    if times.style == style and times.guide == guide then return end
+    ResetWindow(times.window)
+    if NS.RefreshFlightMapCatalog then NS.RefreshFlightMapCatalog({ refreshTimes = true }) end
 end
 
 function NS.GetFlightMapTaxiTime(slotIndex, destinationNodeID)
@@ -302,10 +351,6 @@ function NS.GetFlightMapTaxiTime(slotIndex, destinationNodeID)
     end
 
     local seconds, provider, estimated = ResolveTaxiTime(window, slotIndex, sourceNodeID, destinationNodeID)
-    if not seconds and isForever then
-        seconds = GetAuroraRecordedTime(window, slotIndex, destinationNodeID)
-        if seconds then provider, estimated = "AuroraGuide", false end
-    end
     local result = seconds and {
         seconds = math.max(1, math.floor(seconds + 0.5)),
         estimated = estimated,
@@ -347,6 +392,10 @@ end
 function NS.InitializeFlightMapTimes()
     if times.initialized then return end
     times.initialized = true
+    local appearance = NS.Internal.Appearance
+    if isForever and appearance and appearance.RegisterRefreshCallback then
+        appearance.RegisterRefreshCallback("afterRefresh", NS.RefreshFlightTimePriority)
+    end
     TaxiWindow.Subscribe(function(frame)
         if not frame then ResetWindow(nil) end
     end)

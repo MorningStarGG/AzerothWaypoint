@@ -86,6 +86,26 @@ assert(blackmaw.entrance.mapID == 1447 and blackmaw.entrance.x == .35 and blackm
     and blackmaw.entrance.navigationHeight == 166 and not blackmaw.portal,
     "Polestar's single entrance gained an extra point or lost its height")
 assert(blackmaw.final.mapID == 2974 and blackmaw.final.x == .4)
+local doorReads, wing = 0, nil
+Polestar.Codex = {
+    Object = function(id)
+        return { instance = id == 13 and "blackmaw-hold" or "different-instance", wing = "east" }
+    end
+}
+Polestar.Dungeons.EntranceFor = function(_, requested)
+    doorReads, wing = doorReads + 1, requested
+    return { map = 1447, x = requested and 40 or 35, y = 23.5 }
+end
+local target = { mapID = 2974, x = .4, y = .5, navigationObjectID = 13 }
+local function door() return NS.ResolveInstanceRouteIntent(2974, .4, .5, "Waypoint", target).entrance end
+assert(door().x == .4 and wing == "east" and doorReads == 1)
+target.navigationObjectID = 21
+assert(door().x == .35 and not wing)
+target.navigationNpcID = 4
+assert(door().x == .35 and not wing)
+target.x, target.navigationObjectID, target.navigationNpcID = .6, 13, nil
+assert(door().x == .35 and not wing, "Unrelated target supplied a wing")
+Polestar.Dungeons.EntranceFor = nil
 
 assert(loadfile("integrations/guides/source_runtime.lua"))()
 assert(loadfile("integrations/guides/apr/navigation.lua"))()

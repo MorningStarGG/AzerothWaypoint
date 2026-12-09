@@ -329,4 +329,34 @@ assert(entries["Restore This Quest"] and not entries["Route This Goal"] and not 
 line._awpMoreMenu(line)
 entries["Restore This Quest"]()
 assert(actions[#actions].restore and actions[#actions].quest == 31, "Controller lost restore after compaction")
-print("Polestar grouped viewer hover and exact goal click ownership passed")
+-- Native choices can change between opening the tracker menu and pressing
+-- a button. Recheck the live tab, guide, step and native option at dispatch.
+local tab, raw, opened, enabled = 1, 7, 0, true
+NS.Internal.PolestarPresentation.Call = function(object, method, ...)
+    if object and object[method] then return object[method](...) end
+end
+runtime.Engine = {
+    GetGuide = function() return { id = snapshot.id } end,
+    GetTabs = function() return {}, tab end,
+    GetStepIndex = function() return raw end,
+    GetStepView = function() return { goals = { [3] = { quest = 31, t = "kill" } } } end
+}
+runtime.GroupFinder = {
+    MenuItems = function() return enabled and { { text = "Group Finder", onClick = function() opened = opened + 1 end } } end,
+    RowWanted = function(g) return g.t == "kill" end,
+    FindFor = function(q)
+        assert(q == 31); opened = opened + 1
+    end
+}
+module.buttons.onMenu(module, "LeftButton")
+local picker = assert(entries["Group Finder"])
+tab = 2; picker(); assert(opened == 0)
+tab, enabled = 1, false; picker(); assert(opened == 0)
+enabled = true; picker(); assert(opened == 1)
+snapshot.steps[1].rows = { { text = "Kill mobs", kind = "goal", goalIndex = 3, stepIndex = 7, questID = 31 } }
+module:LayoutContents()
+line = block.rows[1]; line._awpMoreMenu(line)
+local findGroup = assert(entries["Find players on this quest"])
+raw = 8; findGroup(); assert(opened == 1)
+raw = 7; findGroup(); assert(opened == 2)
+print("Polestar grouped viewer hover, exact goal click ownership and native menu choices passed")

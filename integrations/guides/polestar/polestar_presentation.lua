@@ -61,13 +61,13 @@ local actions = {
     getfp = "learnflight", task = "note", note = "note",
     level = "level", money = "note", wait = "note", abandon = "info", destroy = "info",
     deposit = "use", equip = "use", buff = "cast", skill = "learn", learn = "learn", spec = "learn",
-    rep = "complete", achieve = "achieve",
+    rep = "complete", achieve = "achieve", way = "info", gather = "collect",
 }
 local travel = { travel = "travel", flight = "taxi", ship = "ship", zeppelin = "zeppelin", airship = "airship",
     tram = "travel", hearth = "hearth", bind = "inn", learnflight = "taxi" }
 local fields = { "index", "step", "group", "t", "status", "text", "verb", "subject", "subjectKind", "detail", "level",
     "note", "map", "x", "y", "f", "z", "quest", "oi", "npc", "npcName", "item", "spell", "object",
-    "tickable", "ticked", "folded", "header", "optional", "specState", "unavailable", "unavailableText",
+    "tickable", "ticked", "folded", "header", "optional", "specState", "wayState", "startsQuest", "starterNote", "unavailable", "unavailableText",
     "noticeText", "hearthText", "purposeText", "keptGreyText", "directText", "lost", "starterOf", "useItem", "entrance", "escort", "carriedTo",
     "xpLeft", "readyXp", "handInFirst", "dismissed", "alternatives", "spots", "spread", "exact" }
 local nestedFields = { "objectiveLines", "progress", "starter", "source", "party", "lvl", "rewards" }
@@ -245,15 +245,9 @@ function P.Resolve(runtime, goal, group)
 end
 
 function P.GoalFacts(runtime, view, goal)
-    local copied = P.CopyGoal(goal)
-    if copied.starterOf and view.goals[copied.starterOf] then
-        local accept = view.goals[copied.starterOf]
-        copied.t, copied.quest = accept.t, accept.quest
-        copied.text, copied.verb, copied.subject = accept.text, accept.verb, accept.subject
-        local name = copied.starter and copied.starter.item
-        if name then copied.detail = "Collect " .. name .. " to start this quest." end
-    end
-    return copied, P.Resolve(runtime, copied, view.groups and view.groups[goal.group])
+    local reading = P.Call(runtime.UI, "ReadingGoal", view, goal) or goal
+    local copied = P.CopyGoal(reading)
+    return copied, P.Resolve(runtime, copied, view.groups and view.groups[goal.group]), reading
 end
 
 -- Native profession rows own the choices and counts they cover. Keep the
@@ -430,7 +424,7 @@ function P.BuildStep(runtime, view, sticky)
     local function addGoal(goal, group, groupTitle, foldedHeader)
         if not CanShowGoal(goal) or emitted[goal] then return end
         emitted[goal] = true
-        local copied, fact = P.GoalFacts(runtime, view, goal)
+        local copied, fact, reading = P.GoalFacts(runtime, view, goal)
         if not fact then return end
         copied.fact = fact
         step.goals[#step.goals + 1] = copied
@@ -448,7 +442,6 @@ function P.BuildStep(runtime, view, sticky)
         -- Navigation facts deliberately retain their NPC context. The tracker
         -- uses the native reading flow instead: main instruction, visible
         -- subline, and hover detail have distinct ownership.
-        local reading = P.Call(runtime.UI, "ReadingGoal", view, goal) or goal
         local title = P.Text(P.Call(runtime.UI, "GoalLine", reading)) or fact.title
         local nativeSubline = P.Call(runtime.UI, "GoalSubline", reading, group and group.map)
         if not runtime.UI or type(runtime.UI.GoalSubline) ~= "function" then
@@ -486,12 +479,16 @@ function P.BuildStep(runtime, view, sticky)
                 or Common.SameText(subline, contactLine) then subline = nil end
         end
         previousContact = contact
-        local itemOwner = goal.t == "use" and goal.item and owner and goal.index and not unavailable
+        local rowItems = runtime.UI and runtime.UI.RowItems
+        local item, usable = P.Call(rowItems, "Of", reading)
+        local itemOwner = (usable or not rowItems and goal.t == "use" and goal.item) and owner and goal.index and not unavailable
             and (goal.status == "active" or goal.status == "pending") and ("goal:" .. owner .. ":" .. goal.index) or nil
         local goalRow = { text = title, status = unavailable and "warning" or fact.status, kind = "goal",
             action = rowActions[fact.action] or fact.action, questID = fact.questID,
             goalIndex = goal.index, stepIndex = owner,
             objectiveKey = itemOwner, actionStepOwner = itemOwner and owner or nil,
+            usableItem = itemOwner and item or nil,
+            wayChoice = goal.t == "way" and (goal.wayState or "open") or nil,
             tickable = goal.tickable, ticked = goal.ticked, hoverTips = ExtraGoalDetails(detail, nativeSubline, contactLine),
             tooltipTitle = title, useFullHeight = true,
             tooltipKind = goal.spell and "spell" or goal.item and "item",

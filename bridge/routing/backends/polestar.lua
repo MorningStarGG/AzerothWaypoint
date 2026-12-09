@@ -329,11 +329,11 @@ local function TravelContext(r, mapID, x, y, title, record)
     end
     local danger = r.Nav.danger
     local level = P.Call(danger, "Level")
-    context._danger = CopyScalars(P.Call(danger, "Table", level,
-        P.Call(danger, "ZoneAt", c, wx, wy), P.Call(danger, "ZoneAt", tc, tx, ty)))
+    context._danger, context.dangerSignature = P.Call(danger, "Table", level,
+        P.Call(danger, "ZoneAt", c, wx, wy), P.Call(danger, "ZoneAt", tc, tx, ty))
     if P.Call(r, "Get", "nav.navRouting") and context._danger then
-        context.walkDanger = function(continent, x1, y1, x2, y2)
-            return P.Call(danger, "Along", context._danger, continent, x1, y1, x2, y2)
+        context.walkDanger = function(continent, x1, y1, x2, y2, road)
+            return P.Call(danger, "Along", context._danger, continent, x1, y1, x2, y2, road)
         end
     end
     return context
@@ -455,30 +455,29 @@ local function Options(r, context)
         waterWalking = context.walkOnly == true,
         profile = P.Call(r.Compat, "GetPlayerFaction"),
         style = P.Call(r, "Get", "nav.routeStyle"),
-        danger = P.Call(r.Nav.danger, "Table", P.Call(r.Nav.danger, "Level") or context.level,
-            P.Call(r.Nav.danger, "ZoneAt", context.c, context.wx, context.wy),
-            P.Call(r.Nav.danger, "ZoneAt", context.target.c, context.target.wx, context.target.wy)),
+        danger = context._danger,
         walkLevel = P.Call(r.Nav.danger, "Level") or context.level or 0,
     }
 end
 
 local function MeasureKey(r, context, options)
     options = options or Options(r, context)
-    local danger = {}
-    for key, value in pairs(options.danger or {}) do
-        if Secret(key) or Secret(value) then return end
-        local kind = type(key)
-        if (kind ~= "number" and kind ~= "string")
-            or not (Finite(value) or type(value) == "boolean") then
-            return
+    local signature = context.dangerSignature
+    if type(signature) ~= "string" then
+        local danger = {}
+        for key, value in pairs(options.danger or {}) do
+            if Secret(key) or Secret(value) then return end
+            local kind = type(key)
+            if (kind ~= "number" and kind ~= "string") or not (Finite(value) or type(value) == "boolean") then return end
+            danger[#danger + 1] = kind .. ":" .. tostring(key) .. "=" .. tostring(value)
         end
-        danger[#danger + 1] = kind .. ":" .. tostring(key) .. "=" .. tostring(value)
+        table.sort(danger)
+        signature = table.concat(danger, ",")
     end
-    table.sort(danger)
     local t = context.target
     return table.concat({ t.c, t.wx, t.wy, context.faction, tostring(context.walkOnly),
         tostring(options.profile), tostring(options.style), tostring(options.walkLevel), graphEpoch,
-        tostring(t.z), tostring(context.z), tostring(context.level), table.concat(danger, ",") }, ":")
+        tostring(t.z), tostring(context.z), tostring(context.level), signature }, ":")
 end
 
 -- Physical-floor ownership stays with Polestar. A native unknown remains
@@ -655,10 +654,13 @@ local function WalkingStages(r, state)
     backend.counters.stages = backend.counters.stages + #state.stages
 end
 
-local function SameOrigin(a, b)
+local function SamePosition(a, b)
     return math.abs(a.x - b.x) < .01 and math.abs(a.y - b.y) < .01
         and (a.z == b.z or Finite(a.z) and Finite(b.z) and math.abs(a.z - b.z) < .01)
-        and not not a.start == not not b.start
+end
+
+local function SameOrigin(a, b)
+    return not not a.start == not not b.start and SamePosition(a, b)
 end
 
 local function CostLookup(measure)
@@ -696,7 +698,7 @@ local function Measure(r, record, state, context, route)
     if not key then return end
     if pendingMeasure and pendingMeasure.key == key and pendingMeasure.record == record then return end
     CancelMeasure()
-    local pick = {}
+    local pick, start = {}, nil
     for _, point in ipairs(context.places) do
         local distance = (point.wx - t.wx) ^ 2 + (point.wy - t.wy) ^ 2
         if distance <= 3000 ^ 2 then
@@ -705,40 +707,61 @@ local function Measure(r, record, state, context, route)
                 y = point.wy,
                 z = point.z,
                 start = point.start,
-                distance =
-                    distance
+                distance = distance
             }
+            if point.start then
+                start = pick[#pick]
+                start.bound = true
+            end
         end
     end
     table.sort(pick, function(a, b) return a.distance < b.distance end)
-    while #pick > 16 do pick[#pick] = nil end
+    for index = #pick, 17, -1 do
+        if pick[index] == start then pick[16] = start end
+        pick[index] = nil
+    end
     local last = route and route[#route]
     local landing = last and last.kind == "walk" and last.from
     if landing and landing.c == t.c and (landing.wx - t.wx) ^ 2 + (landing.wy - t.wy) ^ 2 <= 6000 ^ 2 then
+        local entry = { x = landing.wx, y = landing.wy, z = landing.z, first = true }
         local found
-        for _, point in ipairs(pick) do if SameOrigin(point, { x = landing.wx, y = landing.wy, z = landing.z }) then found = true end end
-        if not found then pick[#pick + 1] = { x = landing.wx, y = landing.wy, z = landing.z } end
-    end
-    if #pick == 0 then return end
-    local cached, covered = measures[key], true
-    for _, point in ipairs(pick) do
-        local found
-        for _, old in ipairs(cached and cached.points or {}) do
-            if SameOrigin(point, old) then
-                found = true; break
+        for _, point in ipairs(pick) do
+            if SamePosition(point, entry) then
+                point.first, found = not point.bound, true
+                break
             end
         end
-        if not found then
-            covered = false; break
+        if not found then pick[#pick + 1] = entry end
+    end
+    if #pick == 0 then return end
+    local cached = measures[key]
+    local startIndex, otherPriced, missingAnchor
+    local previous = {}
+    if cached and not cached.remeasure then
+        for i, point in ipairs(pick) do
+            for j, old in ipairs(cached.points) do
+                if SameOrigin(point, old) then
+                    previous[i] = j
+                    if not point.start and Finite(cached.costs[j]) then otherPriced = true end
+                    break
+                end
+            end
+            if not previous[i] then
+                if point.start then startIndex = i else missingAnchor = true end
+            end
+        end
+        if not missingAnchor and not startIndex then
+            backend.counters.reused = backend.counters.reused + 1
+            return
         end
     end
-    if cached and covered then
-        backend.counters.reused = backend.counters.reused + 1; return
-    end
+    -- Stationary landings keep their measured prices when only the player moves.
+    local onlyStart = startIndex and not missingAnchor and otherPriced and cached.checked
+    local query = onlyStart and { start } or pick
     local token = { path = path, key = key, record = record }
     pendingMeasure = token
     backend.counters.searches = backend.counters.searches + 1
-    local ok, job = pcall(path.FindMany, t.c, { x = t.wx, y = t.wy, z = t.z, reach = t.z ~= nil and 10 or nil }, pick,
+    local ok, job = pcall(path.FindMany, t.c, { x = t.wx, y = t.wy, z = t.z, reach = t.z ~= nil and 10 or nil }, query,
         function(costs, _, answer)
             if pendingMeasure ~= token then
                 backend.counters.stale = backend.counters.stale + 1; return
@@ -753,14 +776,24 @@ local function Measure(r, record, state, context, route)
                 points = pick,
                 costs = {},
                 yards = {},
-                checked = report.walkChecked == true,
+                checked = onlyStart and cached.checked or report.walkChecked == true,
+                pruned = onlyStart and cached.pruned or report.pruned == true,
+                bound = onlyStart and cached.bound or nil,
                 unjoined = report.unjoined == true,
                 capped = report.capped == true
             }
             for i = 1, #pick do
-                local cost
-                if type(costs) == "table" then cost = costs[i] end
-                local yards = type(report.yards) == "table" and report.yards[i]
+                local cost, yards
+                if onlyStart and i ~= startIndex then
+                    local old = previous[i]
+                    cost, yards = cached.costs[old], cached.yards[old]
+                else
+                    local index = onlyStart and 1 or i
+                    if type(costs) == "table" then cost = costs[index] end
+                    if type(report.yards) == "table" then yards = report.yards[index] end
+                    if onlyStart and report.walkChecked ~= true and (Secret(cost) or cost ~= false) then cost, yards =
+                        nil, nil end
+                end
                 -- A completed batch can leave sparse prices (unjoined/capped).
                 -- Only an explicit false removes a planner's estimated walk.
                 if not Secret(cost) and cost == false then
@@ -769,6 +802,15 @@ local function Measure(r, record, state, context, route)
                     copy.costs[i] = cost
                 end
                 if Finite(yards) and yards >= 0 then copy.yards[i] = yards end
+                if pick[i].start and report.pruned and not onlyStart then copy.bound = copy.costs[i] end
+            end
+            -- A pruned batch ruled out walks against the old start price.
+            -- A more expensive new start needs a fresh comparison of those landings.
+            if onlyStart and cached.pruned and not (Finite(copy.costs[startIndex]) and Finite(cached.bound)
+                    and copy.costs[startIndex] <= cached.bound) then
+                cached.remeasure = true
+                NS.ScheduleActiveRouteRefresh("polestar_measurement_ready")
+                return
             end
             if not measures[key] then measureOrder[#measureOrder + 1] = key end
             measures[key] = copy
@@ -1061,7 +1103,8 @@ local function PlanRoute(record, mapID, x, y, title)
         CancelMeasure()
         measures, measureOrder, measuredState = {}, {}, fingerprint
     end
-    local intent = NS.ResolveInstanceRouteIntent and NS.ResolveInstanceRouteIntent(mapID, x, y, title)
+    local intent = NS.ResolveInstanceRouteIntent and
+    NS.ResolveInstanceRouteIntent(mapID, x, y, title, record.target or record)
     local entrance = intent and intent.entrance
     local planning = entrance or destination
     local context = r and backend.IsAvailable() and
@@ -1088,12 +1131,17 @@ local function PlanRoute(record, mapID, x, y, title)
         local cached = key and measures[key]
         local previous = states[record._routePlanAttempt.owner]
         local priced = previous and previous.walkReprice
+        local originRadius = priced and priced.blocked and r.Nav.travel and r.Nav.travel.NO_DIRECT_NEAR
         if priced and priced.key == key
-            and Walking.OriginMatches(priced, context.c, context.wx, context.wy, context.z, 25) then
+            and Walking.OriginMatches(priced, context.c, context.wx, context.wy, context.z, originRadius or 25) then
             state.walkReprice = priced
         end
         local measure = cached and CostLookup(cached)
-        if state.walkReprice then
+        if state.walkReprice and priced.blocked then
+            context.walkCost = measure
+            local startCost = measure and measure(context.c, context.wx, context.wy, true, context.z)
+            context.noDirect = not Finite(startCost) or nil
+        elseif state.walkReprice then
             context.walkCost = function(c, x, y, start, z)
                 if start and Walking.OriginMatches(priced, c, x, y, z, 25) then
                     return priced.yards, priced.yards, true
@@ -1423,13 +1471,9 @@ local function ReleasePastGeometry(record, group)
 end
 
 local CAPITAL_MAPS = { [1453] = true, [1454] = true, [1455] = true, [1456] = true, [1457] = true, [1458] = true }
-local function CanApproachWithoutHeight(r, goal, group, reason, answer)
+local function OutsideCapital(r, goal)
     local to = goal.polestarTo
-    if reason ~= "no safe walking route" or not to or not Finite(to.z)
-        or goal.polestarHandmade or group and not group.approachOnly
-        or type(answer) == "table" and answer.blockedReason or CAPITAL_MAPS[goal.mapID] then
-        return false
-    end
+    if not to or CAPITAL_MAPS[goal.mapID] then return false end
     -- Use the native zone classification, including Undercity beneath Tirisfal.
     -- An unavailable classification cannot authorize dropping a floor constraint.
     local zone = P.Call(r.Nav.travel, "ZoneOf", nil, to.c, to.wx, to.wy)
@@ -1439,6 +1483,12 @@ local function CanApproachWithoutHeight(r, goal, group, reason, answer)
         if not Finite(x) or not Finite(y) or x >= 0 and x <= 100 and y >= 0 and y <= 100 then return false end
     end
     return true
+end
+
+local function CanApproachWithoutHeight(r, goal, group, reason, answer)
+    return reason == "no safe walking route" and goal.polestarTo and Finite(goal.polestarTo.z)
+        and not goal.polestarHandmade and not (group and not group.approachOnly)
+        and not (type(answer) == "table" and answer.blockedReason) and OutsideCapital(r, goal)
 end
 
 local function WalkBudgetReady(record, state, leg, x, y)
@@ -1556,6 +1606,19 @@ local function RequestWalk(r, record, state, leg, path, c, px, py, recovery, por
             local yards = state.left and state.left[1]
             state.xs, state.ys, state.zs, state.left, state.stages, state.n = nil, nil, nil, nil, nil, nil
             if not legs then
+                -- A confirmed failure of the entire direct walk can change the itinerary.
+                -- Partial coverage, policy refusals and heightless approaches cannot.
+                local directFailed = reason == "unreachable"
+                if directFailed and not (group or portalGoal or approachOnly or state.walkReprice or (record.target or record).navigationArea)
+                    and #record.legs == 1 and goal.routeLegKind == "destination" and not goal.polestarHandmade
+                    and not (type(answer) == "table" and (answer.blockedReason or answer.capped or answer.unjoined or answer.reached))
+                    and P.Call(r, "Get", "nav.travel") and OutsideCapital(r, goal) then
+                    local key = MeasureKey(r, state.context, options)
+                    if key then
+                        state.walkReprice = { key = key, c = c, x = px, y = py, z = z, blocked = true }
+                        NS.ScheduleActiveRouteRefresh("polestar_walk_unreachable")
+                    end
+                end
                 if reason == "budget" then
                     state.walkBudget = { goal = goal, x = px, y = py, untilAt = GetTime() + WALK_BUDGET_HOLD }
                 end
@@ -1638,6 +1701,7 @@ local function RecoverWalk(r, record, state, leg, c, x, y, z, reason, interval)
         local path = Path(r)
         if path then
             RequestWalk(r, record, state, leg, path, c, x, y, ticket)
+            return true
         else
             Walking.CompleteRecovery(state, ticket, false, "no_terrain")
         end
@@ -1716,8 +1780,27 @@ local function PollTransport(r, record, state, leg, c, x, y)
         progress = { leg = leg }
         state.rideProgress = progress
     end
-    if progress.carrier then return false end
-    if NearDock(from, c, x, y, DOCK_RADIUS) then return false end
+    if progress.carrier then
+        local swimming = P.Call(r.Compat, "IsSwimming") == true
+        local observation = P.Call(r.Transit, "Riding")
+        -- The next dock can change on a loop while the player stays aboard.
+        local wrongRide = observation and (observation.kind ~= leg.polestarKind
+            or progress.route and observation.route and progress.route ~= observation.route)
+        if not swimming and not wrongRide then
+            local speed = P.Call(r.Compat, "GetPlayerSpeed")
+            if observation or not Finite(speed) or speed <= 0 or P.Call(r.Transit, "Carried") then
+                progress.movingSince = nil
+                return false
+            end
+            local now = GetTime()
+            progress.movingSince = progress.movingSince or now
+            if now - progress.movingSince < 5 then return false end
+        end
+        state.rideProgress = nil
+        NS.ScheduleActiveRouteRefresh("polestar_transport_left")
+        return false, true
+    end
+    if NearDock(from, c, x, y, DOCK_RADIUS) or P.Call(r.Compat, "IsSwimming") then return false end
     local observation = P.Call(r.Transit, "Riding")
     local hasDestination = type(observation) == "table" and observation.dock ~= nil
     local matches = hasDestination and observation.kind == leg.polestarKind and observation.dock == ride.dock
@@ -1728,6 +1811,7 @@ local function PollTransport(r, record, state, leg, c, x, y)
         end
         if ride.shared then return false end
     end
+    progress.route = matches and observation.route
     local seconds = matches and observation.arriveIn or ride.seconds
     progress.deadline = Finite(seconds) and seconds > 0 and GetTime() + seconds or nil
     progress.carrier = {
@@ -1828,10 +1912,23 @@ function backend.PollNavigationLeg(record, sampled, c, px, py, height, observedA
                 and (px - state.failX) ^ 2 + (py - state.failY) ^ 2 >= 5 ^ 2)
         if group and from then
             local remaining = math.sqrt((px - to.wx) ^ 2 + (py - to.wy) ^ 2) + group.left[leg.polestarPathIndex]
-            local reason = Walking.Deviation(leg.walking, c, px, py, ObservedHeight(r, c), 25)
+            local playerZ = ObservedHeight(r, c)
+            local reason = Walking.Deviation(leg.walking, c, px, py, playerZ, 25)
             if reason or state.owed then
-                RecoverWalk(r, record, state, leg, c, px, py, ObservedHeight(r, c), reason or "invalidated",
-                    remaining > 2000 and 10 or 2)
+                -- Back off only after actually requesting a walk while moving away.
+                -- A replacement path to the same endpoint keeps the delay.
+                local endpoint = group.goal.polestarTo
+                local distance = math.sqrt((px - endpoint.wx) ^ 2 + (py - endpoint.wy) ^ 2)
+                if state.deviationGoal ~= group.goal or distance < state.deviationDistance - 5 then
+                    state.deviationGoal, state.deviationDistance, state.deviationDelay = group.goal, distance, 2
+                end
+                local interval = remaining > 2000 and 10 or state.deviationDelay
+                if RecoverWalk(r, record, state, leg, c, px, py, playerZ, reason or "invalidated", interval) then
+                    if distance > state.deviationDistance + 5 then
+                        state.deviationDelay = math.min(10, state.deviationDelay * 2)
+                    end
+                    state.deviationDistance = distance
+                end
             else
                 Walking.CancelRecovery(state)
             end

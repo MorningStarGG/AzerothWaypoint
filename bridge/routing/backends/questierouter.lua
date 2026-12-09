@@ -337,7 +337,8 @@ function backend.BeginPlan(attempt)
     if not q then return attempt:Complete({ status = "failed", reason = unavailable }) end
     local cfg = q.db.travel or {}
     local intent = NS.ResolveInstanceRouteIntent and
-        NS.ResolveInstanceRouteIntent(attempt.mapID, attempt.x, attempt.y, attempt.title)
+        NS.ResolveInstanceRouteIntent(attempt.mapID, attempt.x, attempt.y, attempt.title,
+        attempt.record.target or attempt.record)
     local target = intent and intent.entrance or attempt
     local goal = World(q, target.mapID, target.x, target.y)
     local c, px, py = PlayerWorld(q)

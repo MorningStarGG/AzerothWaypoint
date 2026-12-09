@@ -20,7 +20,17 @@ local listeners, hooked = {}, setmetatable({}, { __mode = "k" })
 local required = { "GetGuide", "GetStepIndex", "GetStepView", "GetWaypoint", "GetTabs", "Prev", "Next", "Skip", "AimGoal" }
 local workFields = { "map", "x", "y", "f", "z" }
 local waypointFields = { "stepIndex", "goalIndex", "map", "x", "y", "f", "z", "r", "spot", "area", "search", "via",
-    "keepHearth" }
+    "keepHearth", "escort", "label", "warning" }
+local escortNPC, escortHint
+local function EscortHint(r, id)
+    local escort = r.Nav and r.Nav.escort
+    local navTarget = id and P.Call(r.Nav, "GetTarget")
+    if not navTarget or navTarget.escort ~= id or not P.Call(escort, "InSight", id) then return end
+    local sex = P.Call(escort, "Sex")
+    local key = sex == 3 and "Stay with her" or sex == 2 and "Stay with him" or "Stay close"
+    return r.L and r.L[key] or key
+end
+
 local readingHelpers = { "ReadingGoal", "GoalLine", "GoalSubline", "GoalDetail", "GroupName" }
 
 function API.GetRuntime()
@@ -47,7 +57,8 @@ local function ContentSignature(s, t)
         parts[#parts + 1] = tostring(step.index) .. (step.sticky and "s" or "")
         for _, row in ipairs(step.rows) do
             parts[#parts + 1] = table.concat({ row.goalIndex or "", row.stepIndex or "",
-                row.hereSerial or "", tostring(row.tickable), tostring(row.ticked) }, ":")
+                row.hereSerial or "", row.wayChoice or "", row.usableItem or "", tostring(row.tickable), tostring(row
+            .ticked) }, ":")
             local point = row.hoverGoal
             if point then
                 parts[#parts + 1] = table.concat({ "hover", point.map or "", point.x or "", point.y or "",
@@ -65,6 +76,8 @@ local function ContentSignature(s, t)
     end
     if t then
         parts[#parts + 1] = tostring(t.navigationHeight) .. ":" .. tostring(t.navigationContinent)
+        parts[#parts + 1] = table.concat({ t.navigationNpcID or "", t.navigationObjectID or "", t.polestarEscort or "" },
+            ":")
         parts[#parts + 1] = table.concat({ tostring(t.keepBindReturn), t.approachMapID or "",
             t.approachX or "", t.approachY or "", t.approachHeight or "" }, ":")
         local area = t.navigationArea
@@ -447,6 +460,20 @@ local function Refresh()
     if wp and wp.via then work = wp.work end
     local owner = g and type(wp) == "table" and wp.stepIndex and
         (wp.stepIndex == at and view or P.Call(e, "GetStepView", wp.stepIndex, true))
+    local nearbyOwner
+    local authoredGoal = owner and owner.goals and owner.goals[wp.goalIndex]
+    if wp and wp.goalIndex and not authoredGoal and not wp.escort then
+        for _, entry in ipairs(nearby or EMPTY) do
+            if entry.step == wp.stepIndex and entry.index == wp.goalIndex then
+                nearbyOwner = entry; break
+            end
+        end
+    end
+    local escortID = wp and wp.escort
+    if escortID ~= escortNPC then
+        escortNPC = escortID
+        escortHint = escortNPC and EscortHint(r, escortNPC)
+    end
     local sourceStep = owner and g.steps and g.steps[wp.stepIndex]
     local sourceGoal = sourceStep and sourceStep.goals and sourceStep.goals[wp.goalIndex]
     local leftOut = g and P.Call(r, "Get", "guideWindow.leftOut") and P.Call(e, "LeftOutHere", at)
@@ -459,7 +486,7 @@ local function Refresh()
     observation:Push(type(UnitLevel) == "function" and UnitLevel("player"))
     observation:Push(done); observation:Push(count); observation:Push(epoch); observation:Push(presentationRevision)
     observation:Push(quest); observation:Push(questionTitle); observation:Push(escort); observation:Push(escortNote)
-    observation:Push(caution)
+    observation:Push(caution); observation:Push(escortHint)
     observation:Push(sourceGoal and sourceGoal.class)
     observation:Push(sourceGoal and sourceGoal.skillLine)
     observation:Push(sourceGoal and sourceGoal.skill)
@@ -476,7 +503,9 @@ local function Refresh()
     for _, goal in ipairs(nearby or EMPTY) do
         -- A nearby entry has the same copied goal fields as a normal goal.
         P.ObserveGoal(observation, goal)
-        observation:Push(goal.appeared)
+        observation:Push(goal.appeared); observation:Push(goal.here); observation:Push(goal.hereText)
+        observation:Push(goal.hereSub); observation:Push(goal.hereTip); observation:Push(goal.firstStep)
+        observation:Push(goal.later); observation:Push(goal.keptFor)
     end
     if owner ~= view then P.ObserveStep(observation, owner) else observation:Push("current_owner") end
     for _, key in ipairs(waypointFields) do
@@ -536,32 +565,64 @@ local function Refresh()
         end
     end
     for _, step in ipairs(along or EMPTY) do nextSnapshot.steps[#nextSnapshot.steps + 1] = P.BuildStep(r, step, true) end
+    local here
+    local includeQuests = P.Call(ui and ui.GuideFrame, "KindHas", "whileHereQuests") ~= false
     for _, goal in ipairs(nearby or EMPTY) do
-        local here = P.BuildStep(r, { index = goal.step, title = "While you're here", goals = { goal } }, true)
-        here.section = "nearby"
-        for _, row in ipairs(here.rows) do if row.goalIndex == goal.index then row.hereSerial = goal.appeared end end
-        if #here.rows > 0 then nextSnapshot.steps[#nextSnapshot.steps + 1] = here end
+        if includeQuests or not (goal.quest or goal.here == "turnin") then
+            local title = goal.here ~= "work" and P.Text(P.Call(ui, "HereText", goal))
+                or P.Text(P.Call(ui, "GoalLine", goal, nil, true))
+            title = title or P.Text(goal.hereText) or P.Text(goal.text)
+            if title then
+                if not here then
+                    here = { index = at, title = "While you're here", sticky = true, section = "nearby", rows = {}, goals = {} }
+                    nextSnapshot.steps[#nextSnapshot.steps + 1] = here
+                end
+                local tip = P.Text(P.Call(ui, "HereStep", goal, true)) or P.Text(goal.hereTip or goal.detail)
+                local sub = P.Text(P.Call(ui, "HereStep", goal)) or P.Text(goal.hereSub)
+                here.goals[#here.goals + 1] = P.CopyGoal(goal)
+                here.rows[#here.rows + 1] = {
+                    text = title,
+                    kind = "goal",
+                    status = "incomplete",
+                    fullHeight = true,
+                    action = goal.t,
+                    stepIndex = goal.step,
+                    goalIndex = goal.index,
+                    questID = goal.quest,
+                    hereSerial = goal.appeared,
+                    hoverTips = tip and { { text = tip, kind = "tip" } } or nil
+                }
+                if sub and sub ~= title then
+                    here.rows[#here.rows + 1] = { text = sub, kind = "tip", role = "support", fullHeight = true }
+                end
+            end
+        end
     end
     local nextTarget
     if r and g and type(wp) == "table" and wp.stepIndex and wp.goalIndex then
         nextSnapshot.destinationReason = "unavailable_native_owner"
-        local goal = owner and owner.goals and owner.goals[wp.goalIndex]
+        local goal = authoredGoal or nearbyOwner
         local map, x, y = P.Coordinates(r, work)
         if map and goal and goal.status ~= "na" and goal.status ~= "skipped" and goal.status ~= "done" and not goal.unavailable then
-            local _, fact = P.GoalFacts(r, owner, goal)
+            local _, fact = P.GoalFacts(r, owner or { goals = EMPTY }, goal)
             if fact then
-                local alternative = ResolveAlternative(r, g, wp, owner, goal, fact)
+                local alternative = not nearbyOwner and owner and ResolveAlternative(r, g, wp, owner, goal, fact)
                 if alternative then
                     nextSnapshot.handoffQuestIDs, nextSnapshot.handoffAction = alternative.ids, fact.action
                 end
                 local questID = fact.questID
                 if alternative then questID = alternative.questID end
+                local context = alternative and alternative.context or fact.context
+                if wp.escort then context = escortHint end
+                local warning = P.Text(wp.warning)
+                if warning then context = warning end
                 nextTarget = {
                     mapID = map,
                     x = x,
                     y = y,
-                    title = alternative and alternative.title or fact.title,
-                    subtext = alternative and alternative.context or fact.context,
+                    title = wp.escort and P.Text(wp.label) or nearbyOwner and P.Text(nearbyOwner.hereText)
+                        or alternative and alternative.title or fact.title,
+                    subtext = context,
                     guideProvider = "polestar",
                     kind = "guide_goal",
                     source = "polestar.step#" .. wp.stepIndex,
@@ -571,12 +632,14 @@ local function Refresh()
                     semanticQuestID = questID,
                     iconHintQuestID = questID,
                     iconHintKind = fact.travelType or (fact.questID and "quest" or "guide"),
+                    polestarEscort = wp.escort,
                     polestarOwner = wp.stepIndex,
                     polestarGoal = wp.goalIndex,
                     authoredFlight = goal.t == "fly" or nil,
                     polestarAction = fact.action,
                     polestarTitleSource = fact.titleSource,
-                    polestarContextSource = fact.contextSource,
+                    polestarContextSource = warning and "native_warning" or wp.escort and (context and "native_escort") or
+                    fact.contextSource,
                     polestarSuppression = fact.suppression
                 }
                 NS.Internal.GuidePresentation.SetDestinationContext(nextTarget, fact.destinationName,
@@ -593,6 +656,11 @@ local function Refresh()
                         icon = common.ClassTrainerIcon(info and info.class)
                     end
                     nextTarget.destinationServiceIcon = icon
+                end
+                if not wp.via and not wp.escort and not wp.area and not wp.spot
+                    and goal.map == work.map and goal.x == work.x and goal.y == work.y and goal.f == work.f then
+                    nextTarget.navigationNpcID = PublicNumber(goal.npc)
+                    nextTarget.navigationObjectID = PublicNumber(goal.object)
                 end
                 nextTarget.keepBindReturn = wp.keepHearth == true or nil
                 nextTarget.navigationArea = NavigationArea(r, work, map, x, y, g.id)
@@ -705,6 +773,7 @@ function API.RoutePoint(point, label, searchKind)
 end
 
 local nearbyKinds = {
+    battlemaster = "battlemaster",
     auctioneer = "auction",
     banker = "bank",
     flightmaster = "flight",
@@ -917,6 +986,17 @@ local function Install()
     if not r then return false end
     if subscribed ~= r then
         subscribed = r
+        -- Use the native navigation refresh. Only a live escort needs a sight read,
+        -- and only a change of instruction wakes the guide presentation.
+        P.Call(r.Nav, "RegisterModule", {
+            Refresh = function()
+                if not escortNPC then return end
+                local hint = EscortHint(r, escortNPC)
+                if hint ~= escortHint then
+                    escortHint = hint; API.Schedule("escort_sight")
+                end
+            end,
+        })
         for _, event in ipairs({ "GUIDE_CHANGED", "STEP_CHANGED", "STEP_UPDATED", "WAYPOINT_CHANGED", "TABS_CHANGED",
             "GUIDES_REGISTERED", "PACKS_CHANGED", "GUIDE_COMPLETED", "WHILE_HERE_CHANGED", "QUEST_TIMER",
             "NAME_LEARNED", "NAMES_LOADED", "QUESTDB_LOADED", "PARTY_PROGRESS", "TIMED_PULL" }) do
@@ -940,8 +1020,13 @@ local function Install()
             end)
         end
         P.Call(r, "On", "SETTING_CHANGED", function(path)
-            presentationRevision = presentationRevision + 1
-            API.Schedule("settings")
+            -- Layout, sound and trail appearance do not change guide text.
+            local cosmetic = type(path) == "string" and (path:match("^sounds?%.") or path:match("^nav%.worldTrail")
+                or path:match("^buttons%..+Size$") or path == "ui.scale" or path == "ui.locked")
+            if not cosmetic then
+                presentationRevision = presentationRevision + 1
+                API.Schedule("settings")
+            end
             local b = NS.RoutingBackend_Polestar
             if b and (path == "" or path == "nav" or path == "nav.travel" or path == "nav.teleports"
                     or path == "nav.navRouting" or path == "nav.routeStyle") then
@@ -992,7 +1077,7 @@ end
 -- Guide commands and registration
 -- ============================================================
 
-function API.Action(action, guideID, stepIndex, goalIndex, expectedEpoch)
+function API.Action(action, guideID, stepIndex, goalIndex, expectedEpoch, expectedChoice)
     local r = API.GetRuntime()
     if not r then return false end
     if action == "active" then
@@ -1022,13 +1107,18 @@ function API.Action(action, guideID, stepIndex, goalIndex, expectedEpoch)
     if action == "next" then return pcall(e.Next) end
     local methods = { skip = "Skip", complete = "Skip", recheck = "SetGuide" }
     local ok
-    if action == "here" then
+    if action == "here" or action == "dismiss_here" then
         for i, entry in ipairs(P.Call(e, "GetWhileHereList") or EMPTY) do
             if entry.appeared == goalIndex then
-                local success, result = pcall(e.AimWhileHere, i)
+                local success, result = pcall(action == "here" and e.AimWhileHere or e.DismissWhileHere, i)
                 ok = success and result ~= false; break
             end
         end
+    elseif action == "way" then
+        local view = P.Call(e, "GetStepView", stepIndex, true)
+        local entry = view and view.goals and view.goals[goalIndex]
+        if not entry or entry.t ~= "way" or (entry.wayState or "open") ~= expectedChoice then return false end
+        ok = P.Call(e, "ToggleGoal", stepIndex, goalIndex)
     elseif action == "route" or action == "toggle" then
         local view = P.Call(e, "GetStepView", stepIndex, true)
         if not goalIndex or not view or not view.goals[goalIndex] then return false end
@@ -1042,7 +1132,9 @@ function API.Action(action, guideID, stepIndex, goalIndex, expectedEpoch)
     else
         return false
     end
-    if ok then API.Activate() end
+    if ok then
+        if action == "dismiss_here" or action == "way" then API.Schedule(action) else API.Activate() end
+    end
     return ok
 end
 

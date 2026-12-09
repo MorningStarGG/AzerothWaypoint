@@ -920,7 +920,7 @@ end
 local function BuildPlanningRequest(record, mapID, x, y, title)
     local request = { mapID = mapID, x = x, y = y, title = title }
     local intent = type(NS.ResolveInstanceRouteIntent) == "function"
-        and NS.ResolveInstanceRouteIntent(mapID, x, y, title) or nil
+        and NS.ResolveInstanceRouteIntent(mapID, x, y, title, record.target or record) or nil
     local entrance = type(intent) == "table" and intent.entrance or nil
     if type(intent) == "table" and type(entrance) == "table" and type(entrance.mapID) == "number"
         and type(entrance.x) == "number" and type(entrance.y) == "number"

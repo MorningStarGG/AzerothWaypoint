@@ -151,6 +151,7 @@ local function SetActiveGuideProvider(providerKey, persist)
         EnsureGuideQueue(providerKey, providers[providerKey] and providers[providerKey].label)
     end
     routing.activeGuideProvider = providerKey
+    if changed and NS.RefreshFlightTimePriority then NS.RefreshFlightTimePriority() end
     if type(Queue) == "table" and type(Queue.SetActiveGuideProvider) == "function" then
         Queue.SetActiveGuideProvider(providerKey)
     end
@@ -538,6 +539,7 @@ function NS.SetGuideRouteTarget(record, target, providerKey, mapID, x, y, title)
     set(recordTarget, "iconHintQuestID", target.iconHintQuestID)
     set(recordTarget, "navigationArea", target.navigationArea)
     set(recordTarget, "navigationNpcID", target.navigationNpcID)
+    set(recordTarget, "navigationObjectID", target.navigationObjectID)
     set(recordTarget, "keepBindReturn", target.keepBindReturn)
     local approachChanged = recordTarget.approachMapID ~= target.approachMapID
         or recordTarget.approachX ~= target.approachX or recordTarget.approachY ~= target.approachY
@@ -611,6 +613,7 @@ local function SameGuideRecordTarget(record, target, providerKey)
         and NormalizeProviderKey(record.guideProvider) == providerKey
         and IsSameGuideRouteTarget(record.target, target)
         and record.target.navigationNpcID == target.navigationNpcID
+        and record.target.navigationObjectID == target.navigationObjectID
         and record.target.keepBindReturn == target.keepBindReturn
         and record.target.navigationHeight == target.navigationHeight
         and record.target.navigationContinent == target.navigationContinent
@@ -801,7 +804,8 @@ local function ExtractProviderTarget(providerKey, opts)
                 local landing = {}
                 for key, value in pairs(target) do landing[key] = value end
                 landing.mapID, landing.x, landing.y = point.mapID, point.x, point.y
-                landing.navigationNpcID, landing.navigationHeight, landing.navigationContinent = nil, nil, nil
+                landing.navigationNpcID, landing.navigationObjectID = nil, nil
+                landing.navigationHeight, landing.navigationContinent = nil, nil
                 landing.approachMapID, landing.approachX, landing.approachY, landing.approachHeight = nil, nil, nil, nil
                 landing.navigationArea = nil
                 target = landing

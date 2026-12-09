@@ -379,7 +379,7 @@ local function FindFarstriderInstanceEntrance(lookup, gameMap, name)
     return { mapID = exterior, x = px, y = py, name = name }
 end
 
-local function PolestarEntrance(instanceMap, gameMap)
+local function PolestarEntrance(instanceMap, gameMap, target)
     local runtime = NS.IsWoWForever() and rawget(_G, "Polestar")
     local dungeons = runtime and runtime.Dungeons
     if not dungeons or type(dungeons.ForMap) ~= "function" or type(dungeons.Get) ~= "function"
@@ -390,7 +390,20 @@ local function PolestarEntrance(instanceMap, gameMap)
     if not ok or not key then return end
     local found, dungeon = pcall(dungeons.Get, key)
     if not found or type(dungeon) ~= "table" or dungeon.map ~= instanceMap then return end
+    local wing
+    if target and runtime.Codex then
+        local npc, object = target.navigationNpcID, target.navigationObjectID
+        local lookup = npc and not object and runtime.Codex.Npc or object and not npc and runtime.Codex.Object
+        if type(lookup) == "function" then
+            local read, entity = pcall(lookup, npc or object)
+            if read and type(entity) == "table" and entity.instance == key then wing = entity.wing end
+        end
+    end
     local point = dungeon.entrance
+    if type(dungeons.EntranceFor) == "function" then
+        local read, door = pcall(dungeons.EntranceFor, key, wing)
+        if read and type(door) == "table" then point = door end
+    end
     if type(point) ~= "table" or not IsExteriorMap(point.map)
         or not FiniteNumber(point.x) or not FiniteNumber(point.y) then
         return
@@ -408,7 +421,7 @@ local function PolestarEntrance(instanceMap, gameMap)
     }
 end
 
-local function FindExternalInstanceEntrance(instanceInfo, mapID, x, y)
+local function FindExternalInstanceEntrance(instanceInfo, mapID, x, y, target)
     local api = rawget(_G, "FarstriderLibData_API")
     local lookup = type(api) == "table" and rawget(api, "GetInstanceEntrance")
     local data = NS.Internal.MapzerothData
@@ -439,7 +452,7 @@ local function FindExternalInstanceEntrance(instanceInfo, mapID, x, y)
         if entrance then return entrance end
     end
     if usePolestar then
-        local entrance = PolestarEntrance(mapID, gameMap)
+        local entrance = PolestarEntrance(mapID, gameMap, target)
         if entrance then return entrance end
     end
     if useMapzeroth then
@@ -464,7 +477,7 @@ end
 -- Route destinations and travel icons
 -- ============================================================
 
-function NS.ResolveInstanceRouteIntent(destinationMapID, destinationX, destinationY, title)
+function NS.ResolveInstanceRouteIntent(destinationMapID, destinationX, destinationY, title, target)
     local instanceInfo = GetRouteInstanceInfo(destinationMapID)
     if type(instanceInfo) ~= "table" then
         return nil
@@ -482,7 +495,11 @@ function NS.ResolveInstanceRouteIntent(destinationMapID, destinationX, destinati
     end
 
     if not entrance then
-        entrance, portal = FindExternalInstanceEntrance(instanceInfo, destinationMapID, destinationX, destinationY)
+        if target and (target.mapID ~= destinationMapID or target.x ~= destinationX or target.y ~= destinationY) then
+            target = nil
+        end
+        entrance, portal = FindExternalInstanceEntrance(instanceInfo, destinationMapID, destinationX, destinationY,
+        target)
     end
     if type(entrance) ~= "table" then
         return nil

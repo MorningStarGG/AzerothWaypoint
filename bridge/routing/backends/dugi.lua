@@ -767,7 +767,8 @@ local function PlanRoute(record, mapID, x, y, title)
         Fallback(record, destination, "dugi_missing_start_fallback")
         return
     end
-    job.intent = NS.ResolveInstanceRouteIntent and NS.ResolveInstanceRouteIntent(mapID, x, y, title)
+    job.intent = NS.ResolveInstanceRouteIntent and
+    NS.ResolveInstanceRouteIntent(mapID, x, y, title, record.target or record)
     local target = job.intent and job.intent.entrance or destination
     job.builderNames, job.builderBits = {}, {}
     local names = {}

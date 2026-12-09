@@ -1227,6 +1227,9 @@ RefreshInternal = function(options)
         return false
     end
 
+    if options and options.refreshTimes and catalog.reachableNodes then
+        for _, node in ipairs(catalog.reachableNodes.nodes) do node.flightTime = nil end
+    end
     if options and options.resetSearch then
         catalog.searchText = ""
     end

@@ -44,7 +44,7 @@ local p = { ["nav.arrow"] = true, ["nav.useTomTomArrow"] = false, ["nav.arrowToF
 _G.PolestarDB = { settings = p }
 runtime.polestar.Get = function(k) return p[k] end
 runtime.polestar.Set = function(k, v)
-    assert(k == "nav.arrowToFollower"); p[k] = v
+    assert(k == "nav.arrowToFollower" or k == "nav.worldTrail" or k == "nav.castPrompt"); p[k] = v
 end
 local arrowUpdates, fires, refreshes = 0, 0, 0
 local rxp = runtime.rxp
@@ -177,6 +177,41 @@ installed.APR = true
 NS.IsAddonEnabledForCurrentCharacter = function() return true end
 local unloaded = assert(find("apr"))
 assert(not unloaded.owner and unloaded.enabled == nil and #unloaded.choices == 0 and unloaded.unavailable == "unloaded")
+-- A manual route can use the Polestar planner and still have a different
+-- destination than its native guide. The player owns both display switches.
+do
+    local target = { map = 12, x = 40, y = 60 }
+    local cast
+    I.PolestarPresentation = {
+        Call = function(obj, key) return obj[key]() end,
+        Coordinates = function(_, t) return t.map, t.x / 100, t.y / 100 end
+    }
+    runtime.polestar.Nav = {
+        GetTarget = function() return target end,
+        prompts = { Wanted = function() return cast end }
+    }
+    runtime.polestar.WorldTrail = {}
+    p["nav.worldTrail"], p["nav.castPrompt"] = true, true
+    local carrier = { finalMapID = 12, finalX = .4, finalY = .6, backend = "polestar" }
+    NS.State = { routing = { carrierState = carrier } }
+    assert(not find("polestarTrail").active and not find("polestarCast").active)
+    carrier.finalX = .3
+    local trail = assert(find("polestarTrail"))
+    assert(trail.active and p["nav.worldTrail"])
+    trail.choice = "keep"
+    assert(review.Apply({ trail }) and p["nav.worldTrail"])
+    carrier.finalX, carrier.backend = .4, "direct"
+    assert(find("polestarTrail").active)
+    target = nil
+    assert(not find("polestarTrail").active)
+    cast = "item"
+    assert(not find("polestarCast").active)
+    NS.State.routing.specialActionState = {}
+    local action = assert(find("polestarCast"))
+    assert(action.active)
+    action.choice = "native"
+    assert(review.Apply({ action }) and not p["nav.castPrompt"] and p["nav.worldTrail"] and p["nav.arrow"])
+end
 -- A native tracker preference can hide another provider's docked Viewer.
 installed.AuroraGuide, loaded.AuroraGuide = true, true
 NS.GetGuideTrackerViewerOrder = function() return { "auroraguide", "polestar" } end

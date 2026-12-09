@@ -252,18 +252,19 @@ OpenWindow()
 ExpectTime(3, 120, "EllesmereUI", false)
 ellesmereRecorded = {}
 OpenWindow()
-ExpectTime(3, 168, "FarstriderLib", true)
+ExpectTime(3, 149, "AuroraGuide", false)
 FarstriderLibData = nil
 OpenWindow()
-ExpectTime(3, 250, "EllesmereUI", true)
+ExpectTime(3, 149, "AuroraGuide", false)
 DaylightUI = daylight
 OpenWindow()
-ExpectTime(3, 183, "DaylightUI", true)
+ExpectTime(3, 149, "AuroraGuide", false)
 recorded["10>30"] = 181
 OpenWindow()
 ExpectTime(3, 181, "DaylightUI", false)
 InFlight = inFlight
 timings[10][20] = 90
+worldReads = 0
 OpenWindow()
 ExpectTime(3, 100, "InFlight", true)
 assert(worldReads == 0, "Aurora timing ran before an existing source")
@@ -301,6 +302,53 @@ OpenWindow(nil, nil, 31)
 assert(not NS.GetFlightMapTaxiTime(3), "Accepted a name with the wrong Blizzard node ID")
 hopsBySlot[3] = { { 1, 2 }, { 2, 3 } }
 DaylightUI, EllesmereUI, FarstriderLibData = daylight, ellesmere, {}
+
+-- Within an open taxi window, context changes invalidate the selection once.
+local style, activeGuide = "daylight", "polestar"
+local polestarReads, catalogRefreshes = 0, 0
+NS.Internal.Appearance = { GetEffectiveID = function() return style end }
+NS.GetActiveGuideProvider = function() return activeGuide end
+NS.RefreshFlightMapCatalog = function(options)
+    assert(options.refreshTimes); catalogRefreshes = catalogRefreshes + 1
+end
+Polestar = {
+    Maps = {
+        LearnedFlight = function(from, to)
+            polestarReads = polestarReads + 1
+            if from == 10 and to == 30 then return 155 end
+        end
+    }
+}
+ellesmereRecorded = { ["10:20:30"] = 144 }
+activeRank = 1
+OpenWindow()
+ExpectTime(3, 181, "DaylightUI", false)
+style = "ellesmere"
+NS.RefreshFlightTimePriority()
+ExpectTime(3, 120, "EllesmereUI", false)
+assert(polestarReads == 0 and catalogRefreshes == 1)
+ellesmereRecorded = {}
+OpenWindow()
+ExpectTime(3, 155, "Polestar", false)
+NS.RefreshFlightTimePriority()
+ExpectTime(3, 155, "Polestar", false)
+assert(polestarReads == 1 and catalogRefreshes == 1, "Unchanged priority discarded a recording")
+activeGuide = "auroraguide"
+NS.RefreshFlightTimePriority()
+ExpectTime(3, 173, "AuroraGuide", false)
+activeGuide = "zygor"
+NS.RefreshFlightTimePriority()
+ExpectTime(3, 181, "DaylightUI", false)
+recorded["10>30"], observations["Origin>Landing"] = nil, nil
+OpenWindow()
+ExpectTime(3, 155, "Polestar", false)
+assert(perkReads == 0, "An elapsed Polestar time was adjusted a second time")
+Polestar.Maps.LearnedFlight = function() return 0 end
+OpenWindow()
+ExpectTime(3, 250, "EllesmereUI", true)
+style = "daylight"
+NS.RefreshFlightTimePriority()
+ExpectTime(3, 183, "DaylightUI", true)
 
 forever = false
 ellesmereRecorded = { ["10:20:30"] = 144 }

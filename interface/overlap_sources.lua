@@ -144,8 +144,34 @@ local function WatchGuideSettings(key, runtime)
     if key == "questierouter" and runtime.On then
         runtime:On("SETTINGS_CHANGED", function() Review.Invalidate(key) end)
     elseif key == "polestar" and runtime.On then
+        Review.CarrierChanged = function(previous, current)
+            if not current or not previous or previous.backend ~= current.backend or previous.finalMapID ~= current.finalMapID
+                or previous.finalX ~= current.finalX or previous.finalY ~= current.finalY then
+                Review.Invalidate("polestarTrail")
+            end
+            if (previous and previous.hasTravelAction or false) ~= (current and current.hasTravelAction or false) then
+                Review.Invalidate("polestarCast")
+            end
+        end
+        local function CastChanged()
+            local carrier = NS.State and NS.State.routing and NS.State.routing.carrierState
+            if carrier and carrier.hasTravelAction then Review.Invalidate("polestarCast") end
+        end
+        runtime.On("WAYPOINT_CHANGED", function()
+            Review.Invalidate("polestarTrail")
+            CastChanged()
+        end)
+        runtime.On("ROUTE_CHANGED", CastChanged)
+        runtime.On("ROUTE_ADVANCED", CastChanged)
+        runtime.On("GUIDE_SHOWN", CastChanged)
+        runtime.On("POLESTAR_HIDDEN", CastChanged)
+        runtime.On("POLESTAR_PAUSED", CastChanged)
         runtime.On("SETTING_CHANGED", function(path)
             if path == "" or path == "qol" or path == "qol.flightAutoTake" then Review.Invalidate("polestarFlight") end
+            if path == "" or path == "nav" or path == "nav.worldTrail" then Review.Invalidate("polestarTrail") end
+            if path == "" or path == "nav" or path == "nav.castPrompt" or path == "nav.arrow" or path == "ui.shown" then
+                Review.Invalidate("polestarCast")
+            end
             if path == "" or path == "nav" or path == "nav.arrow" or path == "nav.arrowToFollower" or path == "nav.useTomTomArrow" then
                 Review.Invalidate(key)
             end
@@ -423,6 +449,50 @@ SnapshotArrow("polestar", I.PolestarProvider, "Polestar", "Polestar", "polestarA
 -- ============================================================
 -- Waypoint displays and tracker availability
 -- ============================================================
+
+local function PolestarDisplay(id, path, name, detail, available, overlaps, addons)
+    Review.Register({
+        id = id,
+        title = "Polestar " .. name,
+        forever = true,
+        addons = addons,
+        settingsAddon = id == "polestarTrail" and "Polestar_GroundTrail" or "Polestar",
+        detail = detail,
+        action = "Turn off Polestar's " .. name,
+        restore = "Turn on Polestar's " .. name,
+        keep = "Keep Polestar's " .. name,
+        read = function()
+            local r = I.PolestarProvider.GetRuntime()
+            local db = rawget(_G, "PolestarDB")
+            if not (r and db and db.settings and r.Get and r.Set and available(r)) then return end
+            local enabled = r.Get(path)
+            if type(enabled) ~= "boolean" then return end
+            local carrier = NS.State and NS.State.routing and NS.State.routing.carrierState
+            return db.settings, enabled, carrier and NS.IsRoutingEnabled() and overlaps(r, carrier),
+                r.Profiles and r.Profiles.Active and r.Profiles.Active()
+        end,
+        set = function(_, enabled) I.PolestarProvider.GetRuntime().Set(path, enabled) end,
+    })
+end
+
+PolestarDisplay("polestarTrail", "nav.worldTrail", "ground trail",
+    "Polestar draws a trail to its own target. You can keep it when following Polestar. With a different destination or travel planner, its trail can lead away from TomTom's route.",
+    function(r)
+        return r.WorldTrail and NS.IsAddonEnabledForCurrentCharacter("Polestar_GroundTrail")
+    end, function(r, carrier)
+        local point = I.PolestarPresentation.Call(r.Nav, "GetTarget")
+        if not point then return false end
+        local map, x, y = I.PolestarPresentation.Coordinates(r, point.work or point)
+        return carrier.backend ~= "polestar" or map ~= carrier.finalMapID or not x or not y or not carrier.finalX or
+            not carrier.finalY
+            or math.abs(x - carrier.finalX) > .0001 or math.abs(y - carrier.finalY) > .0001
+    end, { Polestar = true, Polestar_GroundTrail = true })
+
+PolestarDisplay("polestarCast", "nav.castPrompt", "travel button",
+    "Polestar can show a button for its next Hearthstone or teleport while AWP shows the travel action for your route. This changes the button beside Polestar's arrow. Its step key and guide action buttons have separate settings.",
+    function(r) return r.Nav and r.Nav.prompts end,
+    function(r) return NS.State.routing.specialActionState ~= nil and r.Nav.prompts.Wanted() ~= nil end,
+    { Polestar = true })
 
 local kalielAddon = "!KalielsTracker"
 

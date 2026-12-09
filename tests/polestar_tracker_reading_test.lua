@@ -6,15 +6,19 @@ local function noop() end
 local L = setmetatable({}, { __index = function(_, k) return k end })
 local native = {
     L = L,
+    Quoted = function(value) return string.format("%q", value) end,
     Compat = setmetatable({ MapName = function(id) return id == 1455 and "Ironforge" or "Test zone" end },
         { __index = runtime.Compat }),
     Theme = { Hex = function() return "ffffffff" end },
     RegisterDefaults = noop,
+    RegisterEvent = noop,
+    Get = noop,
     On = noop,
     Thousands = tostring,
     MoneyText = tostring
 }
 assert(loadfile(path("forever", "Polestar/UI/UI.lua")))("Polestar", native)
+assert(loadfile(path("forever", "Polestar/UI/RowItems.lua")))("Polestar", native)
 runtime.UI = native.UI
 
 -- The installed authored hub, not six unrelated synthetic quests. Native
@@ -271,12 +275,19 @@ assert(#filtered.goals == 1 and #filtered.rows == 2, "Empty/native-excluded grou
 
 -- ReadingGoal merges a starter without borrowing its accept's row identity.
 local starter = goal(1, "collect", "Collect a scroll", "A scroll")
-starter.starterOf, starter.starter = 2, { item = "Scroll", held = true }
+starter.starterOf, starter.item, starter.starter = 2, 501, { item = "Scroll", held = false }
 local merged = goal(2, "accept", "Accept the scroll quest")
-merged.folded, merged.note, merged.quest = true, "Read it in your bags.", 77
+merged.folded, merged.note, merged.quest, merged.subject = true, "Read it in your bags.", 77, "The Scroll"
 local reading = P.BuildStep(runtime, { index = 22, goals = { starter, merged } })
-assert(#reading.goals == 1 and reading.rows[1].text == merged.text and reading.rows[1].goalIndex == 1
+assert(#reading.goals == 1 and reading.rows[1].text == starter.text and reading.rows[1].goalIndex == 1
     and reading.rows[1].questID == 77 and reading.rows[2].text:find(merged.note, 1, true))
+
+assert(not reading.rows[1].usableItem, "The collect row offered an item before it was obtained")
+starter.folded, merged.folded = true, false
+merged.item, merged.starter = 501, { item = "Scroll", held = true }
+reading = P.BuildStep(runtime, { index = 22, goals = { starter, merged } })
+assert(#reading.goals == 1 and reading.rows[1].usableItem == 501 and reading.rows[1].goalIndex == 2
+    and reading.rows[1].questID == 77, "The bag accept lost its own item, quest or goal")
 
 -- Cache ownership covers same-coordinate group and metadata changes, while
 -- native reading helpers are never called for unchanged observations.
@@ -322,11 +333,13 @@ assert(api.GetSnapshot().signature ~= snapshot.signature, "Native timer helper c
 runtime.Engine.GetStepView, P.BuildStep = getView, build
 local nearby = goal(8, "turnin", "Turn in the nearby quest", "at Cairne Bloodhoof")
 nearby.step, nearby.appeared, nearby.quest = 51, 17, 99
+nearby.hereTip, nearby.hereSub = "Hand this in while nearby", "Step 51"
 runtime.Engine.GetWhileHereList = function() return { nearby } end
 api.Schedule("nearby"); f.drain()
 local here = api.GetSnapshot().steps[#api.GetSnapshot().steps]
 assert(here.section == "nearby" and here.rows[1].goalIndex == 8 and here.rows[1].stepIndex == 51
-    and here.rows[1].hereSerial == 17 and here.rows[1].hoverTips[1].text == nearby.detail,
+    and here.rows[1].hereSerial == 17 and here.rows[1].hoverTips[1].text == nearby.hereTip and
+    here.rows[2].text == nearby.hereSub,
     "Nearby goal lost native identity or quest context")
 local observation = Source.CreateObservation()
 observation:Begin(); P.ObserveStep(observation, sample); assert(observation:Finish())
@@ -370,4 +383,4 @@ rawset(_G, "Polestar", nil)
 api.Schedule("runtime_unavailable"); f.drain()
 assert(api.GetSnapshot().state ~= "ready", "Missing runtime left stale reading content")
 print(
-"Native Polestar hub grouping, full goals, inline/hover reading, warnings, starter identity and bounded cache invalidation passed")
+    "Native Polestar hub grouping, full goals, inline/hover reading, warnings, starter identity and bounded cache invalidation passed")

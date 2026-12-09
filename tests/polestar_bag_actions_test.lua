@@ -27,18 +27,29 @@ bag.spare = { bag = 0, slot = 1, id = 999, into = 20, link = "[Spare bag]" }
 bag:SetScript("PostClick", function(_, _, down)
     if down then return end
     clicks = clicks + 1
-    if bag.spare then equipped = equipped + 1; bag.spare = nil
+    if bag.spare then
+        equipped = equipped + 1; bag.spare = nil
     elseif bag.junk then
-        if armed then deleted = deleted + 1; bag.junk = nil; armed = false else armed = true end
+        if armed then
+            deleted = deleted + 1; bag.junk = nil; armed = false
+        else armed = true end
     end
 end)
 function bag:Click(mouse, down) self:GetScript("PostClick")(self, mouse, down) end
+
 local listeners = {}
-local native = { On = function(event, fn) assert(not listeners[event]); listeners[event] = fn end,
+local native = {
+    On = function(event, fn)
+        assert(not listeners[event]); listeners[event] = fn
+    end,
     Engine = { GetGuide = function() return { id = guide } end, GetStepIndex = function() return index end },
-    QoL = { Buttons = { bag = bag }, Space = { Armed = function() return armed end } } }
-NS.Internal.PolestarProvider = { GetRuntime = function() return native end,
-    GetSnapshot = function() return { state = "ready", id = guide, current = index } end, Subscribe = function() end }
+    QoL = { Buttons = { bag = bag }, Space = { Armed = function() return armed end } }
+}
+NS.Internal.PolestarProvider = {
+    GetRuntime = function() return native end,
+    GetSnapshot = function() return { state = "ready", id = guide, current = index } end,
+    Subscribe = function() end
+}
 assert(loadfile("integrations/guides/polestar/actions.lua"))()
 local function Collect()
     local model, changed = A.providers.polestar.collect(); A.models.polestar = model
@@ -100,4 +111,29 @@ settings.hideNative = false
 A.Request("polestar", true); f.Flush()
 assert(model:GetAlpha() == .45 and row:IsMouseEnabled() and newModel:GetAlpha() == 1,
     "Turning off the cloak failed to restore native portrait and button state")
+local held = 1
+local providers = NS.Internal.PolestarProvider
+local itemRows = { { usableItem = 501, objectiveKey = "goal:6:2" }, { usableItem = 501, objectiveKey = "goal:6:3" } }
+providers.GetSnapshot = function()
+    return {
+        state = "ready",
+        id = guide,
+        rawCurrent = index,
+        current = index,
+        steps = { { index = index, rows = itemRows } }
+    }
+end
+native.Compat = { GetItemCount = function(id)
+    assert(id == 501); return held
+end }
+local _, current = Collect()
+local item, duplicates
+for _, entry in ipairs(current.actions) do
+    if entry.payload == 501 then duplicates, item = (duplicates or 0) + 1, entry end
+end
+assert(duplicates == 1 and item.owner == itemRows[1].objectiveKey and A.IsCurrent("polestar", item))
+held = 0
+assert(not A.IsCurrent("polestar", item))
+local _, empty = Collect()
+for _, entry in ipairs(empty.actions) do assert(entry.payload ~= 501) end
 print("Polestar native bag equip/arm/delete lifecycle, revisions, model reuse, stale slots and combat passed")

@@ -2291,7 +2291,12 @@ end
 
 local function ClearCarrierPresentation()
     local routing = state.routing
-    if routing.carrierState then NS.ClearCarrierWaypoint() end
+    local previous = routing.carrierState
+    if previous then
+        NS.ClearCarrierWaypoint()
+        local review = NS.Internal.OverlapReview
+        if not routing.carrierState and review and review.CarrierChanged then review.CarrierChanged(previous, nil) end
+    end
     if routing.carrierState then return end
     if type(NS.ClearPublishedQueuePins) == "function" then
         NS.ClearPublishedQueuePins()
@@ -2377,6 +2382,8 @@ function NS.RecomputeCarrier()
     local previous = routing.carrierState
     local carrier = {
         authority = authority,
+        backend = authority.backend,
+        hasTravelAction = specialAction ~= nil,
         authorityPending = authority._corePendingManualRoute == true or nil,
         mapID = leg.mapID,
         x = leg.x,
@@ -2398,6 +2405,8 @@ function NS.RecomputeCarrier()
     carrier.title = presentation and presentation.carrierTitle or carrier.title
     routing.carrierState = carrier
     routing.presentationState = presentation
+    local review = NS.Internal.OverlapReview
+    if review and review.CarrierChanged then review.CarrierChanged(previous, carrier) end
 
     -- TomTom can notify listeners synchronously. A replacement published
     -- from a listener owns all subsequent queue, button and overlay updates.

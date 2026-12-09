@@ -84,6 +84,8 @@ local categories = {
     explore = "travel",
     achieve = "achieve",
     wait = "note",
+    way = "info",
+    gather = "collect",
 }
 for verb, action in pairs(categories) do
     local fact = assert(P.Resolve(r, { t = verb, text = "Native instruction (keep this condition)", status = "active" }))
@@ -266,9 +268,11 @@ end
 r.Engine.ToggleGoal = function(_, goal)
     selectGoal = goal; return true
 end
-r.Materials = { SetWay = function(_, item, way)
-    selectedWay = { item, way }; return true
-end }
+r.Materials = {
+    SetWay = function(_, item, way)
+        selectedWay = { item, way }; return true
+    end
+}
 api.Schedule("profession"); f.drain()
 local profession = api.GetSnapshot()
 local byText = {}
@@ -283,12 +287,15 @@ f.drain()
 assert(api.GetSnapshot() == profession, "An unchanged profession observer rebuilt the Viewer")
 
 local search = NS.Internal.ServiceSearch
-r.Nav.nearby.KINDS = { { key = "riding" } }
+r.Nav.nearby.KINDS = { { key = "riding" }, { key = "battlemaster" } }
 r.Codex = { IsLoaded = function() return true end }
 r.Nav.nearby.Find = function(key)
+    if key == "battlemaster" then return { map = 1, x = 45, y = 65, name = "Local battlemaster" } end
     assert(key == "riding")
     return { map = 1, x = 25, y = 40, name = "Eligible riding trainer" }
 end
 assert(search.Request(search.Query("riding"), "polestar"))
 assert(NS.manual.title == "Eligible riding trainer")
+assert(search.Request(search.Query("battlemaster"), "polestar"))
+assert(NS.manual.title == "Local battlemaster")
 print("Polestar update: native goals, continuation identity, riding, cooldown, and profession choices passed")

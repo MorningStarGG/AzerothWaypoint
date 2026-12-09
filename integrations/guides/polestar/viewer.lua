@@ -127,6 +127,73 @@ local function StepSkipAction(s, step)
     }
 end
 
+-- Native menu items are built only when opened. Resolve the same choice
+-- again on click because guide progress and Free mode can change underneath it.
+local function CurrentMenuOwner(s)
+    if InCombatLockdown() then return end
+    local r = API.GetRuntime()
+    local e = r and r.Engine
+    local guide = P.Call(e, "GetGuide")
+    local _, tab = P.Call(e, "GetTabs")
+    if e and (guide and guide.id) == s.id and tab == s.activeTab and API.GetSnapshot().epoch == s.epoch
+        and (P.Call(e, "GetStepIndex") or 0) == s.rawCurrent then
+        return r
+    end
+end
+
+local function AddNativeChoices(root, resolve, alreadyShown)
+    for _, entry in ipairs(resolve() or {}) do
+        if entry.text and entry.text ~= alreadyShown and not entry.disabled and type(entry.onClick) == "function" then
+            local label = entry.text
+            root:CreateButton(label, function()
+                for _, live in ipairs(resolve() or {}) do
+                    if live.text == label and not live.disabled and type(live.onClick) == "function" then return live
+                        .onClick() end
+                end
+            end)
+        end
+    end
+end
+
+local function CompletionChoice(s)
+    if s.state ~= "complete" then return end
+    local r = CurrentMenuOwner(s)
+    if not r then return end
+    local e, L = r.Engine, r.L or {}
+    local blocked = P.Call(e, "SkippedOut")
+    if blocked then
+        local fix = blocked.reward and blocked.reward.fix
+        if fix and fix.kind == "unskip" and r.UI and type(r.UI.UnskipLeftOut) == "function" then
+            return L["Unskip it"] or "Unskip it", function() r.UI.UnskipLeftOut(fix) end,
+                table.concat({ fix.guide or "", fix.step or "", fix.goal or "", fix.quest or "" }, ":")
+        elseif blocked.step and type(e.Unskip) == "function" then
+            return L["Undo the skip"] or "Undo the skip", function() e.Unskip(blocked.step) end, blocked.step
+        end
+        return
+    end
+    if P.Call(r.Free, "IsGuide", s.id) and type(r.Free.Stop) == "function" then
+        return L["Turn off Free mode"] or "Turn off Free mode", r.Free.Stop, s.id
+    end
+    local from = P.Call(e, "PendingRouteChoice")
+    if from and from == s.id and r.UI and type(r.UI.ShowRouteChoice) == "function" then
+        return L["Choose your path"] or "Choose your path", function() r.UI.ShowRouteChoice(from) end, from
+    end
+    local guide = P.Call(e, "GetGuide")
+    local lookup = guide and guide.lookup
+    local dungeons = r.UI and r.UI.DungeonsSection
+    if lookup and lookup.kind == "pickup" and dungeons and type(dungeons.HandIn) == "function" then
+        local plan = P.Call(r.Dungeons, "HandinPlan", lookup.id)
+        if plan and (#plan.hand + #plan.unfinished + #plan.inside + #plan.unplaced > 0) then
+            return L["Hand in the quests"] or "Hand in the quests", function() dungeons.HandIn(lookup.id) end, lookup.id
+        end
+    end
+    local nextID = P.Call(e, "NextGuide", s.id)
+    local nextGuide = nextID and P.Call(r.Guides, "Get", nextID)
+    if nextGuide and type(e.StartNext) == "function" then
+        return "Start " .. (nextGuide.title or nextID), function() e.StartNext(s.id) end, nextID
+    end
+end
+
 local function Menu(anchor, titleOnly, step)
     if not MenuUtil or not MenuUtil.CreateContextMenu then return Run("chooser") end
     local s = API.GetSnapshot()
@@ -148,6 +215,30 @@ local function Menu(anchor, titleOnly, step)
             Nearest(nearest)
             root:CreateDivider()
         end
+        local completionLabel
+        if s.state == "complete" then
+            local label, _, id = CompletionChoice(s)
+            completionLabel = label
+            if label then
+                root:CreateButton(label, function()
+                    local now, run, key = CompletionChoice(s)
+                    if now == label and key == id then run() end
+                end)
+            end
+        end
+        AddNativeChoices(root, function()
+            local r = CurrentMenuOwner(s)
+            return r and P.Call(r.GroupFinder, "MenuItems")
+        end)
+        AddNativeChoices(root, function()
+            local r = CurrentMenuOwner(s)
+            return r and P.Call(r.Free, "MenuItems")
+        end, completionLabel)
+        AddNativeChoices(root, function()
+            local r = CurrentMenuOwner(s)
+            local item = r and P.Call(r.UI and r.UI.AuctionBuys, "ShoppingMenuItem")
+            return item and { item }
+        end)
         Guides(root)
     end)
 end
@@ -181,19 +272,53 @@ local function WireLine(line, row, snapshot)
         NS.Internal.Menus.CreateContextMenu(anchor, function(_, root)
             if Common.QuestDetails then Common.QuestDetails.AddMenu(root, anchor) end
             if not row.skippedQuest then
-                root:CreateButton("Route This Goal", route)
+                if row.hereSerial then
+                    root:CreateButton("Route This Goal", route)
+                    root:CreateButton("Not now", function()
+                        if CurrentMenuOwner(snapshot) then
+                            API.Action("dismiss_here", guide, snapshot.rawCurrent, row.hereSerial, epoch)
+                        end
+                    end)
+                    local skip = API.GetQuestSkipAction(snapshot, row)
+                    if skip then Common.Actions.AddRowMenuEntry(root, skip, anchor) end
+                    return
+                end
+                if not row.wayChoice then root:CreateButton("Route This Goal", route) end
                 local cycle = API.GetCycleAction(snapshot, row)
                 if cycle then Common.Actions.AddRowMenuEntry(root, cycle, anchor) end
-                if row.tickable then
+                if row.wayChoice then
+                    root:CreateButton(row.wayChoice == "picked" and "Clear choice" or "Choose this way", function()
+                        if CurrentMenuOwner(snapshot) then API.Action("way", guide, step, goal, epoch, row.wayChoice) end
+                    end)
+                elseif row.tickable then
                     root:CreateButton(row.ticked and "Undo Manual Checkoff" or "Mark Goal Complete",
                         function() API.Action("toggle", guide, step, goal, epoch) end)
                 end
+            end
+            if row.questID then
+                local function liveQuest()
+                    local r = CurrentMenuOwner(snapshot)
+                    local view = r and P.Call(r.Engine, "GetStepView", step, true)
+                    local entry = view and view.goals and view.goals[goal]
+                    if entry and entry.quest == row.questID then return r, entry end
+                end
+                AddNativeChoices(root, function()
+                    local r = liveQuest()
+                    return r and P.Call(r.Free, "RowItems", row.questID)
+                end)
+                AddNativeChoices(root, function()
+                    local r, entry = liveQuest()
+                    if r and P.Call(r.GroupFinder, "RowWanted", entry) then
+                        return { { text = "Find players on this quest", onClick = function() r.GroupFinder.FindFor(row
+                            .questID) end } }
+                    end
+                end)
             end
             local skip = API.GetQuestSkipAction(snapshot, row)
             if skip then Common.Actions.AddRowMenuEntry(root, skip, anchor) end
         end)
     end
-    Common.Actions.BindRowMenu(line, openMenu, not row.skippedQuest and route or nil)
+    Common.Actions.BindRowMenu(line, openMenu, not row.skippedQuest and not row.wayChoice and route or nil)
 end
 
 NS.OpenPolestarViewerMenu = Menu
@@ -210,12 +335,17 @@ local function Layout(self)
         Controls.SetBlockHeaderText(block, s.state == "loading" and "Polestar (loading guide...)"
             or s.state == "complete" and "Polestar (guide complete)" or "Polestar (no guide selected)")
         Controls.SetStepCheckbox(block, block.HeaderText, nil)
+        local label, _, choiceID = CompletionChoice(s)
         local line = Render.AddObjective(block, 1,
-            { text = "Click here to select a guide.", kind = "goal", action = "note", fullHeight = true })
+            { text = label or "Click here to select a guide.", kind = "goal", action = "note", fullHeight = true })
         if line then
             Render.WireTipTooltip(line, nil, nil)
             line:EnableMouse(true)
-            line:SetScript("OnMouseUp", function() Run("chooser") end)
+            line:SetScript("OnMouseUp", function()
+                if not label then return Run("chooser") end
+                local now, action, id = CompletionChoice(s)
+                if now == label and id == choiceID then action() end
+            end)
         end
         block.height = math.max(block.height or 0, 42)
         self:LayoutBlock(block); self.hasContents = true; return

@@ -13,7 +13,8 @@ local P, Source = NS.Internal.PolestarPresentation, NS.Internal.GuideSourceRunti
 local frames, lastFrames, cloakFrames = {}, {}, {}
 local placement = Source.CreateObservation()
 local subscribedRuntime
-local itemSelection
+local itemSelection, observedRare
+local rowItems = {}
 local bagObservation, bagRevision = Source.CreateObservation(), 0
 local bagLabelRevision, bagLabel
 local bagFields = { "bag", "slot", "id", "count", "into", "value", "link" }
@@ -40,7 +41,10 @@ end
 local function NativeRevision(button)
     local r = API.GetRuntime()
     local buttons = Buttons(r)
-    if not buttons or button ~= buttons.bag then return end
+    if not buttons then return end
+    if button == buttons.rare then return button.applied end
+    if button == buttons.hearth then return button.spellID and -button.spellID or button.itemID end
+    if button ~= buttons.bag then return end
     bagObservation:Begin()
     for _, kind in ipairs(bagKinds) do
         local item = button[kind]
@@ -76,7 +80,7 @@ local function RequestItemRefresh()
 end
 
 local function InvalidateItemSelection()
-    if itemSelection then RequestItemRefresh() end
+    if itemSelection or next(rowItems) then RequestItemRefresh() end
 end
 
 local function ItemOwner(guide, index, item)
@@ -103,6 +107,7 @@ local function CollectItem(builder, r, buttons, guide, index)
         itemSelection = nil
         local item = Source.Scalar(native.itemID)
         A.Native(builder, native, "items", ItemOwner(guide, index, item), "Polestar guide item")
+        return item
     elseif guide and index and NS.GetGuideActionSettings("polestar").types.items ~= false and CanSelectHiddenItem(r) then
         -- The native chooser handles open goals, owned quest items, quest-log
         -- items, and the current While You're Here suggestion.
@@ -117,6 +122,7 @@ local function CollectItem(builder, r, buttons, guide, index)
         local item = itemSelection.item
         if type(item) == "number" and item > 0 and item < math.huge and item == math.floor(item) then
             A.Typed(builder, "item", "items", item, ItemOwner(guide, index, item), nil, "Polestar guide item")
+            return item
         end
     else
         itemSelection = nil
@@ -126,6 +132,38 @@ end
 -- ============================================================
 -- Native controls and model refresh
 -- ============================================================
+
+-- Only use items Polestar marks usable on the current row. Several rows can
+-- name one item, so keep the native chooser's placement when one is prepared.
+local function CollectRowItems(builder, r, guide, index, selected)
+    for item in pairs(rowItems) do rowItems[item] = nil end
+    local s = API.GetSnapshot()
+    if not guide or s.id ~= guide or s.rawCurrent ~= index or NS.GetGuideActionSettings("polestar").types.items == false
+        or P.Call(r, "Hidden") or P.Call(r, "PauseHides", "window") or P.Call(r.Compat, "IsOnTaxi") then
+        return
+    end
+    local step = s.steps and s.steps[1]
+    if not step or step.index ~= index or step.sticky then return end
+    for _, row in ipairs(step.rows) do
+        local item = row.usableItem
+        if item and rowItems[item] == nil then
+            local owned = (P.Call(r.Compat, "GetItemCount", item) or 0) > 0
+            rowItems[item] = owned
+            if item ~= selected and owned then
+                A.Typed(builder, "item", "items", item, row.objectiveKey, nil, "Polestar guide item")
+            end
+        end
+    end
+end
+
+local function GuideHearth(buttons)
+    local hearth = buttons.hearth
+    if not hearth or not hearth.itemID then return end
+    local snapshot = API.GetSnapshot()
+    local step = snapshot.steps and snapshot.steps[1]
+    if step and step.index == snapshot.rawCurrent and not step.sticky and P.Call(buttons, "WantsHearth", step) then return
+        hearth end
+end
 
 local function ReadFrames(buttons)
     local count = 0
@@ -138,6 +176,13 @@ local function ReadFrames(buttons)
         end
         if buttons.bag then
             count = count + 1; frames[count] = buttons.bag
+        end
+        if buttons.rare and buttons.rare.applied then
+            count = count + 1; frames[count] = buttons.rare
+        end
+        local hearth = GuideHearth(buttons)
+        if hearth then
+            count = count + 1; frames[count] = hearth
         end
         if buttons.anchor then
             count = count + 1; frames[count] = buttons.anchor
@@ -173,6 +218,7 @@ local function PlacementChanged()
             placement:Push(shown)
             if shown then
                 placement:Push(frame.itemID)
+                placement:Push(frame.spellID)
                 placement:Push(frame.applied)
                 placement:Push(frame.kind)
                 placement:Push(frame.face)
@@ -197,8 +243,19 @@ A.Register("polestar", {
     isActionCurrent = function(action)
         local r = API.GetRuntime()
         local buttons = Buttons(r)
-        return itemSelection ~= nil and buttons ~= nil and itemSelection.runtime == r
-            and itemSelection.item == action.payload and not A.IsNativeVisible(buttons.item)
+        if itemSelection and buttons and itemSelection.runtime == r
+            and itemSelection.item == action.payload and not A.IsNativeVisible(buttons.item) then
+            return true
+        end
+        if not rowItems[action.payload] or not r or (P.Call(r.Compat, "GetItemCount", action.payload) or 0) <= 0 then return false end
+        local s = API.GetSnapshot()
+        local step = s.steps and s.steps[1]
+        if step and step.index == action.step and not step.sticky then
+            for _, row in ipairs(step.rows) do
+                if row.objectiveKey == action.owner and row.usableItem == action.payload then return true end
+            end
+        end
+        return false
     end,
     nativeRevision = NativeRevision,
     subscribe = function(refresh)
@@ -214,7 +271,8 @@ A.Register("polestar", {
         local r = API.GetRuntime()
         local buttons = Buttons(r)
         if buttons then
-            CollectItem(builder, r, buttons, guide, index)
+            local selected = CollectItem(builder, r, buttons, guide, index)
+            CollectRowItems(builder, r, guide, index, selected)
             local targetCategory
             for _, row in ipairs(buttons.rows or {}) do
                 if row.applied then
@@ -234,6 +292,17 @@ A.Register("polestar", {
                         .applied, nil, icon, portrait)
                 end
             end
+            if buttons.rare and buttons.rare.applied then
+                if observedRare ~= buttons.rare and buttons.rare.HookScript then
+                    observedRare = buttons.rare
+                    observedRare:HookScript("PostClick", function(_, _, down)
+                        if not down and A.NeedsModel("polestar") then A.Request("polestar") end
+                    end)
+                end
+                A.Native(builder, buttons.rare, "helpers", index, "Target " .. buttons.rare.applied)
+            end
+            local hearth = GuideHearth(buttons)
+            if hearth then A.Native(builder, hearth, "items", index, "Use Hearthstone") end
             local bag = buttons.bag
             if bag and (bag.spare or bag.junk) then
                 local revision = NativeRevision(bag)
@@ -251,6 +320,7 @@ A.Register("polestar", {
             end
         else
             itemSelection = nil
+            for item in pairs(rowItems) do rowItems[item] = nil end
         end
         return builder:Finish()
     end,
@@ -272,7 +342,14 @@ A.Register("polestar", {
                 RequestItemRefresh()
             end
         end)
-        P.Call(r, "RegisterEvent", "BAG_UPDATE_DELAYED", InvalidateItemSelection)
+        P.Call(r, "RegisterEvent", "BAG_UPDATE_DELAYED", function()
+            if itemSelection then return RequestItemRefresh() end
+            if not next(rowItems) or not A.NeedsModel("polestar") then return end
+            for item, wasOwned in pairs(rowItems) do
+                local owned = (P.Call(r.Compat, "GetItemCount", item) or 0) > 0
+                if owned ~= wasOwned then return RequestItemRefresh() end
+            end
+        end)
         P.Call(r, "RegisterEvent", "PLAYER_CONTROL_LOST", InvalidateItemSelection)
         P.Call(r, "RegisterEvent", "PLAYER_CONTROL_GAINED", RequestItemRefresh)
         -- Polestar already filters repeated quest-log events against the

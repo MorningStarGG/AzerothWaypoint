@@ -177,9 +177,14 @@ do
     local unnamed = assert(presentation.Resolve(r, goal, { kind = "object", id = 21 }))
     assert(unnamed.context == goal.detail and unnamed.destinationName == nil)
 
-    local starter = { t = "collect", index = 1, group = 1, starterOf = 2, starter = { item = "Sealed Letter" } }
+    local starter = { t = "collect", text = "Collect Sealed Letter", index = 1, group = 1, starterOf = 2, starter = { item = "Sealed Letter" } }
+    local nativeReading = r.UI.ReadingGoal
+    r.UI.ReadingGoal = function(view, row)
+        return setmetatable({ quest = view.goals[row.starterOf].quest }, { __index = row })
+    end
     local _, folded = presentation.GoalFacts(r, { goals = { starter, goal }, groups = { object } }, starter)
-    assert(folded.questID == 20 and folded.context == "Collect Sealed Letter to start this quest.")
+    r.UI.ReadingGoal = nativeReading
+    assert(folded.questID == 20 and folded.title == starter.text and folded.action == "collect")
     assert(folded.destinationName == nil, "Item starter was treated as an object handoff")
 end
 

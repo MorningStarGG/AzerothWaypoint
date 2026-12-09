@@ -441,7 +441,7 @@ local function IsInstancePlanningTarget(target)
     return type(target) == "table" and type(target.instanceRouteIntent) == "table"
 end
 
-local function BuildPlanningTarget(mapID, x, y, title)
+local function BuildPlanningTarget(record, mapID, x, y, title)
     local target = {
         mapID = mapID,
         x = x,
@@ -451,7 +451,7 @@ local function BuildPlanningTarget(mapID, x, y, title)
     }
 
     local intent = type(NS.ResolveInstanceRouteIntent) == "function"
-        and NS.ResolveInstanceRouteIntent(mapID, x, y, title)
+        and NS.ResolveInstanceRouteIntent(mapID, x, y, title, record.target or record)
         or nil
 
     local entrance = type(intent) == "table" and intent.entrance or nil
@@ -932,7 +932,7 @@ local function PlanRoute(record, mapID, x, y, title, meta)
         return
     end
 
-    local target = BuildPlanningTarget(mapID, x, y, title)
+    local target = BuildPlanningTarget(record, mapID, x, y, title)
 
     local combat = InCombatLockdown and InCombatLockdown()
     if combat then

@@ -104,6 +104,7 @@ function Session:IsCurrent()
     return map == self.mapID and x == self.x and y == self.y
         and height == self.navigationHeight and continent == self.navigationContinent
         and (self.owner.target or self.owner).navigationNpcID == self.navigationNpcID
+        and (self.owner.target or self.owner).navigationObjectID == self.navigationObjectID
         and (self.owner.target or self.owner).keepBindReturn == self.keepBindReturn
         and NS.IsActiveRouteRecord(self.owner, true)
 end
@@ -708,7 +709,7 @@ function Session:Drive()
             destination.navigationContinent
         record.target, record.destination = record.target and destination, record.destination and destination
         record._routeDestinationAreaState, record._routeBackendStateFingerprint = nil, nil
-        record.navigationNpcID = nil
+        record.navigationNpcID, record.navigationObjectID = nil, nil
     elseif self.activeBoarding then
         -- The accepted geometry belongs to the boarding point, whereas this
         -- query is for the guide destination.
@@ -768,6 +769,7 @@ function NS.RequestRoutePlan(record, preferred, meta, kind, geometry)
     if session and (session.preferred ~= preferred or session.mapID ~= map or session.x ~= x or session.y ~= y
             or session.navigationHeight ~= height or session.navigationContinent ~= continent
             or session.navigationNpcID ~= (record.target or record).navigationNpcID
+            or session.navigationObjectID ~= (record.target or record).navigationObjectID
             or session.keepBindReturn ~= (record.target or record).keepBindReturn) then
         session:Cancel(); session = nil
     end
@@ -788,6 +790,7 @@ function NS.RequestRoutePlan(record, preferred, meta, kind, geometry)
         }, Session)
         session.navigationHeight, session.navigationContinent = height, continent
         session.navigationNpcID = (record.target or record).navigationNpcID
+        session.navigationObjectID = (record.target or record).navigationObjectID
         session.keepBindReturn = (record.target or record).keepBindReturn
         session.queue = Scheduling.CreateCoalescer(function() session:Drive() end)
         session.recoveryQueue = Scheduling.CreateCoalescer(function() session.queue:Request() end, 0.35)
