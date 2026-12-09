@@ -55,9 +55,9 @@ lines[3].mode = "zone"
 tracker:UpdateHeight()
 assert(child.height == 72 and base.height == 112 and viewport.height == 72, "Native row-height sum changed")
 local config = assert(loadfile(NativePath("forever", "QuestieDB/src/config.lua")))()
-assert(config.minSupportedContract <= 4 and config.contractVersion >= 4,
+assert(config.minSupportedContract <= 6 and config.contractVersion >= 6,
     "Installed QuestieDB no longer supports AWP's consumer contract")
-print("Installed Questie empty/expanded/collapsed and row-height contracts, and QuestieDB consumer contract 4 passed")
+print("Installed Questie empty/expanded/collapsed and row-height contracts, and QuestieDB consumer contract 6 passed")
 
 -- Exercise the installed lookup and distance resolver through AWP's fallback.
 -- The quest is already loaded, as it would be for a tracked objective.

@@ -101,6 +101,11 @@ function NS.CaptureExternalWaypointMetadata(sourceAddon, uid, mapID, x, y)
         end
     end
     if not copy.questID then return end
+    if value.selection == "place" or value.selection == "objective" then
+        copy.selection = value.selection
+        local name = uid.title
+        if not (issecretvalue and issecretvalue(name)) then copy.selectedName = TrimString(name) end
+    end
     if value.entityKind == "Npc" or value.entityKind == "Object" or value.entityKind == "Item" then
         copy.entityKind =
             value.entityKind

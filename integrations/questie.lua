@@ -2,12 +2,14 @@
 -- Questie and QuestieDB integration
 -- ============================================================
 --
--- Supplies Questie quest and entity data and identifies the quest behind a
--- clicked pin.
+-- Supplies quest and entity data and carries the player's Questie selection
+-- through its native TomTom action.
 
 local NS = _G.AzerothWaypointNS
+local onForever = NS.IsWoWForever()
 local Data = { label = "QuestieDB", counters = { queries = 0, failed = 0 } }
 NS.Internal.QuestieData = Data
+local database, contractRequested
 local questContext
 local hooked = setmetatable({}, { __mode = "k" })
 local entityKinds = { Npc = true, Object = true, Item = true }
@@ -25,13 +27,17 @@ local function ID(value)
     return type(value) == "number" and not (issecretvalue and issecretvalue(value))
         and value > 0 and value < math.huge and value % 1 == 0 and value or nil
 end
-local function Database()
-    if not NS.IsWoWForever() or not NS.IsAddonLoaded("QuestieDB") then return end
-    local db = rawget(_G, "LibQuestieDB")
-    if Call(db, "RequireContract", 4) == true and type(db.Quest) == "table" then return db end
+local function AcquireDatabase()
+    if contractRequested then return end
+    local getLibrary = rawget(_G, "GetLibQuestieDB")
+    if type(getLibrary) == "function" then
+        contractRequested = true
+        database = getLibrary(6, NS.ADDON_NAME)
+    end
 end
+if onForever then AcquireDatabase() end
 local function Questie()
-    if not NS.IsWoWForever() or not NS.IsAddonLoaded("Questie") then return end
+    if not onForever or not NS.IsAddonLoaded("Questie") then return end
     local q = rawget(_G, "Questie")
     if q and q.API and q.API.isReady == true then return q end
 end
@@ -47,12 +53,12 @@ function Data.GetStatus()
         questieLoaded = NS.IsAddonLoaded("Questie"),
         questieReady = Questie() ~= nil,
         databaseLoaded = NS.IsAddonLoaded("QuestieDB"),
-        databaseReady = Database() ~= nil
+        databaseReady = database ~= nil
     }
 end
 
 function Data.GetQuestName(id)
-    local db = Database()
+    local db = database
     if not db or not ID(id) then return end
     Data.counters.queries = Data.counters.queries + 1
     local name = Call(db.Quest, "Get", id, "name")
@@ -82,7 +88,7 @@ local function GetFactionFinisher(db, npcs)
 end
 
 function Data.GetRoleEntity(id, action)
-    local db = Database()
+    local db = database
     if not db or not ID(id) then return end
     Data.counters.queries = Data.counters.queries + 1
     local kind, entity
@@ -115,7 +121,7 @@ function Data.GetRoleEntity(id, action)
 end
 
 function Data.GetEntityName(kind, entity)
-    local db = Database()
+    local db = database
     if not db or not ID(entity) or not entityKinds[kind] then return end
     Data.counters.queries = Data.counters.queries + 1
     local name = Call(db[kind], "Get", entity, "name")
@@ -126,7 +132,7 @@ end
 local trainerCache = {}
 function Data.IsTrainer(npcID)
     if not ID(npcID) then return end
-    local db = Database()
+    local db = database
     local flags = db and db.Enum and db.Enum.npcFlags
     local trainer = flags and flags.TRAINER
     if type(trainer) ~= "number" or not bit or not bit.band then return end
@@ -160,8 +166,22 @@ function Data.ResolveDestination(id)
     end
 end
 
+local objectiveKinds = { monster = "Npc", object = "Object", item = "Item" }
+
+local function ObjectiveContext(id, objective, index, pinType, targetID)
+    local context = { questID = id, selection = "objective" }
+    if objective and objective.questId and objective.questId ~= id then return context end
+    if objective and (objective.isSpecial or index == 0) then index = objective.RealObjectiveIndex end
+    context.objectiveIndex = ID(index)
+    context.objectiveType = objective and objective.Type or pinType
+    context.entityKind = objectiveKinds[context.objectiveType]
+    context.entityID = objective and ID(objective.Id)
+    -- An item-drop pin can identify its dropping NPC as the target.
+    if not context.entityID and context.objectiveType ~= "item" then context.entityID = ID(targetID) end
+    return context
+end
+
 local function PinContext(map, x, y)
-    if questContext then return questContext end
     if type(GetMouseFoci) ~= "function" then return end
     for _, frame in ipairs(GetMouseFoci()) do
         ---@cast frame any
@@ -169,19 +189,15 @@ local function PinContext(map, x, y)
         if type(d) == "table" and type(d.QuestData) == "table" and ID(d.Id) and d.QuestData.Id == d.Id
             and frame.UiMapID == map and type(frame.x) == "number" and type(frame.y) == "number"
             and math.abs(frame.x / 100 - x) < 0.000001 and math.abs(frame.y / 100 - y) < 0.000001 then
-            local kinds = { monster = "Npc", object = "Object", item = "Item" }
             local objective = d.ObjectiveData
-            local entityID = objective and ID(objective.Id)
-            if not entityID and d.Type ~= "item" then entityID = ID(d.ObjectiveTargetId) end
+            if d.Type ~= "available" and d.Type ~= "complete" and (objective or d.ObjectiveIndex ~= nil) then
+                return ObjectiveContext(d.Id, objective, d.ObjectiveIndex, d.Type, d.ObjectiveTargetId)
+            end
             local starterKind = d.Type == "available" and starterKinds[d.StarterType] or nil
             local starterName = starterKind and NS.Internal.QuestData.Name(d.Name) or nil
             if starterName and starterName:find("MissingName (", 1, true) == 1 then starterName = nil end
             return {
                 questID = d.Id,
-                objectiveIndex = ID(d.ObjectiveIndex),
-                entityKind = kinds[d.Type],
-                entityID = entityID,
-                objectiveType = objective and objective.Type,
                 action = d.Type == "available" and "accept" or d.Type == "complete" and "turnin" or nil,
                 starterKind = starterName and starterKind or nil,
                 starterName = starterName
@@ -189,20 +205,115 @@ local function PinContext(map, x, y)
         end
     end
 end
+
+-- TrackerMenu hands its callback the original objective. The tracker's current
+-- display record maps it to a Blizzard log row. Synthetic source items have no
+-- NativeIndex, and special objectives use a separate, optional row reference.
+local function TrackerObjectiveContext(click)
+    local objective = click.objective
+    local tracker = Data.GetLoadedModule("TrackerData")
+    local display = tracker and tracker.GetQuest and tracker.GetQuest(click.questID)
+    local index
+    if display and display.enrichment == click.quest and not objective.isSpecial then
+        for _, row in ipairs(display.Objectives) do
+            if row.enrichment == objective then
+                index = row.NativeIndex
+                break
+            end
+        end
+    end
+    return ObjectiveContext(click.questID, objective, index)
+end
+
 NS.RegisterExternalWaypointSource("questie", {
     displayName = "Questie",
     aliases = { "Questie" },
     stackMatches = { "interface\\addons\\questie\\" },
     iconKey = "questie",
     resolveMetadata = function(map, x, y)
-        if not Questie() then return end
-        return PinContext(map, x, y)
+        if not Questie() then return false end
+        if questContext ~= nil then
+            if questContext and questContext.objective then return TrackerObjectiveContext(questContext) end
+            return questContext
+        end
+        return PinContext(map, x, y) or false
     end,
 })
 
+-- ============================================================
+-- Tracker and Journey TomTom actions
+-- ============================================================
+
+local function FinishClick(previous, ok, ...)
+    questContext = previous
+    if not ok then error((...), 0) end
+    return ...
+end
+
+local function WithContext(context, callback, ...)
+    local previous = questContext
+    questContext = context
+    return FinishClick(previous, pcall(callback, ...))
+end
+
+local function BindAction(context, callback)
+    return function(...) return WithContext(context, callback, ...) end
+end
+
+local function InstallTrackerActions()
+    local tracker = Data.GetLoadedModule("TrackerUtils")
+    if tracker and type(tracker.SetQuestTomTomTarget) == "function" and not hooked[tracker] then
+        local original = tracker.SetQuestTomTomTarget
+        tracker.SetQuestTomTomTarget = function(id, ...)
+            return WithContext(ID(id) and { questID = id } or false, original, id, ...)
+        end
+        hooked[tracker] = true
+    end
+    local menu = Data.GetLoadedModule("TrackerMenu")
+    if menu and type(menu.addTomTomOptionForObjective) == "function" and not hooked[menu] then
+        local add = menu.addTomTomOptionForObjective
+        menu.addTomTomOptionForObjective = function(entries, quest, objective)
+            local before = #entries
+            add(entries, quest, objective)
+            local entry = entries[before + 1]
+            if #entries == before + 1 and entry and type(entry.func) == "function" and ID(quest.Id) then
+                entry.func = BindAction({ questID = quest.Id, quest = quest, objective = objective }, entry.func)
+            end
+        end
+        hooked[menu] = true
+    end
+end
+
+-- Questie rebuilds these row models on refresh and rebinds pooled buttons.
+-- Only its footer's TomTom action carries this context. An entity page shares
+-- the same footer but has no owning quest, even when TomTom reuses its UID.
+local function InstallJourneyActions(moduleName, questPage)
+    local page, icons = Data.GetLoadedModule(moduleName), Data.GetLoadedModule("JourneyIcon")
+    if not page or hooked[page] or type(page.GetRows) ~= "function" or not (icons and icons.ARROW) then return end
+    local getRows = page.GetRows
+    page.GetRows = function(subject, ...)
+        local rows = getRows(subject, ...)
+        local footer = rows[#rows]
+        if footer and footer.type == "footer" then
+            for _, button in ipairs(footer.buttons) do
+                if button.icon == icons.ARROW and button.text == "TomTom" and type(button.onClick) == "function" then
+                    local id = questPage and ID(subject.Id)
+                    button.onClick = BindAction(id and { questID = id, selection = "place" } or false, button.onClick)
+                    break
+                end
+            end
+        end
+        return rows
+    end
+    hooked[page] = true
+end
+
+-- ============================================================
+-- Data readiness and correction publication
+-- ============================================================
+
 local Request = NS.Internal.QuestData.RequestRefresh
 local function Install()
-    if not NS.IsWoWForever() then return end
     local q = rawget(_G, "Questie")
     local api = q and q.API
     if api and not hooked[api] then
@@ -215,36 +326,31 @@ local function Install()
         if type(api.RegisterForQuestUpdates) == "function" then pcall(api.RegisterForQuestUpdates, Request) end
     end
     if Questie() then
-        local tracker = Data.GetLoadedModule("TrackerUtils")
-        if tracker and type(tracker.SetQuestTomTomTarget) == "function" and not hooked[tracker] then
-            hooked[tracker] = true
-            local original = tracker.SetQuestTomTomTarget
-            tracker.SetQuestTomTomTarget = function(id, expected)
-                local previous = questContext
-                questContext = ID(id) and { questID = id } or nil
-                local ok, result = pcall(original, id, expected)
-                questContext = previous
-                if not ok then error(result, 0) end
-                return result
-            end
-        end
+        InstallTrackerActions()
+        InstallJourneyActions("JourneyQuestDetails", true)
+        InstallJourneyActions("JourneyEntityDetails", false)
     end
-    local db = Database()
+    AcquireDatabase()
+    local db = database
     if db and not hooked[db] then
         hooked[db] = true
         if db.l10n and type(db.l10n.onLocaleChanged) == "table" then
             table.insert(db.l10n.onLocaleChanged, function() Request() end)
         end
-        for _, key in ipairs({ "ApplyRegisteredCorrections", "SetCorrection", "RegisterRuntimeCorrection" }) do
-            if type(db[key]) == "function" then
-                hooksecurefunc(db, key, function()
-                    trainerCache.db = nil
+        -- All contract-6 writers publish through the affected entity, including
+        -- registrar.Set and withdrawals. Registration alone changes no reads.
+        for _, kind in ipairs({ "Quest", "Npc", "Item", "Object" }) do
+            local entity = db[kind]
+            if entity and type(entity.SetOverlay) == "function" then
+                hooksecurefunc(entity, "SetOverlay", function()
+                    if kind == "Npc" then trainerCache.db = nil end
                     Request()
                 end)
             end
         end
     end
 end
+if not onForever then return end
 local watcher = CreateFrame("Frame")
 watcher:RegisterEvent("ADDON_LOADED"); watcher:RegisterEvent("PLAYER_LOGIN")
 watcher:SetScript("OnEvent", function(_, event, addon)

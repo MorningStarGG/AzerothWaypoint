@@ -220,10 +220,11 @@ end
 -- Matching destinations
 -- ============================================================
 
-local function MatchesBtWQuestsSelection(item, meta)
+local questSelectionSources = { btwquests = true, questie = true }
+local function MatchesQuestSelection(item, meta)
     local source = meta and meta.sourceAddon
     local itemSource = item.meta and item.meta.sourceAddon
-    if source ~= "btwquests" and itemSource ~= "btwquests" then return true end
+    if not questSelectionSources[source] and not questSelectionSources[itemSource] then return true end
     return source == itemSource and Queue.GetQuestIDForQueueItem(item) == meta.manualQuestID
 end
 
@@ -241,7 +242,7 @@ function Queue.QueueItemMatchesDestination(item, mapID, x, y, title, meta)
     end
 
     return Queue.NormalizeTitleKey(item.title) == Queue.NormalizeTitleKey(title)
-        and MatchesBtWQuestsSelection(item, meta)
+        and MatchesQuestSelection(item, meta)
 end
 
 function Queue.FindQueueItemByDestination(queue, mapID, x, y, title, meta)
@@ -275,7 +276,7 @@ function Queue.QueueItemMatchesRecord(item, record)
     local itemTitle = Queue.NormalizeTitleKey(item.title)
     local recordTitle = Queue.NormalizeTitleKey(record.title)
     return (itemTitle == "" or recordTitle == "" or itemTitle == recordTitle)
-        and MatchesBtWQuestsSelection(item, record.meta or record)
+        and MatchesQuestSelection(item, record.meta or record)
 end
 
 function Queue.FindQueueItemIndexForRecord(queue, record, preferredIndex)

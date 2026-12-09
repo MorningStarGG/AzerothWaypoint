@@ -8,7 +8,7 @@
 -- rebuild their own snapshots.
 
 local NS = _G.AzerothWaypointNS
-local Data = { generation = 0 }
+local Data = {}
 NS.Internal.QuestData = Data
 local providers, order = {}, { "questie", "btwquests" }
 local names, ring, nextSlot = {}, {}, 1
@@ -42,9 +42,7 @@ end
 
 function Data.Register(key, provider)
     providers[key] = provider
-    Data.generation = Data.generation + 1
-    Data.ClearNames()
-    if NS.InvalidateQuestPresentation then NS.InvalidateQuestPresentation() end
+    if NS.InvalidateQuestPresentation then NS.InvalidateQuestPresentation() else Data.ClearNames() end
 end
 
 local function Read(provider, method, ...)
@@ -129,9 +127,12 @@ function Data.RequestRefresh(id)
     if Data.ID(id) then pending[id] = true else allDirty = true end
     if not refresh then
         refresh = NS.Internal.Scheduling.CreateCoalescer(function()
-            Data.generation = Data.generation + 1
             local invalidate = NS.InvalidateNativeOverlayQuestCaches or NS.InvalidateQuestPresentation
-            if allDirty then invalidate() else for questID in pairs(pending) do invalidate(questID) end end
+            if allDirty then
+                invalidate()
+            else
+                for questID in pairs(pending) do invalidate(questID) end
+            end
             for questID in pairs(pending) do pending[questID] = nil end
             allDirty = false
             if NS.ScheduleActiveQuestBackedManualRefresh then NS.ScheduleActiveQuestBackedManualRefresh("quest_data") end

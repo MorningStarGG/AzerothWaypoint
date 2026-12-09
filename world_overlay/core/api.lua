@@ -125,6 +125,14 @@ function NS.InvalidateNativeOverlayQuestCaches(questID)
         InvalidateQuestSubtextCache(questID)
     end
 
+    -- The quest caches above also serve queues and future destinations. Only
+    -- repaint a known quest destination when one of its own quest IDs changed.
+    local snapshot = target.contentSnapshot or overlay.contentSnapshot
+    if questID and snapshot and (snapshot.manualQuestID or snapshot.iconHintQuestID or snapshot.semanticQuestID)
+        and questID ~= snapshot.manualQuestID and questID ~= snapshot.iconHintQuestID
+        and questID ~= snapshot.semanticQuestID then
+        return
+    end
     overlay.contentDirty = true
     M.frameCacheDirty = true
     overlay.cachedIconSpec = nil

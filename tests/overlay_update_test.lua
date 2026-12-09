@@ -13,13 +13,15 @@ GetTime = function()
     clockReads = clockReads + 1
     return now
 end
-m.ResolveMode = function() resolutions = resolutions + 1; return requestedMode end
+m.ResolveMode = function()
+    resolutions = resolutions + 1; return requestedMode
+end
 m.RenderNativeOverlayVisuals = function(elapsed)
     rendered[#rendered + 1] = { mode = m.derived.mode, elapsed = elapsed }
 end
-for _, name in ipairs({"ApplyOverlayAdornmentStyleToAll",
+for _, name in ipairs({ "ApplyOverlayAdornmentStyleToAll",
     "EnsureWaypointFrame", "EnsurePinpointFrame", "EnsureNavigatorFrame",
-    "UpdateWaypointFrame", "UpdatePinpointFrame", "UpdateNavigatorFrame", "HideAllFrames"}) do
+    "UpdateWaypointFrame", "UpdatePinpointFrame", "UpdateNavigatorFrame", "HideAllFrames" }) do
     m[name] = function() end
 end
 assert(loadfile(root .. "/world_overlay/core/api.lua"))()
@@ -83,6 +85,14 @@ assert(icons == initialIcons + 1 and subtexts == initialSubtexts + 1)
 ns.InvalidateNativeOverlayQuestCaches(22)
 tick(.051)
 assert(icons == initialIcons + 2 and subtexts == initialSubtexts + 2)
+m.target.contentSnapshot = { manualQuestID = 22, iconHintQuestID = 23 }
+ns.InvalidateNativeOverlayQuestCaches(24)
+tick(.051)
+assert(icons == initialIcons + 2 and subtexts == initialSubtexts + 2, "Another quest repainted this waypoint")
+ns.InvalidateNativeOverlayQuestCaches(23)
+tick(.051)
+assert(icons == initialIcons + 3 and subtexts == initialSubtexts + 3)
+m.target.contentSnapshot = nil
 
 -- The footer uses formatted writes for values and plain text to clear them.
 local function checkFooter(updateText, initialValue, nextValue)

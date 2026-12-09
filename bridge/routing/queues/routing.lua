@@ -50,6 +50,7 @@ end
 
 local questContextFields = {
     "questID", "action", "entityKind", "entityID", "objectiveIndex", "objectiveType", "starterKind", "starterName",
+    "selection", "selectedName",
 }
 local function SameQuestContext(a, b)
     if a == b then return true end

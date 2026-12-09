@@ -31,9 +31,10 @@ loaded.Questie = true; Questie = { API = { isReady = false } }
 assert(not data.GetStatus().questieReady and not data.GetStatus().databaseReady)
 assert(NS.ResolveQuestPresentation(10, "Quest", owner) == s)
 loaded.QuestieDB = true
-LibQuestieDB = {
-    RequireContract = function(version) return version == 4 end,
+local database = {
+    l10n = { onLocaleChanged = {} },
     Quest = {
+        SetOverlay = function() end,
         Get = function(_, key)
             if key == "name" then
                 return "Localized Quest"
@@ -44,25 +45,44 @@ LibQuestieDB = {
             end
         end
     },
-    Npc = { Get = function(id, key) return key == "name" and (id == 77 and "The Hunter" or "Other") end }
+    Npc = { SetOverlay = function() end, Get = function(id, key) return key == "name" and
+        (id == 77 and "The Hunter" or "Other") end }
 }
+NS.ADDON_NAME = "AzerothWaypoint"
+local requests = 0
+rawset(_G, "GetLibQuestieDB", function(version, addon, handler)
+    assert(version == 6 and addon == NS.ADDON_NAME and handler == nil)
+    requests = requests + 1
+    return database
+end)
+f.Fire("ADDON_LOADED", "QuestieDB")
+f.Fire("PLAYER_LOGIN")
+f.Flush()
+assert(requests == 1 and #database.l10n.onLocaleChanged == 1)
 loaded.Questie = false
 assert(data.GetStatus().databaseReady and not data.GetStatus().questieReady)
 do
-    local original, bits = LibQuestieDB.Npc.Get, bit
+    local original, bits = database.Npc.Get, bit
     bit = { band = function(value, flag) return math.floor(value / flag) % 2 * flag end }
-    LibQuestieDB.Enum = { npcFlags = { TRAINER = 16 } }
+    database.Enum = { npcFlags = { TRAINER = 16 } }
     local calls = 0
-    LibQuestieDB.Npc.Get = function(id, key)
+    local trainerFlags = 18
+    database.Npc.Get = function(id, key)
         assert(key == "npcFlags"); calls = calls + 1
-        return id == 77 and 18 or id == 78 and 2 or nil
+        return id == 77 and trainerFlags or id == 78 and 2 or nil
     end
     for _ = 1, 10 do assert(data.IsTrainer(77) == true) end
     assert(calls == 1 and data.IsTrainer(78) == false and data.IsTrainer(79) == nil)
-    loaded.QuestieDB = false
-    assert(data.IsTrainer(77) == nil)
-    loaded.QuestieDB = true
-    LibQuestieDB.Npc.Get, bit = original, bits
+    assert(data.IsTrainer(77))
+    trainerFlags = 0
+    database.Quest.SetOverlay({})
+    assert(data.IsTrainer(77), "A non-NPC correction discarded the trainer cache")
+    database.Npc.SetOverlay({})
+    assert(data.IsTrainer(77) == false, "Trainer flags stayed stale after NPC publication")
+    database.l10n.onLocaleChanged[1]("deDE")
+    assert(#f.pending == 1)
+    f.Flush()
+    database.Npc.Get, bit = original, bits
 end
 name, ready = nil, true; NS.InvalidateQuestPresentation(10)
 s = NS.ResolveQuestPresentation(10, "Quest", {})
@@ -72,13 +92,11 @@ local offer = { questContext = { action = "accept" } }
 NS.InvalidateQuestPresentation(10)
 s = NS.ResolveQuestPresentation(10, "Quest", offer)
 assert(s.title == "Accept 'Localized Quest'" and s.subtext == nil, "Ambiguous starter was guessed")
-LibQuestieDB.Npc.Get = function() error("unavailable") end
+database.Npc.Get = function() error("unavailable") end
 offer.questContext.entityKind, offer.questContext.entityID = "Npc", 77
 NS.InvalidateQuestPresentation(10)
 assert(NS.ResolveQuestPresentation(10, "Quest", offer).subtext == nil)
-f.flavor = "retail"; NS.InvalidateQuestPresentation()
-assert(not data.GetStatus().databaseReady and NS.ResolveQuestTitle(10) == nil, "Forever DB used on Retail")
-f.flavor, loaded.Questie = "forever", true
+loaded.Questie = true
 Questie.API.isReady = true
 QuestieLoader = {
     _modules = {
@@ -107,6 +125,23 @@ NS.CaptureExternalWaypointMetadata("Questie", uid, 1412, .25, .5)
 assert(NS.GetExternalWaypointMetadata(uid).objectiveIndex == 1)
 local stale = {}; NS.CaptureExternalWaypointMetadata("Questie", stale, 1412, .5, .5)
 assert(NS.GetExternalWaypointMetadata(stale) == nil, "Unrelated pin metadata was adopted")
+local extra = { questId = 10, Index = 65, isSpecial = true, RealObjectiveIndex = 2 }
+GetMouseFoci = function()
+    return { {
+        UiMapID = 1412,
+        x = 25,
+        y = 50,
+        data = {
+            Id = 10, QuestData = { Id = 10 }, ObjectiveIndex = 0, ObjectiveData = extra }
+    } }
+end
+uid.title = "Scout the camp"
+NS.CaptureExternalWaypointMetadata("Questie", uid, 1412, .25, .5)
+assert(NS.GetExternalWaypointMetadata(uid).objectiveIndex == 2)
+extra.RealObjectiveIndex = nil
+NS.CaptureExternalWaypointMetadata("Questie", uid, 1412, .25, .5)
+local unlinked = NS.GetExternalWaypointMetadata(uid)
+assert(unlinked.objectiveIndex == nil and unlinked.selection == "objective" and unlinked.selectedName == uid.title)
 GetMouseFoci = function()
     return { {
         UiMapID = 1412,
@@ -131,10 +166,10 @@ local faction, factionReads = "Alliance", 0
 UnitFactionGroup = function(unit)
     assert(unit == "player"); return faction
 end
-LibQuestieDB.Quest.Get = function(_, key)
+database.Quest.Get = function(_, key)
     if key == "finishedBy" then return finishers end
 end
-LibQuestieDB.Npc = {
+database.Npc = {
     Get = function(id) return id == 77 and "The Hunter" or "Other" end,
     GetAll = function(id, fields)
         assert(#fields == 1 and fields[1] == "friendlyToFaction")
@@ -228,5 +263,30 @@ assert(NS.ResolveQuestPresentation(10, "The Hunt", waypoint).subtext == "Wolves 
 ready = true
 NS.InvalidateQuestPresentation(10)
 assert(NS.ResolveQuestPresentation(10, "The Hunt", waypoint).subtext == "Talk to The Hunter")
+
+-- A refused named contract remains optional throughout the session. Even
+-- when the deprecated global exists, continue to the next quest provider.
+local refused = dofile("tests/daylight_fixture.lua")
+local ns = AzerothWaypointNS
+ns.ADDON_NAME = "AzerothWaypoint"
+ns.IsAddonLoaded = function(key) return key == "QuestieDB" end
+local refusals = 0
+rawset(_G, "GetLibQuestieDB", function(version, addon)
+    assert(version == 6 and addon == ns.ADDON_NAME)
+    refusals = refusals + 1
+    return nil, "contract refused"
+end)
+rawset(_G, "LibQuestieDB", { Quest = { Get = function() return "Wrong contract" end } })
+C_QuestLog = {}
+assert(loadfile("core/scheduling.lua"))()
+assert(loadfile("core/quest_data.lua"))()
+assert(loadfile("core/quest_text.lua"))()
+assert(loadfile("integrations/external_waypoint_sources.lua"))()
+assert(loadfile("integrations/questie.lua"))()
+ns.Internal.QuestData.Register("btwquests", { GetQuestName = function() return "Fallback" end })
+refused.Fire("ADDON_LOADED", "QuestieDB")
+refused.Fire("PLAYER_LOGIN")
+refused.Flush()
+assert(refusals == 1 and not ns.Internal.QuestieData.GetStatus().databaseReady and ns.ResolveQuestTitle(10) == "Fallback")
 
 print("questie_data_test: passed")

@@ -6,15 +6,21 @@ for _, client in ipairs({ "retail", "forever" }) do
     NS.IsAddonLoaded = function(key) return loaded[key] == true end
     NS.IsRoutingEnabled = function() return true end
     local active, ready, clientName = false, false, nil
-    C_QuestLog = { IsOnQuest = function() return active end, ReadyForTurnIn = function() return ready end,
-        IsComplete = function() return ready end, GetTitleForQuestID = function() return clientName end,
-        GetQuestObjectives = function() return {} end }
+    C_QuestLog = {
+        IsOnQuest = function() return active end,
+        ReadyForTurnIn = function() return ready end,
+        IsComplete = function() return ready end,
+        GetTitleForQuestID = function() return clientName end,
+        GetQuestObjectives = function() return {} end
+    }
     C_TaskQuest = nil
     local queries, hooks, updates, manualUpdates = 0, 0, 0, 0
     hooksecurefunc = function(owner, key, hook)
         hooks = hooks + 1
         local original = owner[key]
-        owner[key] = function(...) local result = original(...); hook(...); return result end
+        owner[key] = function(...)
+            local result = original(...); hook(...); return result
+        end
     end
     assert(loadfile("core/scheduling.lua"))()
     assert(loadfile("core/quest_data.lua"))()
@@ -25,13 +31,21 @@ for _, client in ipairs({ "retail", "forever" }) do
     NS.TickUpdate = function() updates = updates + 1 end
     NS.ScheduleActiveQuestBackedManualRefresh = function() manualUpdates = manualUpdates + 1 end
     local function Record(name, source)
-        return { source = source, GetName = function() queries = queries + 1; return name end }
+        return { source = source, GetName = function()
+            queries = queries + 1; return name
+        end }
     end
     local quests, npcs, objects = {}, {}, {}
     BtWQuestsDatabase = {
-        GetQuestByID = function(_, id) queries = queries + 1; return quests[id] end,
-        GetNPCByID = function(_, id) queries = queries + 1; return npcs[id] end,
-        GetObjectByID = function(_, id) queries = queries + 1; return objects[id] end,
+        GetQuestByID = function(_, id)
+            queries = queries + 1; return quests[id]
+        end,
+        GetNPCByID = function(_, id)
+            queries = queries + 1; return npcs[id]
+        end,
+        GetObjectByID = function(_, id)
+            queries = queries + 1; return objects[id]
+        end,
         IsItemValidForCharacter = function(_, source) return source.restrictions == true end,
         AddData = function(_, kind, id, value)
             local target = kind == "quest" and quests or kind == "npc" and npcs or objects
@@ -85,13 +99,16 @@ for _, client in ipairs({ "retail", "forever" }) do
     Enum = { PlayerInteractionType = { QuestGiver = 4 } }
     local interacting, guid = true, "Creature-0-1-2-3-3057-0000"
     C_PlayerInteractionManager = { IsInteractingWithNpcOfType = function() return interacting end }
-    UnitGUID = function(unit) assert(unit == "npc"); return guid end
+    UnitGUID = function(unit)
+        assert(unit == "npc"); return guid
+    end
     UnitName = function() return "Live Cairne" end
     selection.OnDialogEvent("QUEST_COMPLETE")
     assert(NS.ResolveQuestPresentation(775, "Chosen point", owner).subtext == "Talk to Cairne Bloodhoof")
     interacting = false
     selection.OnDialogEvent("QUEST_COMPLETE")
-    assert(NS.ResolveQuestPresentation(775, "Chosen point", owner).subtext == "Ready to turn in", "Remote page inferred an NPC")
+    assert(NS.ResolveQuestPresentation(775, "Chosen point", owner).subtext == "Ready to turn in",
+        "Remote page inferred an NPC")
     interacting, guid = true, "Player-1-3057"
     selection.OnDialogEvent("QUEST_COMPLETE")
     assert(NS.ResolveQuestPresentation(775, "Chosen point", owner).subtext == "Ready to turn in")
@@ -99,7 +116,8 @@ for _, client in ipairs({ "retail", "forever" }) do
     selection.OnDialogEvent("QUEST_COMPLETE")
     assert(NS.ResolveQuestPresentation(775, "Chosen point", owner).subtext == "Talk to Live Cairne")
     selection.OnDialogEvent("QUEST_FINISHED")
-    assert(NS.ResolveQuestPresentation(775, "Chosen point", owner).subtext == "Ready to turn in", "Dialog actor was retained")
+    assert(NS.ResolveQuestPresentation(775, "Chosen point", owner).subtext == "Ready to turn in",
+        "Dialog actor was retained")
 
     loaded.QuestieDB = true
     local ambiguous, noOwner = false, false
@@ -107,13 +125,25 @@ for _, client in ipairs({ "retail", "forever" }) do
     local qtName = "Questie Quest"
     ---@type string?
     local qtEntityName = "Questie Cairne"
-    LibQuestieDB = { RequireContract = function() return true end,
-        Quest = { Get = function(_, field)
-            if field == "name" then return qtName end
-            if noOwner then return end
-            return { ambiguous and { 3057, 2994 } or { 3057 } }
-        end }, Npc = { Get = function() return qtEntityName end } }
+    local questDatabase = {
+        Quest = {
+            Get = function(_, field)
+                if field == "name" then return qtName end
+                if noOwner then return end
+                return { ambiguous and { 3057, 2994 } or { 3057 } }
+            end
+        },
+        Npc = { Get = function() return qtEntityName end }
+    }
+    local requests = 0
+    NS.ADDON_NAME = "AzerothWaypoint"
+    rawset(_G, "GetLibQuestieDB", function(contract, addon)
+        assert(contract == 6 and addon == "AzerothWaypoint")
+        requests = requests + 1
+        return questDatabase
+    end)
     assert(loadfile("integrations/questie.lua"))()
+    assert(requests == (client == "forever" and 1 or 0))
     s = NS.ResolveQuestPresentation(775, "Chosen point", owner)
     assert(s.title == (client == "forever" and "Turn in 'Questie Quest'" or "Turn in 'Journey into Thunder Bluff'"))
     assert(s.subtext == (client == "forever" and "Talk to Questie Cairne" or "Ready to turn in"))
@@ -127,8 +157,11 @@ for _, client in ipairs({ "retail", "forever" }) do
     owner.questContext = { action = "accept" }
     NS.InvalidateQuestPresentation(775)
     local acceptText = NS.ResolveQuestPresentation(775, "Chosen point", owner).subtext
-    if client == "forever" then assert(acceptText == nil, "Ambiguity was overridden")
-    else assert(acceptText == "Talk to Ancestral Spirit") end
+    if client == "forever" then
+        assert(acceptText == nil, "Ambiguity was overridden")
+    else
+        assert(acceptText == "Talk to Ancestral Spirit")
+    end
     noOwner = true
     NS.InvalidateQuestPresentation(775)
     assert(NS.ResolveQuestPresentation(775, "Chosen point", owner).subtext == "Talk to Ancestral Spirit")
@@ -165,4 +198,5 @@ for _, client in ipairs({ "retail", "forever" }) do
     assert(data.ID(math.huge) == nil and data.ID(1.5) == nil)
     assert(NS.ResolveQuestTitle({}) == nil and NS.ResolveQuestPresentation(1.5) == nil)
 end
-print("Quest-data priority, role safety, live dialog, pack invalidation and unchanged-read caching passed on both clients")
+print(
+"Quest-data priority, role safety, live dialog, pack invalidation and unchanged-read caching passed on both clients")

@@ -152,6 +152,8 @@ function NS.ResolveQuestPresentation(questID, fallbackTitle, owner)
     local contextAction, contextID = public(context.action), public(context.questID)
     local entityKind, entityID = public(context.entityKind), public(context.entityID)
     local objectiveIndex, objectiveType = public(context.objectiveIndex), public(context.objectiveType)
+    local selected = contextID == questID and public(context.selection) or nil
+    local selectedName = selected and public(context.selectedName)
     local starterKind, starterName = public(context.starterKind), public(context.starterName)
     local identity = owner.identity or owner.meta and owner.meta.identity
     local questSource = identity and public(identity.questSource)
@@ -164,8 +166,9 @@ function NS.ResolveQuestPresentation(questID, fallbackTitle, owner)
         and cached.contextAction == contextAction and cached.contextID == contextID
         and cached.contextKind == entityKind and cached.contextEntity == entityID
         and cached.contextIndex == objectiveIndex and cached.contextType == objectiveType
+        and cached.selection == selected and cached.selectedName == selectedName
         and cached.starterKind == starterKind and cached.starterName == starterName
-        and cached.questSource == questSource and cached.dataGeneration == data.generation
+        and cached.questSource == questSource
         and cached.dialogRevision == dialogRevision then
         return cached
     end
@@ -173,17 +176,21 @@ function NS.ResolveQuestPresentation(questID, fallbackTitle, owner)
     local offer = questSource == "quest_offer"
     local action = ready and "turnin" or active and "complete" or (contextAction == "accept" or offer) and "accept" or
         nil
-    local facts = data and data.GetFacts(questID, context, action) or nil
+    -- An explicitly selected place or objective owns its destination. A live
+    -- turn-in elsewhere does not change what that waypoint represents.
+    if selected == "place" or selected == "objective" then action = nil end
+    local facts = action and data.GetFacts(questID, context, action) or nil
     local name = NS.ResolveQuestTitle(questID)
     local title = name and action and
         QuoteQuestAction(action == "turnin" and "Turn in" or action == "accept" and "Accept" or "Complete", name)
         or NormalizeText(fallbackTitle) or name
     local objective, index
-    if active and not ready then
+    if active and not ready and selected ~= "place" and (selected ~= "objective" or objectiveIndex) then
         local objectives = GetQuestObjectives(questID)
         index = NormalizeObjectiveIndex(objectiveIndex)
         objective = objectives and index and objectives[index]
-        if not objective and objectives then
+        if not objective then index = nil end
+        if not objectiveIndex and objectives then
             for i, candidate in ipairs(objectives) do
                 if candidate.finished ~= true then
                     objective, index = candidate, i; break
@@ -201,7 +208,12 @@ function NS.ResolveQuestPresentation(questID, fallbackTitle, owner)
         end
     end
     local objectiveText = objective and NormalizeText(objective.text or objective.description)
-    if objectiveText then
+    if selected == "place" then
+        title, detail = name or selectedName or title, selectedName
+    elseif selected == "objective" then
+        title = objectiveText or selectedName or name or title
+        detail = name
+    elseif objectiveText then
         -- A selected objective owns its text, a quest-wide point retains the quest title.
         if objectiveIndex then title = objectiveText else detail = objectiveText end
     elseif active and not ready and objectiveIndex and facts and facts.name then
@@ -228,10 +240,11 @@ function NS.ResolveQuestPresentation(questID, fallbackTitle, owner)
         contextEntity = entityID,
         contextIndex = objectiveIndex,
         contextType = objectiveType,
+        selection = selected,
+        selectedName = selectedName,
         starterKind = starterKind,
         starterName = starterName,
         questSource = questSource,
-        dataGeneration = data.generation,
         dialogRevision = dialogRevision,
         provenance = facts and facts.provenance or "client",
         entityKind = facts and facts.entityKind,
