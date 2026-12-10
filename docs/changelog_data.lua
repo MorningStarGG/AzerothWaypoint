@@ -55,9 +55,9 @@ NS.CHANGELOG_DATA = {
             {
                 title = "Waypoint Queues and Guide Actions",
                 entries = {
-                    { text = "Use **Delete Selected** to remove checked queues or **Remove Selected** to remove checked destinations inside a queue. Both buttons show how many are selected. Individual delete buttons are visible on WoW Forever.", level = 1 },
-                    { text = "Temporary TomTom waypoints from other addons, such as Onward, appear under **Transient** for the current session. They no longer take over navigation after a reload or character switch.",                             level = 1 },
-                    { text = "Target buttons use a speech bubble for friendly targets and a sword for hostile targets when the guide supplies no icon. Beeline's quest-item buttons now show the item's icon when available.",                        level = 1 },
+                    { text = "Use **Delete Selected** to remove checked queues or **Remove Selected** to remove checked destinations inside a queue. Both buttons show how many are selected. Individual delete buttons are visible now on WoW Forever.", level = 1 },
+                    { text = "Temporary TomTom waypoints from certain addons that were not intended to persist are now considered **Transient** for the current session. They no longer take over navigation after a reload or character switch.",        level = 1 },
+                    { text = "Target buttons use a speech bubble for friendly targets and a sword for hostile targets when the guide supplies no icon. Beeline's quest-item buttons now show the item's icon when available.",                            level = 1 },
                 }
             },
         },
