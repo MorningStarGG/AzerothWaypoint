@@ -5,8 +5,10 @@ local fixture = assert(loadfile("tests/rxp_integration_test.lua"))()
 local NS = AzerothWaypointNS
 local P, API, rxp = NS.Internal.RXPPresentation, NS.Internal.RXPProvider, fixture.runtime
 local function expect(v, m) if not v then error(m, 2) end end
-NS.ResolveQuestTitle = function(id) return id == 91822 and "The Regent's Request" or id == 10 and "Another Quest" or
-    "A Journal" end
+NS.ResolveQuestTitle = function(id)
+    return id == 91822 and "The Regent's Request" or id == 10 and "Another Quest" or
+        "A Journal"
+end
 assert(loadfile("core/scheduling.lua"))()
 assert(loadfile("core/routing_backends.lua"))()
 assert(loadfile("bridge/routing/guide.lua"))()
@@ -118,7 +120,7 @@ target = publish(step); checkOutput(target, "Board the ship", nil)
 -- another waypoint still ends that association.
 step = {
     elements = { point(), { tag = "gossip", text = "Talk to Valeera Sanguinar" },
-        { tag = "accept", questId = 91822,               text = "Accept The Regent's Request" } }
+        { tag = "accept", questId = 91822,                   text = "Accept The Regent's Request" } }
 }
 target = publish(step); checkOutput(target, "Accept 'The Regent's Request'", "Talk to Valeera Sanguinar")
 step.elements[3] = point(); step.elements[4] = { tag = "accept", questId = 10, text = "Accept Another Quest" }
@@ -128,7 +130,7 @@ expect(target.title == "Talk to Valeera Sanguinar" and not target.semanticQuestI
 -- The selected action retains useful authored kill/collect instructions.
 step = {
     elements = { point(), { text = "Kill the archivist (inside the tower) to loot the Journal.", textOnly = true },
-        { tag = "collect",                                                   id = 100,     text = "Collect Journal" } }
+        { tag = "collect",                                                     id = 100,       text = "Collect Journal" } }
 }
 target = publish(step); checkOutput(target, "Collect Journal",
     "Kill the archivist (inside the tower) to loot the Journal.")
@@ -151,6 +153,77 @@ step.stepId = 12
 expect(publish(step, 3).guideStepIdentity ~= second.guideStepIdentity,
     "Replacement RXP step reused the previous identity")
 print("RXP native Retail/Forever quest/NPC pairs, Viewer deduplication and complete presentation output passed")
+
+do
+    local loadNative = dofile("tests/guide_parity/native_function.lua")
+    local native = { functions = {}, icons = { vendor = 1 } }
+    local env = { addon = native, CheckNpcIds = function() end }
+    for _, tag in ipairs({ "bankdeposit", "bankwithdraw", "target" }) do
+        loadNative("forever", "RXPGuides/functions.lua", "addon.functions." .. tag, env)
+    end
+    local function element(tag, text, ...)
+        local e = native.functions[tag]("guide", text, ...)
+        e.tag = tag
+        return e
+    end
+    local deposit = element("bankdeposit", "Deposit your |T134128:0|t[Blood Shards]", 5075)
+    local claw = element("bankdeposit", "Deposit your [Digging Claw]", 5059)
+    local silent = element("bankwithdraw", nil, 5059)
+    silent.rawtext = ".bankwithdraw 5059"
+    local teller = element("target", nil, "Chesmu")
+    local visit = { elements = { point(), { textOnly = true, text = "Talk to Chesmu" }, deposit, claw, silent, teller } }
+    local first, display = publish(visit)
+    checkOutput(first, "Deposit your [Blood Shards]", "Talk to Chesmu")
+    expect(first.rxpAction == "bank" and first.destinationName == "Chesmu" and #display.rows == 3
+        and display.rows[1].text == "Talk to Chesmu" and display.rows[1].colorRole == "npc"
+        and display.rows[2].action == "bank" and display.rows[3].text == claw.text, "Bank visit order or identity lost")
+    local built = API.counters.built
+    API.Schedule("unchanged_bank"); fixture.drain()
+    expect(API.counters.built == built and P.ResolveStep(rxp, visit) == display, "Unchanged bank visit rebuilt")
+    deposit.completed, deposit.skip = true, true -- RXP sets both on a successful transfer
+    fixture.messages.RXP_OBJECTIVE_COMPLETE(); fixture.drain()
+    checkOutput(fixture.provider.extractTarget(), claw.text, "Talk to Chesmu")
+    expect(API.GetSnapshot().steps[1].rows[2].status == "complete", "Deposit reported as manually skipped")
+    claw.skip = true
+    fixture.messages.RXP_OBJECTIVE_COMPLETE(); fixture.drain()
+    expect(fixture.provider.extractTarget().rxpAction ~= "bank" and
+    API.GetSnapshot().steps[1].rows[3].status == "skipped")
+
+    local withdraw = element("bankwithdraw", "Withdraw the following items", 730, 7207)
+    local eyes = { textOnly = true, text = "Murloc Eyes" }
+    local flask = { textOnly = true, text = "Jennea's Flask" }
+    local secondPoint = point()
+    local garryeth = { textOnly = true, text = "Talk to Garryeth" }
+    visit = {
+        elements = { point(), silent, deposit, teller, garryeth, secondPoint, withdraw,
+            element("target", nil, "Garryeth"), eyes, flask }
+    }
+    local second, rows = publish(visit, 6)
+    checkOutput(second, withdraw.text, "Talk to Garryeth")
+    local contacts, items = 0, {}
+    for _, row in ipairs(rows.rows) do
+        if row.text == garryeth.text then contacts = contacts + 1 end
+        if row.text == eyes.text or row.text == flask.text then items[#items + 1] = row.text end
+        expect(row.text ~= silent.rawtext, "Silent withdrawal became a Viewer instruction")
+    end
+    expect(contacts == 1 and items[1] == eyes.text and items[2] == flask.text,
+        "Multi-item notes or banker duplicated/lost")
+    deposit.completed, deposit.skip = nil, nil
+    checkOutput(publish(visit, 1), "Deposit your [Blood Shards]", "Talk to Chesmu")
+    local explicit = { tag = "accept", questId = 10 }
+    table.insert(visit.elements, explicit)
+    secondPoint.parent = explicit
+    expect(publish(visit, 6).semanticQuestID == 10, "Banking displaced an explicit waypoint owner")
+
+    local otherBanker = element("target", nil, "Garryeth")
+    claw.skip = nil
+    visit = { elements = { point(), deposit, claw, teller, otherBanker } }
+    expect(not publish(visit).destinationName, "Competing implicit targets picked a banker")
+    otherBanker.parent = claw
+    expect(publish(visit).destinationName == "Chesmu", "Explicit target leaked to a sibling deposit")
+    deposit.completed = true
+    expect(publish(visit).destinationName == "Garryeth", "Explicit banker lost priority")
+end
 
 local nameReady, nameReads = false, 0
 rxp.GetNpcName = function(id)
@@ -196,8 +269,14 @@ do
         assert(name == "Alchemy" and not useMax); reads = reads + 1; return rank
     end
     local skill = { tag = "skill", skill = "Alchemy", level = 75, text = "Raise Alchemy" }
-    local gate = { tag = "maxskill", skill = "Herbalism", level = 150, skipstep = 1, rawtext =
-    ".maxskill Herbalism,150,1" }
+    local gate = {
+        tag = "maxskill",
+        skill = "Herbalism",
+        level = 150,
+        skipstep = 1,
+        rawtext =
+        ".maxskill Herbalism,150,1"
+    }
     local s = { index = 1, stepId = 258, elements = { skill, gate } }
     local display = P.ResolveStep(rxp, s)
     assert(#display.rows == 1 and display.rows[1].text == "Raise Alchemy 12/75" and display.rows[1].action == "learn")

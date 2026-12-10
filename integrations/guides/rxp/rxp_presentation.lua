@@ -17,6 +17,7 @@ local actions = {
     daily = "accept", acceptmultiple = "accept", accept = "accept", turnin = "turnin", dailyturnin = "turnin",
     turninmultiple = "turnin", complete = "complete", scenario = "complete",
     collect = "collect", collectmultiple = "collect", buy = "buy", use = "use", usespell = "cast", cast = "cast",
+    bankdeposit = "bank", bankwithdraw = "bank",
     gossip = "talk", gossipoption = "talk", treasure = "click", rare = "kill", kill = "kill", mob = "kill", target = "talk", trainer = "train", train = "train",
     ["goto"] = "goto", waypoint = "goto", groundgoto = "goto", flygoto = "goto", questgoto = "goto",
     questwaypoint = "goto", line = "goto", loop = "goto", fly = "fly", fp = "fpath",
@@ -191,9 +192,13 @@ local function RepeatedQuestAction(text, action, name)
     return Common.SameText(text, name) or QuestActionMatches(text, verb, name) or QuestActionMatches(text, nativeVerb, name)
 end
 
+local function ShowsContact(action)
+    return action == "accept" or action == "turnin" or action == "bank"
+end
+
 local function Context(rxp, title, authored, location, npc, action, questName)
     local tips, seen, suppression = {}, {}, nil
-    if npc and (action == "accept" or action == "turnin") then
+    if npc and ShowsContact(action) then
         tips[1] = { text = "Talk to " .. npc, status = "incomplete", kind = "tip", colorRole = "npc", action = "talk",
             purpose = "instruction", fullHeight = true }
         seen[Common.NormalizeText(tips[1].text):lower()] = true
@@ -251,12 +256,26 @@ function P.ResolveStep(rxp, step)
     for ordinal, element in ipairs(step.elements or {}) do ordinals[element] = ordinal end
     local groupMap, waypoint, previousContact, lastGoalTips
     local visitStart = 1
-    local precedingAction
+    local precedingAction, bankVisits, bankVisit
     for _, element in ipairs(step.elements or {}) do
+        local action = actions[element.tag]
+        -- RXP can put one .target after several deposits/withdrawals. Share
+        -- only this run's implicit target, explicit parent links stay per goal.
+        if action == "bank" then
+            if not element.hidden and not element.hideTooltip and not element.textOnly and element.text then
+                bankVisits = bankVisits or {}
+                bankVisit = bankVisit or {}
+                bankVisits[element] = bankVisit
+            else
+                action = nil
+            end
+        elseif action then
+            bankVisit = nil
+        end
         local npc = UnitID(element)
         local name = UnitName(element)
         local owner = type(element.parent) == "table" and element.parent
-            or element.tag == "target" and precedingAction
+            or element.tag == "target" and (bankVisits and bankVisits[precedingAction] or precedingAction)
         if owner then
             local subject = npc or name
             if UnitCount(element)>1 or subject and linkedSubjects[owner] and linkedSubjects[owner]~=subject then
@@ -268,7 +287,7 @@ function P.ResolveStep(rxp, step)
         if name and owner then linkedNames[owner] = name end
         if element.zone and type(element.parent) == "table" then linkedPoint[element.parent] = element end
         if coordinateTags[element.tag] then precedingAction = nil
-        elseif actions[element.tag] and element.tag ~= "target" and element.tag ~= "mob" then precedingAction = element end
+        elseif action and element.tag ~= "target" and element.tag ~= "mob" then precedingAction = element end
     end
     for ordinal, element in ipairs(step.elements or {}) do
         if coordinateTags[element.tag] then
@@ -296,8 +315,13 @@ function P.ResolveStep(rxp, step)
         end
         record.raw[ordinal] = raw
         local action = actions[element.tag] or "note"
-        local text = P.Text(rxp, element.text) or P.Text(rxp, element.rawtext)
-            or P.Text(rxp, element.title) or P.Text(rxp, element.tooltipText)
+        local text = P.Text(rxp, element.text)
+        if action ~= "bank" then
+            text = text or P.Text(rxp, element.rawtext) or P.Text(rxp, element.title) or P.Text(rxp, element.tooltipText)
+        elseif not (bankVisits and bankVisits[element]) or not text then
+            -- Bank directives without a visible instruction only drive RXP's automation.
+            action, text = "note", nil
+        end
         local coordinateOnly = CoordinateText(rxp, element, text)
         local questID = tonumber(element.questId)
         if raw.questCandidates then
@@ -344,16 +368,29 @@ function P.ResolveStep(rxp, step)
         if concise and locationRemoved then
             title, titleSource = concise, titleSource .. "_without_location"
         end
-        local npcID = raw.npcID or linkedNPC[element]
-        local npc = Name(rxp, "npc", npcID) or P.Text(rxp, raw.npcName or linkedNames[element])
-        local authored = P.Text(rxp, element.rawtext) or text
+        local contactOwner = element
+        if action == "bank" and raw.npcCount == 0 and not linkedSubjects[element] and not ambiguousSubjects[element] then
+            contactOwner = bankVisits[element]
+        end
+        local linkedID, linkedName = linkedNPC[contactOwner], linkedNames[contactOwner]
+        local npcID = raw.npcID or linkedID
+        local npc = Name(rxp, "npc", npcID) or P.Text(rxp, raw.npcName or linkedName)
+        local verifiedName = raw.npcCount <= 1 and not ambiguousSubjects[contactOwner] and npc or nil
+        local conflictingTarget = npc and ShowsContact(action) and (raw.npcID and linkedID and raw.npcID ~= linkedID
+            or linkedName and not Common.SameText(npc, linkedName)
+            or raw.npcName and not Common.SameText(npc, raw.npcName))
+        if action == "bank" then
+            if conflictingTarget then verifiedName = nil end
+            npc = verifiedName
+        end
+        local authored = actions[element.tag] ~= "bank" and P.Text(rxp, element.rawtext) or text
         local tips, suppression = Context(rxp, title, authored, location, npc, action, questName)
         local fact = { ordinal = ordinal, action = action, title = title, tips = tips, suppression = suppression,
             tag = element.tag, role = coordinateTags[element.tag] and "waypoint" or action == "note" and "instruction" or "action",
             coordinateOnly = coordinateOnly, titleSource = titleSource,
             contextSource = #tips > 0 and "distinct_instruction" or "none", questID = questID,
             questCandidates = raw.questCandidates, itemID = itemID, spellID = spellID, npcID = npcID,
-            npcName = raw.npcCount<=1 and not ambiguousSubjects[element] and npc or nil,
+            npcName = verifiedName,
             objectiveIndex = tonumber(element.obj or element.objIndex), textOnly = element.textOnly, completed = element.completed,
             skip = element.skip, hidden = element.hidden, location = location,
             flightDestination = element.tag == "fly" and P.Text(rxp, element.location) or nil,
@@ -373,22 +410,26 @@ function P.ResolveStep(rxp, step)
             and not (action == "collect" and (element.hideText or element.numRequired == 0 and not element.text))
             and not ((element.tag == "skill" or element.tag == "maxskill") and not P.Text(rxp, element.text))
             and not (element.parent and not text and (raw.npcID or raw.npcName)) then
-            local status = (element.completed or element.skip) and not element.textOnly
+            -- A successful bank operation sets both flags. A manual checkbox only sets skip.
+            local skipped = element.skip and not (action == "bank" and element.completed)
+            local status = not element.textOnly and (skipped and "skipped" or element.completed and "complete") or "incomplete"
             local viewerTips = tips
             local preceding
             if #groups >= visitStart then preceding = groups[#groups] end
-            if npc and (action == "accept" or action == "turnin") then
+            if npc and ShowsContact(action) then
                 -- Context retains the contact for the arrow. The Viewer
-                -- shows a verified actor once, before this visit's quests.
+                -- shows a verified actor once, before this visit's actions.
                 viewerTips = {}
                 local contact
-                local linkedID, linkedName = linkedNPC[element], linkedNames[element]
-                local conflictingTarget = raw.npcID and linkedID and raw.npcID ~= linkedID
-                    or linkedName and not Common.SameText(npc, linkedName)
-                    or raw.npcName and not Common.SameText(npc, raw.npcName)
                 if fact.npcName and not conflictingTarget then
                     contact = Common.QuestContactHeading("Talk to " .. fact.npcName, npcID or fact.npcName,
                         linked and coordinateTags[linked.tag] and linked or waypoint)
+                    -- Some banking visits name the banker just before the goto.
+                    local beforePoint = action == "bank" and step.elements[ordinal - 1] == waypoint and step.elements[ordinal - 2]
+                    if not preceding and beforePoint and beforePoint.textOnly and not beforePoint.tag
+                        and Common.SameText(P.Text(rxp, beforePoint.text), contact.text) then
+                        preceding = groups[#groups]
+                    end
                     if preceding and (preceding.action == "note" or preceding.action == "talk")
                         and Common.SameText(Common.WithoutCoordinates(preceding.text), contact.text) then
                         preceding.colorRole = "npc"
@@ -419,7 +460,7 @@ function P.ResolveStep(rxp, step)
             elseif action ~= "note" or not element.textOnly then
                 previousContact = nil
             end
-            local row = { text = title, status = element.skip and not element.textOnly and "skipped" or status and "complete" or "incomplete", kind = "goal", action = action,
+            local row = { text = title, status = status, kind = "goal", action = action,
                 fullHeight = true, tips = viewerTips, questID = questID, questIDs = raw.questCandidates }
             if raw.tooltip then
                 local detail = P.Text(rxp, raw.tooltip)

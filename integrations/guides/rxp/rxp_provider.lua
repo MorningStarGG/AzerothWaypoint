@@ -29,6 +29,7 @@ local gateFields = { "zone", "mapID", "x", "y", "wx", "wy", "instance", "wpHash"
 ---@field currentGuide table?
 ---@field emptyGuide table
 ---@field settings table?
+---@field orphans? { CanCleanup: fun(self: table): boolean, ShowCleanup: fun(self: table) }
 ---@field RXPFrame table?
 ---@field player table?
 ---@field arrowFrame table?
@@ -1120,6 +1121,18 @@ local function SelectNativeStep(rxp, guide, current, index, reason, questID)
     return true
 end
 
+local function QuestCleanup(rxp)
+    local review = rxp and rxp.orphans
+    if review and type(review.CanCleanup) == "function" and type(review.ShowCleanup) == "function"
+        and P.Call(review, "CanCleanup", review) then
+        return review
+    end
+end
+
+function API.CanReviewQuests()
+    return QuestCleanup(API.GetRuntime()) ~= nil
+end
+
 function API.RunAction(action, expectedGuide, expectedStep, requestedStep, expectedEpoch)
     local rxp = API.GetRuntime()
     if not rxp then return false end
@@ -1146,6 +1159,12 @@ function API.RunAction(action, expectedGuide, expectedStep, requestedStep, expec
     end
     if action == "route" then
         API.Activate("RXPViewerRoute"); return true
+    end
+    if action == "review_quests" then
+        local review = QuestCleanup(rxp)
+        if not review then return false, "unavailable" end
+        -- RestedXP owns the scan, selection, confirmation and final recheck.
+        return pcall(review.ShowCleanup, review)
     end
     if action == "reload" then
         local ok, result = pcall(rxp.ReloadGuide, rxp, true); return ok and result ~= false

@@ -34,6 +34,8 @@ local function Frames()
     return out
 end
 
+local pingSuffix = { Assist = " (Assist ping)", Attack = " (Attack ping)", Warning = " (Warning ping)" }
+
 local function Target(builder, button, category, owner)
     if not A.IsNativeVisible(button) then return end
     local name = button.targetData and NS.Internal.GuideSourceRuntime.Scalar(button.targetData.name)
@@ -45,9 +47,17 @@ local function Target(builder, button, category, owner)
         and macro == "/cleartarget\n/targetexact " .. name then
         builder:Emit("target", category, name, "Target " .. name, nil, owner, button, nil, button.icon)
     else
-        local followUnit = type(macro) == "string" and macro:match("^/cleartarget\n/target %[@(party%d+)%]\n/follow %1$")
+        -- The prepared binding already reflects RXP's settings and party role.
+        local command, ping
+        if type(macro) == "string" then
+            command, ping = macro:match("^(.*)\n/ping %[@target,exists%] (%a+)$")
+        end
+        command = pingSuffix[ping] and command or macro
+        local followUnit = type(command) == "string" and
+        command:match("^/cleartarget\n/target %[@(party%d+)%]\n/follow %1$")
         local label = followUnit and (name and "Follow " .. name or "Follow Party Leader")
             or name and "Target " .. name or "RestedXP target helper"
+        if pingSuffix[ping] then label = label .. pingSuffix[ping] end
         A.Native(builder, button, category, owner, label)
     end
 end

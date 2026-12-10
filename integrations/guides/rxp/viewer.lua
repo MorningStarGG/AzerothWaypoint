@@ -152,6 +152,10 @@ local function Menu(anchor, titleOnly)
             root:CreateButton("Mark Current Step Complete", function() runStep("complete") end):SetEnabled(enabled)
             root:CreateButton("Skip Current Step", function() runStep("skip") end):SetEnabled(enabled)
             root:CreateButton("Reload Guide / Recheck Progress", function() runStep("reload") end)
+            if current.state == "ready" and API.CanReviewQuests() then
+                root:CreateButton("Review quests outside this RestedXP route...", function() runStep("review_quests") end)
+                    :SetEnabled(enabled)
+            end
             root:CreateButton("Open RestedXP Settings", function() Run("settings") end)
             root:CreateDivider()
         end

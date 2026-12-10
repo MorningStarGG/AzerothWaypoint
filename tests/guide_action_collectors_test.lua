@@ -15,6 +15,8 @@ local function Button(attributes)
     local button = { attributes = attributes, scripts = {}, shown = true }
     function button:GetAttribute(key) return self.attributes[key] end
 
+    function button:SetAttribute(key, value) self.attributes[key] = value end
+
     function button:GetScript(key) return self.scripts[key] end
 
     function button:IsShown() return self.shown end
@@ -207,6 +209,46 @@ assert(
     follow.native == rTarget and follow.kind == "native" and A.IsSecureNative(follow) and follow.label == "Follow Person",
     "Follow Leader lost its native binding or was treated as a plain target")
 assert(not A.IsCurrent("rxp", model.actions[2]), "A reused button could still invoke its old action")
+if os.getenv("AWP_TEST_SUITE") ~= "standalone" then
+    local loadNative = dofile("tests/guide_parity/native_function.lua")
+    local grouped, leader, pings = false, false, true
+    local env = {
+        addon = rxp,
+        SendMacroPing = function() error("Collecting a button sent a ping") end,
+        IsInGroup = function() return grouped end,
+        UnitIsGroupLeader = function() return leader end,
+        _G = { GetCVarBool = function(key)
+            assert(key == "enablePings"); return pings
+        end },
+    }
+    loadNative("forever", "RXPGuides/Targeting.lua", "addon.targeting:ConfigureTargetButton", env)
+    rxp.game = "FOREVER"
+    rxp.targeting.GetMarkerIndex = function() return 8 end
+    rxp.settings.profile.pingActiveFriendlyTarget = true
+    rxp.settings.profile.pingActiveEnemyTarget = true
+    local targeting = rxp.targeting
+    local function checkPing(btn, index, name, kind, ping)
+        targeting:ConfigureTargetButton(btn, name, kind, 1, true)
+        local action = A.providers.rxp.collect().actions[index]
+        assert(action.native == btn and action.kind == "native" and A.IsSecureNative(action))
+        assert(action.label == "Target " .. name .. " (" .. ping .. " ping)")
+        assert(btn:GetAttribute("macrotext"):find("/tm ", 1, true), "Lost the native raid mark")
+    end
+    checkPing(rTarget, 2, "Person", "friendly", "Assist")
+    checkPing(rEnemy, 3, "Enemy", "mob", "Attack")
+    checkPing(rEnemy, 3, "Enemy", "unitscan", "Warning")
+    grouped = true
+    targeting:ConfigureTargetButton(rTarget, "Person", "friendly", 1, false)
+    assert(A.providers.rxp.collect().actions[2].kind == "target", "Party member advertised a leader-only ping")
+    leader = true
+    targeting:ConfigureTargetButton(rTarget, "Person", "friendly", 1, false,
+        "/cleartarget\n/target [@party1]\n/follow party1")
+    local pingFollow = A.providers.rxp.collect().actions[2]
+    assert(pingFollow.label == "Follow Person (Assist ping)" and pingFollow.native == rTarget)
+    pings = false
+    targeting:ConfigureTargetButton(rTarget, "Person", "friendly", 1, true)
+    assert(A.providers.rxp.collect().actions[2].label == "Target Person" and not A.IsCurrent("rxp", pingFollow))
+end
 local replacedFrame = {}
 rxp.targeting.activeTargetWindow = { frame = replacedFrame, friendlyTargetButtons = {}, enemyTargetButtons = {} }
 assert(#A.providers.rxp.collect().actions == 1 and A.providers.rxp.frames()[3] == replacedFrame,
