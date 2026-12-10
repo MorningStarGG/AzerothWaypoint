@@ -92,10 +92,11 @@ function NS.GetSavedActiveRouteSource()
     return HasSavedManualRouteCandidate(db) and "manual" or "guide"
 end
 
-function NS.SetActiveRouteSource(source)
+function NS.SetActiveRouteSource(source, record)
     if ACTIVE_ROUTE_SOURCES[source] ~= true then
         return false
     end
+    if source == "manual" and record and record.tomTomSourceUID then return false end
     local db = NS.GetDB()
     if type(db) ~= "table" then
         return false
@@ -195,6 +196,9 @@ local function ChangeManualAuthority(record)
     local previous = state.routing.manualAuthority
     if previous == record then return end
     state.routing.manualAuthority = record
+    if previous and previous.tomTomSourceRemoved and NS.RouteQueueInternal then
+        NS.RouteQueueInternal.PopTransientQueue(previous.queueID)
+    end
     local native = NS.Internal and NS.Internal.NativeMapWaypoints
     if native then native.Retire(previous, true) end
     NotifyManualWaypointOwner(state.routing.pendingManualAuthority or previous)
@@ -209,7 +213,7 @@ function NS.SetManualAuthority(record)
     end
     ChangeManualAuthority(record)
     if type(NS.SetActiveRouteSource) == "function" then
-        NS.SetActiveRouteSource("manual")
+        NS.SetActiveRouteSource("manual", record)
     end
     NS.PersistManualAuthority()
     return true
@@ -236,7 +240,7 @@ function NS.ClearManualAuthority(clearReason)
         end
     end
     ChangeManualAuthority(nil)
-    NS.PersistManualAuthority()
+    if not (current and current.tomTomSourceUID) then NS.PersistManualAuthority() end
 end
 
 -- ============================================================
@@ -285,6 +289,7 @@ function NS.PersistManualAuthority()
     local db = NS.GetDB()
     if not db then return end
     local record = state.routing.manualAuthority
+    if record and record.tomTomSourceUID then return end
     db.manualAuthority = CopyForPersistence(record)
 end
 
@@ -344,7 +349,7 @@ end
 -- Adoption helpers (used by carrier_tomtom for external waypoints)
 -- ============================================================
 
-function NS.CreateRouteMetaForExternalWaypoint(uid, mapID, x, y, title)
+function NS.CreateRouteMetaForExternalWaypoint(uid, mapID, x, y, title, temporary)
     local sourceAddon = nil
     if type(uid) == "table" then
         sourceAddon = NormalizeSourceAddonCandidate(uid.awpSourceAddon or uid.sourceAddon or uid.source or uid.from)
@@ -366,12 +371,16 @@ function NS.CreateRouteMetaForExternalWaypoint(uid, mapID, x, y, title)
         sourceAddonIconKey = type(resolvedIconKey) == "string" and resolvedIconKey ~= "" and resolvedIconKey or nil,
         manualQuestID = context and context.questID,
         questContext = context,
+        queueSourceType = temporary and "transient_source" or nil,
     })
 end
 
-function NS.AdoptExternalWaypoint(mapID, x, y, title, meta)
+function NS.AdoptExternalWaypoint(mapID, x, y, title, meta, temporaryUID)
     if type(NS.RouteViaBackend) ~= "function" then return false end
-    return NS.RouteViaBackend(mapID, x, y, title, meta, { authority = "manual" })
+    return NS.RouteViaBackend(mapID, x, y, title, meta, {
+        authority = "manual",
+        tomTomSourceUID = temporaryUID,
+    })
 end
 
 function NS.RequestManualRoute(mapID, x, y, title, meta, opts)
@@ -596,17 +605,25 @@ local function ClearManualAuthorityWithFollowup(clearReason, opts)
         return cancelledPending
     end
 
-    local nextQueuedRoute = ShouldResolveQueueFollowup(opts) and ResolveQueuedFollowup(record) or nil
     local pending = state.routing.pendingManualAuthority
-
+    local nextQueuedRoute
+    if not pending and ShouldResolveQueueFollowup(opts) then
+        nextQueuedRoute = ResolveQueuedFollowup(record)
+    elseif record.tomTomSourceUID and NS.RouteQueueInternal then
+        NS.RouteQueueInternal.PopTransientQueue(record.queueID)
+    end
     RunSourceClearHandlers(record, reason)
     if state.routing.manualAuthority ~= record or state.routing.pendingManualAuthority ~= pending then return true end
 
-    local externalSig = ResolveExternalSignatureForRecord(record)
-    if externalSig and type(NS.RemoveExternalTomTomWaypointsBySig) == "function" then
-        NS.RemoveExternalTomTomWaypointsBySig(externalSig)
-        if state.routing.manualAuthority ~= record or state.routing.pendingManualAuthority ~= pending then return true end
+    if record.tomTomSourceUID then
+        if NS.RemoveTemporaryTomTomSourceWaypoint then NS.RemoveTemporaryTomTomSourceWaypoint(record.tomTomSourceUID) end
+    else
+        local externalSig = ResolveExternalSignatureForRecord(record)
+        if externalSig and type(NS.RemoveExternalTomTomWaypointsBySig) == "function" then
+            NS.RemoveExternalTomTomWaypointsBySig(externalSig)
+        end
     end
+    if state.routing.manualAuthority ~= record or state.routing.pendingManualAuthority ~= pending then return true end
 
     ResetManualArrivalState()
     NS.ClearManualAuthority(reason)

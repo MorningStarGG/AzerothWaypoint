@@ -14,6 +14,9 @@ local state = NS.State
 
 local Signature = NS.Signature
 local externalWaypointBuffer = {}
+-- TomTom fills omitted persistence from its profile. Keep the caller's
+-- explicit lifetime separate from the native UID and its saved options.
+local temporarySourceUIDs = setmetatable({}, { __mode = "k" })
 local pendingRemovedTomTomUIDs = {}
 local pendingRemovedTomTomFlush = false
 local tomTomCallbackOwner = {}
@@ -212,7 +215,8 @@ end
 
 local function IsAWPWaypoint(uid)
     return type(uid) == "table" and
-        (uid.fromAWP == true or uid.awpCarrier == true or uid.from == "AzerothWaypoint:Carrier")
+        (uid.fromAWP == true or uid.awpCarrier == true or uid.awpQueueProjection == true
+            or uid.from == "AzerothWaypoint:Carrier")
 end
 
 local function IsQueueProjectionWaypoint(uid)
@@ -256,6 +260,13 @@ local function GetExternalWaypointIndex()
     return state.routing.externalWaypointsBySig
 end
 
+local function GetTomTomWaypointKey(tomtom, mapID, x, y, title)
+    if type(tomtom) == "table" and type(tomtom.GetKeyArgs) == "function" then
+        local ok, key = pcall(tomtom.GetKeyArgs, tomtom, mapID, x, y, title)
+        if ok then return key end
+    end
+end
+
 local function IsTomTomWaypointActive(tomtom, uid)
     if not tomtom or type(uid) ~= "table" or type(tomtom.waypoints) ~= "table" then
         return false
@@ -264,6 +275,8 @@ local function IsTomTomWaypointActive(tomtom, uid)
     if type(mapWaypoints) ~= "table" then
         return false
     end
+    local key = GetTomTomWaypointKey(tomtom, uid[1], uid[2], uid[3], uid.title)
+    if key then return mapWaypoints[key] == uid end
     for _, activeUID in pairs(mapWaypoints) do
         if activeUID == uid then
             return true
@@ -403,15 +416,6 @@ local function BuildCarrierOpts(title, meta)
     return opts
 end
 
-local function GetTomTomWaypointKey(tomtom, mapID, x, y, title)
-    if type(tomtom) == "table" and type(tomtom.GetKeyArgs) == "function" then
-        local ok, key = pcall(tomtom.GetKeyArgs, tomtom, mapID, x, y, title)
-        if ok then
-            return key
-        end
-    end
-end
-
 local function UpdateIndexedTomTomWaypointTitle(tomtom, uid, title)
     if type(tomtom) ~= "table" or type(uid) ~= "table" then
         return false
@@ -498,7 +502,10 @@ local function SetCarrierArrowTitle(tomtom, carrier, title)
     end
     title = title or "AWP Route"
     carrier.title = title
-    local indexed, existing = UpdateIndexedTomTomWaypointTitle(tomtom, carrier.uid, title)
+    local indexed, existing = true, nil
+    if IsAWPWaypoint(carrier.uid) then
+        indexed, existing = UpdateIndexedTomTomWaypointTitle(tomtom, carrier.uid, title)
+    end
     if existing then
         -- Match TomTom's AddWaypoint deduplication instead of overwriting a
         -- source-owned UID (notably the native corpse) at the new title key.
@@ -725,12 +732,12 @@ function NS.PublishQueueProjectionPins()
             end
             if ok and addedUID then
                 uid = addedUID
-                if uid ~= carrierUID then uidByEntryKey[key] = uid end
+                if uid ~= carrierUID and IsAWPWaypoint(uid) then uidByEntryKey[key] = uid end
             else
                 complete = false
             end
         end
-        if type(uid) == "table" and uid ~= carrierUID and uid.corpse ~= true then
+        if IsAWPWaypoint(uid) and uid ~= carrierUID then
             uid.fromAWP = true
             uid.awpQueueProjection = true
             uid.awpQueueID = entry.queueID
@@ -869,10 +876,14 @@ local function RouteExternalTomTomWaypoint(mapID, x, y, title, uid)
         return true
     end
 
-    local meta = type(NS.CreateRouteMetaForExternalWaypoint) == "function"
-        and NS.CreateRouteMetaForExternalWaypoint(uid, mapID, x, y, title)
-        or nil
+    local temporary = temporarySourceUIDs[uid] == true
     local current = type(NS.GetManualAuthority) == "function" and NS.GetManualAuthority() or nil
+    local selected = state.routing.pendingManualAuthority or current
+    if temporary and selected and selected.tomTomSourceUID == uid and selected.title == title then return true end
+
+    local meta = type(NS.CreateRouteMetaForExternalWaypoint) == "function"
+        and NS.CreateRouteMetaForExternalWaypoint(uid, mapID, x, y, title, temporary)
+        or nil
     local corpseIdentity = NS.GetCorpseRouteIdentity(state.routing.pendingManualAuthority)
         or NS.GetCorpseRouteIdentity(current)
     local incomingIdentity = NS.GetCorpseRouteIdentity(meta)
@@ -882,7 +893,7 @@ local function RouteExternalTomTomWaypoint(mapID, x, y, title, uid)
         -- after a route was already acquired from Mapzeroth.
         return true
     end
-    local adopted = NS.AdoptExternalWaypoint(mapID, x, y, title, meta)
+    local adopted = NS.AdoptExternalWaypoint(mapID, x, y, title, meta, temporary and uid or nil)
     if adopted then
         NS.NoteExternalTomTomWaypointAdoption(
             type(uid) == "table" and uid.awpSourceAddon or nil,
@@ -933,10 +944,26 @@ function NS.InstallExternalTomTomHooks()
 
         local effectiveOpts, guideSourceAddon = PrepareGuideProviderTomTomAddOptions(opts)
         local divert = guideSourceAddon == nil and ShouldDivertExternalTomTomAdd(mapID, x, y, opts)
+        local temporary = not guideSourceAddon and type(opts) == "table" and not IsAWPWaypoint(opts)
+            and opts.persistent == false and opts.corpse ~= true
+            and opts.from ~= "TomTom/way" and opts.from ~= "TomTom/wayb" and opts.from ~= "TomTom/wm"
         if guideSourceAddon == nil then
             effectiveOpts = PrepareExternalTomTomAddOptions(mapID, x, y, opts)
         end
+        if temporary and type(mapID) == "number" and type(x) == "number" and type(y) == "number" then
+            local key = GetTomTomWaypointKey(self, mapID, x, y, effectiveOpts.title)
+            local pins = self.waypoints and self.waypoints[mapID]
+            local existing = key and pins and pins[key]
+            -- TomTom keys by coordinates and title. Giving a caller another
+            -- source's UID would let it remove that pin later.
+            if existing and (not temporarySourceUIDs[existing]
+                    or ResolveExternalTomTomSourceAddon(nil, existing, false)
+                    ~= ResolveExternalTomTomSourceAddon(effectiveOpts, nil, false)) then
+                return nil
+            end
+        end
         local uid = originalAddWaypoint(self, mapID, x, y, effectiveOpts)
+        if temporary and type(uid) == "table" and IsExternalTomTomWaypoint(uid) then temporarySourceUIDs[uid] = true end
         -- TomTom can return a previously published UID when its key matches.
         -- Prefer the current publisher over metadata from that older click.
         local sourceAddon = guideSourceAddon or (divert and effectiveOpts.awpSourceAddon)
@@ -972,7 +999,7 @@ function NS.InstallExternalTomTomHooks()
             end
             if type(opts) == "table" and opts.from == "TomTom/way" then
                 QueueSlashWaypointBatch(mapID, x, y, effectiveTitle)
-            else
+            elseif uid then
                 RouteExternalTomTomWaypoint(mapID, x, y, effectiveTitle, uid)
             end
         end
@@ -1115,11 +1142,41 @@ end
 
 local function GetActiveExternalManualSig()
     local record = type(NS.GetManualAuthority) == "function" and NS.GetManualAuthority() or nil
-    local identity = type(record) == "table" and type(record.identity) == "table" and record.identity or nil
+    if type(record) ~= "table" or record.tomTomSourceUID then return nil end
+    local identity = record.identity
     if type(identity) ~= "table" or identity.kind ~= "external_tomtom" then
         return nil
     end
     return identity.queueSig or identity.externalSig or identity.sig
+end
+
+local function RetireRemovedTemporarySources(removedUIDs)
+    local routing = state.routing
+    local pending, active = routing.pendingManualAuthority, routing.manualAuthority
+    local cancelled = pending and pending.tomTomSourceUID and removedUIDs[pending.tomTomSourceUID]
+    if cancelled then
+        NS.CancelPendingManualRoute("tomtom_source_removed")
+    end
+    local released = active and active.tomTomSourceUID and removedUIDs[active.tomTomSourceUID]
+    if released then active.tomTomSourceRemoved = true end
+
+    -- A temporary route can also be below another transient route in the
+    -- queue stack. Drop just that entry and preserve the route below it.
+    local queue = NS.RouteQueueInternal
+    if queue then
+        local changed = false
+        local stack = queue.GetTransientQueueStack()
+        for index = #stack, 1, -1 do
+            local entry = stack[index]
+            local sourceUID = queue.GetTransientTomTomSource(entry)
+            if sourceUID and removedUIDs[sourceUID] and (not active or active.queueID ~= entry.id) then
+                queue.PopTransientQueue(entry.id)
+                changed = true
+            end
+        end
+        if changed then queue.RefreshQueueUI() end
+    end
+    return cancelled or released
 end
 
 local function HandleTomTomWaypointRemoved(uid)
@@ -1170,16 +1227,26 @@ local function QueueTomTomWaypointRemoved(uid)
     pendingRemovedTomTomFlush = true
     NS.After(0, function()
         pendingRemovedTomTomFlush = false
+        local removedTemporary
         for removedUID in pairs(pendingRemovedTomTomUIDs) do
             pendingRemovedTomTomUIDs[removedUID] = nil
-            HandleTomTomWaypointRemoved(removedUID)
+            if temporarySourceUIDs[removedUID] then
+                removedTemporary = removedTemporary or {}
+                removedTemporary[removedUID] = true
+                UnindexExternalTomTomWaypoint(removedUID)
+            else
+                HandleTomTomWaypointRemoved(removedUID)
+            end
+        end
+        if removedTemporary and RetireRemovedTemporarySources(removedTemporary) and NS.RecomputeCarrier then
+            NS.RecomputeCarrier()
         end
     end)
 end
 
 local function DiscardPendingTomTomWaypointRemovals()
     for uid in pairs(pendingRemovedTomTomUIDs) do
-        pendingRemovedTomTomUIDs[uid] = nil
+        if not temporarySourceUIDs[uid] then pendingRemovedTomTomUIDs[uid] = nil end
     end
 end
 
@@ -1278,9 +1345,9 @@ local function AWPRemoveCarrierUID(tomtom, uid)
     if not tomtom or not uid or type(tomtom.RemoveWaypoint) ~= "function" then
         return
     end
-    -- An adopted native corpse UID may also serve as our carrier. TomTom
-    -- still owns its lifetime and must be able to remove it on resurrection.
-    if type(uid) == "table" and uid.corpse == true then return end
+    -- TomTom can lend a source pin to the carrier when the keys coincide.
+    -- The publisher still owns that pin and its lifetime.
+    if not IsAWPWaypoint(uid) then return end
     awpInitiatedRemove = awpInitiatedRemove + 1
     pcall(tomtom.RemoveWaypoint, tomtom, uid)
     awpInitiatedRemove = awpInitiatedRemove - 1
@@ -1288,6 +1355,22 @@ end
 NS.Internal = NS.Internal or {}
 NS.Internal.CarrierTomTom = NS.Internal.CarrierTomTom or {}
 NS.Internal.CarrierTomTom.RemoveCarrierUID = AWPRemoveCarrierUID
+
+function NS.IsTemporaryTomTomSourceWaypointActive(uid)
+    local tomtom = GetTomTomAddon()
+    if not tomtom or pendingRemovedTomTomUIDs[uid] then return false end
+    if type(tomtom.waypoints) ~= "table" then return true end
+    return IsTomTomWaypointActive(tomtom, uid)
+end
+
+function NS.RemoveTemporaryTomTomSourceWaypoint(uid)
+    local tomtom = GetTomTomAddon()
+    if not IsTomTomWaypointActive(tomtom, uid) then return end
+    awpInitiatedRemove = awpInitiatedRemove + 1
+    pcall(tomtom.RemoveWaypoint, tomtom, uid)
+    awpInitiatedRemove = awpInitiatedRemove - 1
+    UnindexExternalTomTomWaypoint(uid)
+end
 
 function NS.RemoveExternalTomTomWaypointsBySig(sig)
     local tomtom = GetTomTomAddon()
@@ -1304,7 +1387,7 @@ function NS.RemoveExternalTomTomWaypointsBySig(sig)
     for index = 1, count do
         local uid = externalWaypointBuffer[index]
         externalWaypointBuffer[index] = nil
-        if uid then
+        if uid and not temporarySourceUIDs[uid] then
             pcall(tomtom.RemoveWaypoint, tomtom, uid)
             UnindexExternalTomTomWaypoint(uid)
         end

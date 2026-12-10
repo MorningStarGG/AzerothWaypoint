@@ -360,8 +360,9 @@ function NS.PrepareManualQueueRouteRequest(mapID, x, y, title, meta, opts)
             queue.id)
         queue.sourceAddon = sourceAddon
         local context = Queue.BuildQueueContext(queue, 1)
+        context.tomTomSourceUID = opts and opts.tomTomSourceUID
         local transaction = Queue.CreateQueueTransaction("push_transient_queue", context, function()
-            Queue.PushTransientQueue(queue)
+            Queue.PushTransientQueue(queue, context.tomTomSourceUID)
         end)
         return context, Queue.BuildRouteMetaForQueueItem(queue.items[1]), transaction
     end
@@ -548,8 +549,7 @@ function NS.ResolveManualQueueFollowup(record)
 
     if queue.sourceType == "transient_source" then
         Queue.PopTransientQueue(queueID)
-        local stack = Queue.GetTransientQueueStack()
-        local previous = stack[#stack] or Queue.GetManualQueueByID(queue.resumeManualQueueID)
+        local previous = Queue.GetQueueByID(queue.resumeQueueID)
         if previous and record.identity and record.identity.destinationKind == "corpse"
             and UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then
             state.routing.queueAfterCorpse = previous

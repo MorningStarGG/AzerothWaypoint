@@ -455,34 +455,38 @@ end
 -- Transient queue stack
 -- ============================================================
 
-function Queue.PushTransientQueue(queue)
+-- TomTom's opaque UID belongs to the runtime queue, outside its UI snapshot.
+local transientTomTomSources = setmetatable({}, { __mode = "k" })
+
+function Queue.GetTransientTomTomSource(queue)
+    return transientTomTomSources[queue]
+end
+
+function Queue.PushTransientQueue(queue, tomTomSourceUID)
     if type(queue) ~= "table" then
         return nil
     end
     local stack = Queue.GetTransientQueueStack()
-    local top = stack[#stack]
-    local manualQueues = Queue.GetManualQueueState()
     local record = type(NS.GetManualAuthority) == "function" and NS.GetManualAuthority() or nil
-    local activeQueueID = type(record) == "table"
-        and type(record.queueID) == "string"
-        and manualQueues.byID[record.queueID]
-        and record.queueID
-        or manualQueues.activeQueueID
-    queue.resumeManualQueueID = top == nil and activeQueueID or nil
+    queue.resumeQueueID = record and record.queueID
+    if not record and NS.GetSavedActiveRouteSource() == "manual" then
+        queue.resumeQueueID = Queue.GetManualQueueState().activeQueueID
+    end
+    transientTomTomSources[queue] = tomTomSourceUID
     stack[#stack + 1] = queue
     return queue
 end
 
 function Queue.PopTransientQueue(queueID)
     local stack = Queue.GetTransientQueueStack()
-    if #stack == 0 then
-        return nil
-    end
-    if type(queueID) ~= "string" or stack[#stack].id == queueID then
-        return table.remove(stack)
-    end
     for index = #stack, 1, -1 do
-        if stack[index].id == queueID then
+        local queue = stack[index]
+        if queueID == nil or queue.id == queueID then
+            for above = index + 1, #stack do
+                if stack[above].resumeQueueID == queue.id then
+                    stack[above].resumeQueueID = queue.resumeQueueID
+                end
+            end
             return table.remove(stack, index)
         end
     end
@@ -499,6 +503,7 @@ function Queue.BuildQueueContext(queue, itemIndex)
         queueSourceType = queue.sourceType,
         queueItemIndex = itemIndex or queue.activeItemIndex or 1,
         queueIsTransient = queue.sourceType == "transient_source",
+        tomTomSourceUID = transientTomTomSources[queue],
         strictRouteSuccess = true,
     }
 end
@@ -524,7 +529,7 @@ function Queue.CommitQueueTransaction(transaction, record)
     if transaction == nil then return true end
     if type(transaction) ~= "table" then return false end
     if type(transaction.commit) == "function" and transaction.commit(record) == false then return false end
-    Queue.PersistManualQueues()
+    if not (record and record.tomTomSourceUID) then Queue.PersistManualQueues() end
     return true
 end
 

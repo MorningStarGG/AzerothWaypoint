@@ -690,6 +690,10 @@ local function CompletePendingManualRoute(record, outcome, reason)
         return false
     end
 
+    if record.tomTomSourceUID and not NS.IsTemporaryTomTomSourceWaypointActive(record.tomTomSourceUID) then
+        CancelPendingManualRoute("tomtom_source_removed")
+        return false
+    end
     if type(NS.CommitPendingManualQueueTransaction) == "function"
         and NS.CommitPendingManualQueueTransaction(record) == false
     then
@@ -1444,6 +1448,7 @@ function NS.RouteViaBackend(mapID, x, y, title, meta, opts)
             record.queueSourceType = queueContext.queueSourceType
             record.queueItemIndex = queueContext.queueItemIndex
             record.queueIsTransient = queueContext.queueIsTransient == true or nil
+            record.tomTomSourceUID = queueContext.tomTomSourceUID
         end
         local strictRouteSuccess = record.backendOverride ~= nil
             or type(opts) == "table" and opts.strictRouteSuccess == true
@@ -2323,6 +2328,11 @@ end
 function NS.RecomputeCarrier()
     if NS.RefreshPolestarNavigationOwnership then NS.RefreshPolestarNavigationOwnership() end
     local routing = state.routing
+    -- A replacement can still be planning when its predecessor's pin goes away.
+    -- If the replacement fails, release the old route before it can show again.
+    if not routing.pendingManualAuthority and routing.manualAuthority and routing.manualAuthority.tomTomSourceRemoved then
+        return NS.ClearManualRoute("tomtom_source_removed")
+    end
     local authority, source = ArbitrateAuthority()
     NS.ReconcileRoutePlanning(authority, routing.pendingManualAuthority)
     Progress.EnsureLeg(authority)
@@ -2354,7 +2364,7 @@ function NS.RecomputeCarrier()
         return
     end
     if not authority._corePendingManualRoute and type(NS.SetActiveRouteSource) == "function" then
-        SafeCall(NS.SetActiveRouteSource, source)
+        SafeCall(NS.SetActiveRouteSource, source, authority)
     end
     local semanticKind, routeLegKind = ResolveCarrierSemanticKind(authority, source, leg)
     local destinationMapID, destinationX, destinationY, destinationTitle = ResolveAuthorityDestination(authority)

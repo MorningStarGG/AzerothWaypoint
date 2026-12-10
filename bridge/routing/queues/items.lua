@@ -447,8 +447,6 @@ local function RetireTransientCorpseQueues(keepID, sig)
         local queue = stack[index]
         local item = queue.items and queue.items[1]
         if queue.id ~= keepID and item and NS.IsCorpseRoute(item.meta) and (not sig or item.sig == sig) then
-            local above = stack[index + 1]
-            if above and not above.resumeManualQueueID then above.resumeManualQueueID = queue.resumeManualQueueID end
             Queue.PopTransientQueue(queue.id)
             removed = true
         end

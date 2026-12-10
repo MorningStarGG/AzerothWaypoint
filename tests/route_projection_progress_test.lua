@@ -14,7 +14,7 @@ local pins, adds, removes = {}, 0, 0
 TomTom = {
     AddWaypoint = function(_, map, x, y, opts)
         adds = adds + 1
-        local uid = { map = map, x = x, y = y, opts = opts, title = opts.title }
+        local uid = { map = map, x = x, y = y, opts = opts, title = opts.title, fromAWP = opts.fromAWP }
         pins[uid] = true
         return uid
     end,
