@@ -58,7 +58,7 @@ local function ContentSignature(s, t)
         for _, row in ipairs(step.rows) do
             parts[#parts + 1] = table.concat({ row.goalIndex or "", row.stepIndex or "",
                 row.hereSerial or "", row.wayChoice or "", row.usableItem or "", tostring(row.tickable), tostring(row
-            .ticked) }, ":")
+                .ticked) }, ":")
             local point = row.hoverGoal
             if point then
                 parts[#parts + 1] = table.concat({ "hover", point.map or "", point.x or "", point.y or "",
@@ -580,7 +580,7 @@ local function Refresh()
                 local tip = P.Text(P.Call(ui, "HereStep", goal, true)) or P.Text(goal.hereTip or goal.detail)
                 local sub = P.Text(P.Call(ui, "HereStep", goal)) or P.Text(goal.hereSub)
                 here.goals[#here.goals + 1] = P.CopyGoal(goal)
-                here.rows[#here.rows + 1] = {
+                local row = {
                     text = title,
                     kind = "goal",
                     status = "incomplete",
@@ -592,6 +592,8 @@ local function Refresh()
                     hereSerial = goal.appeared,
                     hoverTips = tip and { { text = tip, kind = "tip" } } or nil
                 }
+                P.SetQuestFollowupHover(r, row, goal)
+                here.rows[#here.rows + 1] = row
                 if sub and sub ~= title then
                     here.rows[#here.rows + 1] = { text = sub, kind = "tip", role = "support", fullHeight = true }
                 end
@@ -639,7 +641,7 @@ local function Refresh()
                     polestarAction = fact.action,
                     polestarTitleSource = fact.titleSource,
                     polestarContextSource = warning and "native_warning" or wp.escort and (context and "native_escort") or
-                    fact.contextSource,
+                        fact.contextSource,
                     polestarSuppression = fact.suppression
                 }
                 NS.Internal.GuidePresentation.SetDestinationContext(nextTarget, fact.destinationName,
@@ -930,6 +932,64 @@ local function Hook(object, key, callback)
     hooksecurefunc(object, key, callback)
 end
 
+-- The native method returns whether the selected suggestion could be aimed.
+-- Use that result for both entry points so a rejected aim leaves AWP alone.
+local function AimNearby(r, aim, index, entry, fromViewer)
+    local e, nav = r.Engine, r.Nav
+    local guide = P.Call(e, "GetGuide")
+    local guideEpoch = epoch
+    local step, goal, quest = entry and entry.step, entry and entry.index, entry and entry.quest
+    local override = fromViewer and P.Call(nav, "IsOverride") and P.Call(nav, "GetTarget")
+    local result = aim(index)
+    if result ~= true or not step or not goal or not guide or guideEpoch ~= epoch
+        or P.Call(e, "GetGuide") ~= guide or P.Call(nav, "IsHeld") then
+        return result, false
+    end
+
+    local waypoint = P.Call(e, "GetWaypoint")
+    if type(waypoint) ~= "table" or waypoint.escort or waypoint.stepIndex ~= step or waypoint.goalIndex ~= goal then
+        return result, false
+    end
+    local point = waypoint
+    if waypoint.via then
+        point = waypoint.work
+    elseif waypoint.quest ~= quest then
+        return result, false
+    end
+    local map = P.Coordinates(r, point)
+    if not PublicNumber(map) or map <= 0 then return result, false end
+
+    if NS.IsRoutingEnabled() and not InCombatLockdown() and NS.SelectGuideProvider then
+        -- The click takes precedence over any queued explicit refresh.
+        explicit = false
+        API.Schedule("nearby_aim")
+        NS.SelectGuideProvider("polestar", "PolestarNearbySelected")
+    end
+    if fromViewer then
+        -- AWP selection may have retired an adopted override already.
+        if override and P.Call(nav, "IsOverride") and P.Call(nav, "GetTarget") == override then
+            P.Call(nav, "ReleaseTarget")
+        end
+        P.Call(r.UI and r.UI.GuideFrame, "UpdateTargets")
+    end
+    return result, true
+end
+
+local function InstallNearbyAim(r)
+    local e = r.Engine
+    local aim = e.AimWhileHere
+    if type(aim) ~= "function" then return end
+    hooked[e] = hooked[e] or {}
+    if hooked[e].AimWhileHere then return end
+    hooked[e].AimWhileHere = aim
+    e.AimWhileHere = function(index)
+        local entries = P.Call(e, "GetWhileHereList")
+        local entry = entries and entries[index or 1]
+        local result = AimNearby(r, aim, index, entry)
+        return result
+    end
+end
+
 local suppressed = {
     ["nav.tomtom"] = true,
     ["nav.followTomTom"] = true,
@@ -1047,7 +1107,7 @@ local function Install()
     Hook(r.UI and r.UI.Picker, "LoadSelected", API.Activate)
     Hook(r.UI and r.UI.GuideFrame, "AimGoal", API.Activate)
     Hook(r.Engine, "AimAlong", API.Activate)
-    Hook(r.Engine, "AimWhileHere", API.Activate)
+    InstallNearbyAim(r)
     local function CurrentPoint(point)
         if P.Call(r.Nav, "IsHeld") then return nil end
         return P.Call(r.Nav, "IsOverride") == true and P.Call(r.Nav, "GetTarget") == point
@@ -1110,8 +1170,14 @@ function API.Action(action, guideID, stepIndex, goalIndex, expectedEpoch, expect
     if action == "here" or action == "dismiss_here" then
         for i, entry in ipairs(P.Call(e, "GetWhileHereList") or EMPTY) do
             if entry.appeared == goalIndex then
-                local success, result = pcall(action == "here" and e.AimWhileHere or e.DismissWhileHere, i)
-                ok = success and result ~= false; break
+                if action == "here" then
+                    local aim = hooked[e] and hooked[e].AimWhileHere or e.AimWhileHere
+                    if type(aim) ~= "function" then return false end
+                    local success, _, matched = pcall(AimNearby, r, aim, i, entry, true)
+                    return success and matched == true
+                end
+                ok = P.Call(e, "DismissWhileHere", i) == true
+                break
             end
         end
     elseif action == "way" then

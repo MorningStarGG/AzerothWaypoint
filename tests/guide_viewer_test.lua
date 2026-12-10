@@ -357,6 +357,21 @@ render.FocusTooltip(tipLine)
 expect(focusReads == 1, "Unchanged controller focus rebuilt the tooltip")
 render.FocusTooltip(nil)
 expect(not tooltip.shown, "Leaving guide focus left its tooltip open")
+for _, kind in ipairs({ "item", "spell" }) do
+    local questRow = { text = "Use the journal", questID = 19 }
+    render.WireTipTooltip(tipLine, questRow.text, { { text = "Read it upstairs", purpose = "tip" } },
+        kind, 42, function(row)
+            expect(row == questRow)
+            return { { text = "The next quest", heading = "Débloque", purpose = "followup" },
+                { text = "Récompense finale", right = "300 XP",     purpose = "followup" } }
+        end, questRow)
+    render.FocusTooltip(tipLine)
+    expect(tooltip[kind] == 42 and table.concat(tooltipLines, "|") ==
+        " |Tips and notes|Read it upstairs| |Débloque|The next quest|Récompense finale / 300 XP",
+        "Quest follow-ups lost the native tooltip, existing note or localized section")
+    render.ResetLineBindings(tipLine)
+    expect(not tooltip.shown and not tipScripts.OnEnter, "Recycling kept the quest follow-up tooltip")
+end
 local achievement = {
     text = "Complete the achievement",
     resolveHover = function()

@@ -274,6 +274,13 @@ print("Polestar arrow recommendation preserves native arrow preferences")
 Common.Render.WireTipTooltip = function(line, title, tips, _, _, _, row)
     line.hoverTitle, line.hoverTips = title, tips or row and row.hoverTips
 end
+local tab, raw, opened, enabled = 1, 7, 0, true
+runtime.Engine = {
+    GetGuide = function() return { id = snapshot.id } end,
+    GetTabs = function() return {}, tab end,
+    GetStepIndex = function() return raw end,
+    GetStepView = function() return { goals = { [3] = { quest = 31, t = "kill" } } } end
+}
 snapshot.steps = { {
     index = 7,
     rows = {
@@ -281,13 +288,29 @@ snapshot.steps = { {
         { text = "Accept quest",             kind = "goal",    stepIndex = 7, goalIndex = 3, questID = 31, hoverTips = { { text = "from Lorekeeper" } } },
         { text = "Bring the required items", role = "support", kind = "tip" },
     }
-}, { index = 7, sticky = true, section = "nearby", rows = {} } }
+}, {
+    index = 7,
+    sticky = true,
+    section = "nearby",
+    rows = {
+        { text = "Turn in a nearby quest", kind = "goal", stepIndex = -2, goalIndex = 45, questID = 45, hereSerial = 26 },
+    }
+} }
 module:LayoutContents()
 block = module.blocks.AwpPolestarStep1
 assert(block._awpOwnerStepIndex == 7 and not block.rows[1].mouseEnabled and not block.rows[3].mouseEnabled)
 module:OnBlockHeaderClick(module.blocks.AwpPolestarStep2, "RightButton")
 assert(not entries["Skip Entire Step"] and not module.blocks.AwpPolestarStep2.checkbox,
     "Nearby header could skip the active step")
+local nearbyLine = module.blocks.AwpPolestarStep2.rows[1]
+nearbyLine.scripts.OnMouseUp(nearbyLine, "LeftButton")
+assert(actions[#actions][1] == "here" and actions[#actions][3] == 7 and actions[#actions][4] == 26)
+nearbyLine.scripts.OnMouseUp(nearbyLine, "RightButton")
+entries["Route This Goal"]()
+assert(actions[#actions][1] == "here" and actions[#actions][4] == 26)
+nearbyLine._awpMoreMenu(nearbyLine)
+entries["Not now"]()
+assert(actions[#actions][1] == "dismiss_here" and actions[#actions][4] == 26)
 assert(block.rows[2].hoverTips == snapshot.steps[1].rows[2].hoverTips and block.rows[2].mouseEnabled)
 block.rows[2].scripts.OnMouseUp(block.rows[2], "LeftButton")
 assert(actions[#actions][1] == "route" and actions[#actions][3] == 7 and actions[#actions][4] == 3)
@@ -331,16 +354,6 @@ entries["Restore This Quest"]()
 assert(actions[#actions].restore and actions[#actions].quest == 31, "Controller lost restore after compaction")
 -- Native choices can change between opening the tracker menu and pressing
 -- a button. Recheck the live tab, guide, step and native option at dispatch.
-local tab, raw, opened, enabled = 1, 7, 0, true
-NS.Internal.PolestarPresentation.Call = function(object, method, ...)
-    if object and object[method] then return object[method](...) end
-end
-runtime.Engine = {
-    GetGuide = function() return { id = snapshot.id } end,
-    GetTabs = function() return {}, tab end,
-    GetStepIndex = function() return raw end,
-    GetStepView = function() return { goals = { [3] = { quest = 31, t = "kill" } } } end
-}
 runtime.GroupFinder = {
     MenuItems = function() return enabled and { { text = "Group Finder", onClick = function() opened = opened + 1 end } } end,
     RowWanted = function(g) return g.t == "kill" end,

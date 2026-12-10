@@ -47,12 +47,22 @@ taxiSeen[2] = true
 assert(select(2, NS.validator()) ~= beforeSeen, "Flight observation missing from fingerprint")
 
 -- Native localized material formatting consumes a copied, bounded structure.
-local ui = { L = setmetatable({}, { __index = function(_, key) return key end }),
-    Compat = r.Compat, Thousands = tostring, RegisterDefaults = function() end, On = function() end }
+local ui = {
+    L = setmetatable({}, { __index = function(_, key) return key end }),
+    Compat = r.Compat,
+    Thousands = tostring,
+    RegisterDefaults = function() end,
+    On = function() end
+}
 assert(loadfile(NativePath("forever", "Polestar/UI/UI.lua")))("Polestar", ui)
 r.UI.MaterialsLine = ui.UI.MaterialsLine
-local nativeGoal = { t = "auction", text = "Buy Linen Cloth", status = "active", index = 1,
-    materials = { bank = 12, mail = 3, toGet = 5, alts = { { name = "Other", count = 2 } } } }
+local nativeGoal = {
+    t = "auction",
+    text = "Buy Linen Cloth",
+    status = "active",
+    index = 1,
+    materials = { bank = 12, mail = 3, toGet = 5, alts = { { name = "Other", count = 2 } } }
+}
 local copied = P.CopyGoal(nativeGoal)
 local fact = P.Resolve(r, copied)
 assert(fact.action == "buy" and fact.context:find("12 in your bank", 1, true) and fact.context:find("5 to buy", 1, true))
@@ -61,7 +71,8 @@ assert(copied.materials.bank == 12 and copied.materials.alts[1].name == "Other")
 assert(P.Resolve(r, { t = "collect", text = "Gather Cloth" }).action == "collect")
 assert(P.Resolve(r, { t = "getfp", text = "Learn the flight path" }).travelType == "taxi")
 assert(P.Resolve(r, { t = "enter", text = "Enter the mine" }).action == "travel")
-assert(P.Resolve(r, { t = "turnin", text = "Turn in Task", directText = "Accept and hand in during the same conversation" }).context)
+assert(P.Resolve(r,
+    { t = "turnin", text = "Turn in Task", directText = "Accept and hand in during the same conversation" }).context)
 
 -- Load Polestar's installed public follower API, without running its login/UI.
 r.L = ui.L
@@ -115,3 +126,141 @@ routing = true
 NS.RefreshPolestarNavigationOwnership()
 assert(provider.GetFollowerStatus() and #tickers == 2, "Follower failed to rearm after routing toggle")
 print("Polestar current travel inputs, presentation and installed follower lifecycle passed")
+
+-- Exercise the installed engine's actual success, failure and selected-goal
+-- contract through the provider and the shared guide authority.
+local e, nav = r.Engine, r.Nav
+local guide, current = e.GetGuide(), e.GetStepIndex()
+local originalWaypoint = e.GetWaypoint()
+local waypoint, manualPoint = originalWaypoint, nil
+local nativeSuggestions = {
+    {
+        step = 12,
+        index = 1,
+        quest = 81,
+        appeared = 20,
+        t = "turnin",
+        status = "active",
+        text = "Turn in another quest"
+    },
+    {
+        step = -2,
+        index = 82,
+        quest = 82,
+        appeared = 26,
+        t = "turnin",
+        status = "active",
+        text = "Turn in The Spare Key",
+        hereText = "Turn in The Spare Key to Lin"
+    },
+}
+local nativeRows = {}
+for i, goal in ipairs(nativeSuggestions) do nativeRows[i] = { s = goal.step, g = goal.index, goal = goal } end
+e.GetWhileHereList = function() return nativeSuggestions end
+local regularView = e.GetStepView
+e.GetStepView = function(index, shared) if index == current then return regularView(index, shared) end end
+e.GetWaypoint = function() return waypoint end
+local canAim, publishWaypoint, held, releases, markers = true, true, false, 0, 0
+local env = {
+    Engine = e,
+    guide = guide,
+    current = current,
+    Own = { hereOn = nativeRows, hereSeenAt = function() return { map = 1, x = 42, y = 63 } end },
+    Spots = { chosen = {}, pinned = {} },
+    waypointOf = function(_, _, point) if canAim then return point end end,
+}
+env.evaluate = function()
+    if not publishWaypoint then return end
+    local goal = assert(env.aim)
+    waypoint = {
+        stepIndex = goal.step,
+        goalIndex = goal.index,
+        quest = goal.quest,
+        map = 1,
+        x = 42,
+        y = 63,
+        kind = goal.t
+    }
+    fixture.fire("WAYPOINT_CHANGED")
+end
+dofile("tests/guide_parity/native_function.lua")("forever", "Polestar/Core/Engine.lua", "Engine.AimWhileHere", env)
+e.DismissWhileHere = function() return true end
+nav.IsOverride = function() return manualPoint ~= nil and not held end
+nav.IsHeld = function() return held end
+local replaceMethod = dofile("tests/replace_method.lua")
+replaceMethod(nav, "GetTarget", function() return manualPoint or waypoint end)
+nav.ReleaseTarget = function()
+    releases = releases + 1; manualPoint = nil
+end
+r.UI.GuideFrame = { UpdateTargets = function() markers = markers + 1 end }
+
+local db, releasesByAuthority, plans = { activeRouteSource = "guide" }, 0, {}
+local state = NS.State.routing
+NS.GetDB = function() return db end
+NS.GetSavedActiveRouteSource = function() return db.activeRouteSource end
+NS.SetActiveRouteSource = function(source) db.activeRouteSource = source end
+NS.ClearManualRoute = function(reason, options)
+    assert(reason == "PolestarNearbySelected" and options.preserveManualQueue)
+    local adopted = state.pendingManualAuthority or state.manualAuthority
+    state.pendingManualAuthority, state.manualAuthority = nil, nil
+    releasesByAuthority = releasesByAuthority + 1
+    if adopted and adopted.sourceAddon == "polestar" then nav.ReleaseTarget() end
+end
+NS.RouteViaBackend = function(_, x, y, title, _, options)
+    assert(options.authority == "guide" and options.guideProvider == "polestar")
+    plans[#plans + 1] = { x = x, y = y, title = title }
+    return true
+end
+assert(loadfile("bridge/routing/guide.lua"))()
+NS.RegisterGuideTargetProvider("polestar", fixture.provider)
+fixture.provider.installHooks(function(reason, options) NS.ScheduleGuideProviderEvaluation("polestar", reason, options) end)
+fixture.drain()
+plans = {}
+
+local function viewerAim()
+    return provider.Action("here", guide.id, current, 26, provider.GetSnapshot().epoch)
+end
+local function markManual(record, pending)
+    manualPoint = { map = 1, x = 20, y = 30 }
+    if pending then state.pendingManualAuthority = record else state.manualAuthority = record end
+    db.activeRouteSource = "manual"
+end
+local adopted = { sourceAddon = "polestar" }
+markManual(adopted, true)
+canAim = false
+assert(not e.AimWhileHere(2) and not viewerAim())
+canAim, publishWaypoint = true, false
+assert(e.AimWhileHere(2) and not viewerAim(), "Native success without a matching waypoint took over")
+publishWaypoint = true
+assert(provider.Action("dismiss_here", guide.id, current, 26, provider.GetSnapshot().epoch))
+assert(not provider.Action("here", guide.id, current, 27, provider.GetSnapshot().epoch))
+assert(not provider.Action("here", guide.id, current, 26, provider.GetSnapshot().epoch - 1))
+fixture.drain()
+assert(state.pendingManualAuthority == adopted and releasesByAuthority == 0 and releases == 0 and #plans == 0)
+
+-- The Viewer identifies a suggestion by its appearance, independent of its slot.
+nativeRows[1], nativeRows[2] = nativeRows[2], nativeRows[1]
+nativeSuggestions[1], nativeSuggestions[2] = nativeSuggestions[2], nativeSuggestions[1]
+assert(viewerAim() and not state.pendingManualAuthority and not manualPoint)
+fixture.drain()
+assert(releasesByAuthority == 1 and releases == 1 and markers == 1 and #plans == 1)
+assert(plans[1].x == .42 and plans[1].y == .63 and plans[1].title == nativeSuggestions[1].hereText)
+
+-- Native clicks keep their own success return and their own target release.
+markManual({}, false)
+fixture.provider.installHooks(function(reason, options) NS.ScheduleGuideProviderEvaluation("polestar", reason, options) end)
+assert(e.AimWhileHere() and manualPoint and releasesByAuthority == 2)
+nav.ReleaseTarget()
+fixture.drain()
+assert(markers == 1 and releases == 2)
+markManual({}, false)
+provider.Schedule("explicit", true)
+assert(viewerAim() and releasesByAuthority == 3 and releases == 3 and markers == 2)
+local replacement = {}
+markManual(replacement, true)
+fixture.drain()
+assert(state.pendingManualAuthority == replacement and releasesByAuthority == 3,
+    "Deferred guide refresh cleared a newer manual route")
+held = true
+assert(not viewerAim() and releasesByAuthority == 3 and releases == 3)
+print("Polestar nearby aim uses the native result and exact waypoint with a single guide takeover")

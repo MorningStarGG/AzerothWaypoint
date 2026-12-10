@@ -20,6 +20,27 @@ local native = {
 assert(loadfile(path("forever", "Polestar/UI/UI.lua")))("Polestar", native)
 assert(loadfile(path("forever", "Polestar/UI/RowItems.lua")))("Polestar", native)
 runtime.UI = native.UI
+local unlockReads, unlockReady, hasFollowups = 0, false, true
+native.Unlocks = {
+    Ready = function() return unlockReady end,
+    For = function(id)
+        unlockReads = unlockReads + 1
+        assert(id == 77 or id == 99, "Follow-ups used a different goal's quest")
+        if not hasFollowups then return end
+        return {
+            next = {
+                { title = "La suite",        part = 2,        of = 3 },
+                { title = "Une autre quête", giver = "Honoré" },
+                { title = "Troisième quête" }, { title = "Quatrième quête" }, { title = "Cinquième quête" },
+            },
+            last = { title = "La fin", part = 3, rewards = { xp = 300 } },
+        }
+    end
+}
+runtime.Unlocks = native.Unlocks
+L["Leads to"] = "Débloque"
+L["Chain ends with"] = "Dernière quête"
+L["Final reward"] = "Récompense finale"
 
 -- The installed authored hub, not six unrelated synthetic quests. Native
 -- Engine grouping and native UI reading helpers are both exercised below.
@@ -288,6 +309,26 @@ merged.item, merged.starter = 501, { item = "Scroll", held = true }
 reading = P.BuildStep(runtime, { index = 22, goals = { starter, merged } })
 assert(#reading.goals == 1 and reading.rows[1].usableItem == 501 and reading.rows[1].goalIndex == 2
     and reading.rows[1].questID == 77, "The bag accept lost its own item, quest or goal")
+local bagRow = reading.rows[1]
+assert(bagRow.tooltipID == 501 and bagRow.tooltipKind == "item")
+local function followups(row)
+    local result = {}
+    for _, tip in ipairs(row.resolveHover(row)) do
+        if tip.purpose == "followup" then result[#result + 1] = tip end
+    end
+    return result
+end
+assert(#followups(bagRow) == 0 and unlockReads == 0, "Unready index was queried on hover")
+unlockReady = true
+local chain = followups(bagRow)
+assert(#chain == 7 and chain[1].heading == "Débloque" and chain[1].text:find("La suite", 1, true))
+assert(chain[2].text:find("Honoré", 1, true) and chain[5].text == "+1 more")
+assert(chain[6].text == "Dernière quête" and chain[6].right:find("La fin", 1, true))
+assert(chain[7].text == "Récompense finale" and chain[7].right == "300 XP")
+assert(unlockReads == 1, "A single hover queried follow-ups repeatedly")
+hasFollowups = false
+assert(#followups(bagRow) == 0)
+hasFollowups = true
 
 -- Cache ownership covers same-coordinate group and metadata changes, while
 -- native reading helpers are never called for unchanged observations.
@@ -304,6 +345,7 @@ for _ = 1, 100 do
     api.Schedule("unchanged"); f.drain()
 end
 assert(builds == before and api.GetSnapshot() == snapshot, "Unchanged refresh rebuilt reading rows")
+assert(unlockReads == 2, "Guide refreshes read the follow-up index")
 sample.groups[1].name = "Another poster"
 api.Schedule("label"); f.drain()
 assert(api.GetSnapshot() ~= snapshot and api.GetSnapshot().steps[1].rows[1].text == "Another poster")
@@ -341,6 +383,9 @@ assert(here.section == "nearby" and here.rows[1].goalIndex == 8 and here.rows[1]
     and here.rows[1].hereSerial == 17 and here.rows[1].hoverTips[1].text == nearby.hereTip and
     here.rows[2].text == nearby.hereSub,
     "Nearby goal lost native identity or quest context")
+local nearbyHover = here.rows[1].resolveHover(here.rows[1])
+assert(nearbyHover[1].text == nearby.hereTip and nearbyHover[2].heading == "Débloque" and unlockReads == 3,
+    "Nearby follow-ups displaced the original hint")
 local observation = Source.CreateObservation()
 observation:Begin(); P.ObserveStep(observation, sample); assert(observation:Finish())
 observation:Begin(); P.ObserveStep(observation, sample); assert(not observation:Finish())

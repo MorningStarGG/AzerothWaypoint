@@ -52,7 +52,7 @@ local shownTipAnchor
 -- note is only visible in this tooltip and still needs to be included.
 local sections = {
     { "warning", "Warnings" }, { "tip", "Tips and notes" }, { "availability", "Availability" },
-    { "detail",  "Details" }, { "reason", "Why this step?" },
+    { "detail",  "Details" }, { "reason", "Why this step?" }, { "followup", "Leads to" },
 }
 
 local function TooltipNotes(title, row, details, tips)
@@ -120,8 +120,10 @@ local function ShowTooltip(tooltip, anchor, title, tips, details, method, id, ap
             if group then
                 if spaced then tooltip:AddLine(" ") end
                 spaced = true
-                if count > 1 or purpose == "reason" or purpose == "availability" or purpose == "warning" then
-                    local label = purpose == "reason" and row and row.reasonLabel or section[2]
+                if count > 1 or purpose == "reason" or purpose == "availability" or purpose == "warning"
+                    or purpose == "followup" then
+                    local label = purpose == "reason" and row and row.reasonLabel
+                        or purpose == "followup" and group[1].heading or section[2]
                     tooltip:AddLine(label, 1, 0.82, 0.2)
                 end
                 for _, tip in ipairs(group) do

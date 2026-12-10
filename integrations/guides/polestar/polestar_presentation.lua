@@ -390,6 +390,27 @@ local function ExtraGoalDetails(detail, subline, contactLine)
     return extra
 end
 
+local function AddQuestFollowups(row, lines)
+    local r = row.hoverRuntime
+    if not r or P.Call(r.Unlocks, "Ready") ~= true then return end
+    local formatted = P.Call(r.UI, "UnlockLines", row.questID, {})
+    if type(formatted) ~= "table" or not formatted[1] then return end
+
+    -- Polestar labels the first pair and leaves later follow-up labels empty.
+    -- Use that first label as a heading and keep the chain and reward fields.
+    local heading = P.Text(Source.Scalar(formatted[1].left))
+    for index, line in ipairs(formatted) do
+        local text = P.Text(Source.Scalar(line.right))
+        if text then
+            local label = index > 1 and P.Text(Source.Scalar(line.left))
+            lines[#lines + 1] = {
+                text = label or text, right = label and text or nil, heading = heading,
+                kind = "tip", status = "passive", purpose = "followup",
+            }
+        end
+    end
+end
+
 local function GoalHover(row)
     local goal, ui = row.hoverGoal, row.hoverUI
     local lines = {}
@@ -401,11 +422,11 @@ local function GoalHover(row)
         end
         lines[#lines + 1] = { text = label, right = value, kind = "tip", status = "passive", purpose = "detail" }
     end
-    if goal.quest and goal.t ~= "accept" and goal.t ~= "turnin" then
+    if goal and goal.quest and goal.t ~= "accept" and goal.t ~= "turnin" then
         AddIdentity("Quest", P.Text(P.Call(ui, "QuestTitle", goal.quest)))
     end
     AddIdentity("NPC", row.hoverNPC)
-    if goal.map and goal.x and goal.y then
+    if goal and goal.map and goal.x and goal.y then
         -- Polestar omits continent coordinates that would be misleading inside
         -- or outside an instance. Its formatter owns that choice.
         local location = P.Text(P.Call(ui, "PlaceLocation", goal))
@@ -413,7 +434,18 @@ local function GoalHover(row)
             lines[#lines + 1] = { text = "Location", right = location, kind = "tip", status = "passive", purpose = "detail" }
         end
     end
+    AddQuestFollowups(row, lines)
     return lines
+end
+
+function P.SetQuestFollowupHover(runtime, row, goal)
+    local quest = Source.Scalar(row.questID)
+    if runtime.Unlocks and type(runtime.Unlocks.Ready) == "function"
+        and runtime.UI and type(runtime.UI.UnlockLines) == "function"
+        and type(quest) == "number" and quest > 0 and quest < math.huge and quest % 1 == 0
+        and not (goal.t == "turnin" and goal.status == "done") then
+        row.hoverRuntime, row.resolveHover = runtime, GoalHover
+    end
 end
 
 function P.BuildStep(runtime, view, sticky)
@@ -499,6 +531,7 @@ function P.BuildStep(runtime, view, sticky)
             or copied.quest and copied.t ~= "accept" and copied.t ~= "turnin" then
             goalRow.hoverGoal, goalRow.hoverUI, goalRow.resolveHover = copied, runtime.UI, GoalHover
         end
+        P.SetQuestFollowupHover(runtime, goalRow, goal)
         step.rows[#step.rows + 1] = goalRow
         if subline and subline ~= title then
             -- A native subline can combine progress, contacts and directions.
