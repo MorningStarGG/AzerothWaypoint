@@ -373,7 +373,7 @@ NS.HELP_PAGES = {
             Text({
                 "Enable Show Flight Map Taxi List under General > Routing. Browse the route destination, favorites, recent flights, current-zone flights and reachable destinations grouped by zone. Hover a row to highlight the matching map node, select a reachable flight to take it.",
                 "",
-                "Reachable flights show fares. InFlight can supply times on both clients. On Forever, AWP can also use times from DaylightUI, Farstrider or Ellesmere UI. A ~ indicates an estimate.",
+                "Reachable flights show fares. InFlight can supply flight times on both clients. On Forever, when InFlight has no time or is not installed/enabled, AWP checks flight times from other sources. DaylightUI, Ellesmere UI, AuroraGuide and Polestar can provide flight times. FarstriderLib can also provide estimates. A ~ marks an estimate. Hover over a flight to see the source.",
                 "Use Flight Map Taxi List Side to choose Left, Right or Auto (available screen space), and Flight Map Taxi List Text Size to improve readability.",
             }),
         },
@@ -417,6 +417,8 @@ NS.HELP_PAGES = {
                 "Back can return to an earlier step to recover a missing quest acceptance or open Go to Step when the appropriate step is unclear. RestedXP's own pause setting is respected.",
                 "",
                 "Switch between up to six recently used unique guides. Removing a guide from this list does not delete its progress. Open New Guide opens RestedXP's own guide chooser.",
+                "",
+                "Use the Tracker Viewer menu to review quests outside your RestedXP route. Another guide may still use a listed quest. Choose which quests to abandon and confirm in RestedXP.",
             }),
             Heading("Azeroth Pilot Reloaded (APR)"),
             Text({
@@ -436,11 +438,11 @@ NS.HELP_PAGES = {
                 "",
                 "When Polestar asks about an escort or group quest, choose whether to attempt or skip it directly from the Viewer. Step explanations, escort notes, warnings about difficult encounters and the optional left-out quest summary are also available.",
                 "",
-                "Right-click a goal and choose Next Target or Next Spawn Spot when Polestar offers another place to do it.",
+                "Right-click a goal and choose Next Target or Next Spawn Spot when Polestar offers another place to do it. Nearby suggestions appear together under While you're here. Choose Not now to dismiss just that suggestion. The guide menu also offers Polestar's Free mode, Group Finder and shopping list when available.",
                 "",
                 "When a guide requires a higher level to continue, the Level with ... meanwhile suggestion opens the appropriate leveling guide while keeping the original guide open.",
                 "",
-                "Polestar provides optional travel planning, terrain-aware walking and nearby service searches. Configure Plan travel routes, Class teleports, Walk real paths and walking style in Polestar's own settings.",
+                "Polestar provides optional travel planning, terrain-aware walking and nearby service searches. Configure walking and travel in Polestar's settings. Navigation Compatibility lets you review its ground trail and travel button.",
             }),
             Heading("Beeline (Forever)"),
             Text({
@@ -457,6 +459,8 @@ NS.HELP_PAGES = {
             Heading("AuroraGuide (Forever)"),
             Text({
                 "Choose Make AuroraGuide Active in the guide dropdown to follow its automatic guidance. To pin a particular quest, use Choose Quest in the header or left-click its row and choose Guide to This Quest. Resume Automatic Guidance releases the pin.",
+                "",
+                "While traveling to a step destination, open the current step's menu and choose Drop target to return to the leveling plan.",
                 "",
                 "Hover the main step line to see why AuroraGuide suggests it, its location, and available quest details. To browse the full plan, choose Open Leveling Plan.",
                 "",

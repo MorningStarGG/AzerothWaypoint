@@ -2,6 +2,67 @@ local NS = _G.AzerothWaypointNS
 
 NS.CHANGELOG_DATA = {
     {
+        version = "5.2.1",
+        sections = {
+            {
+                title = "Flight Map Taxi List (WoW Forever)",
+                entries = {
+                    { text = "InFlight stays first. When it has no time for a flight or is not installed/enabled, AWP looks for a recording from your other installed sources. Hover over a flight to see which addon supplied its time. A tilde (~) marks an estimate.",                                 level = 1 },
+                    { text = "Polestar supplies times your character recorded for the same departure and landing. AuroraGuide shares recordings across characters. AWP checks both flight masters against the recorded locations so a flight that ended early cannot supply the time for the full trip.", level = 1 },
+                }
+            },
+            {
+                title = "Polestar Tracker Viewer and Guide Actions (WoW Forever)",
+                entries = {
+                    { text = "Nearby suggestions now share one **While you're here** section. Choose **Route This Goal** to follow one, or **Not now** to dismiss just that suggestion. AWP switches routes only when Polestar accepts the suggestion and supplies its waypoint.",                                                                                              level = 1 },
+                    { text = "Quest tooltips now include a **Leads to** section when Polestar has follow-up details. Hover over a quest row or focus it with a controller to see which quests it unlocks, along with the chain's final quest and reward when available.",                                                                                                       level = 1 },
+                    { text = "The guide menu offers Polestar's **Free mode**, **Group Finder**, and shopping list when available. On eligible rows you can find players on the same quest, choose a route option, or clear that choice. At the end of a guide, the Viewer offers Polestar's next action, such as starting the next guide, choosing a path, or undoing a skip.", level = 1 },
+                    { text = "Steps for quests started by an item now show when to collect the item and when to use it from your bags. Guide Actions can show usable items beside their objectives, a button to target a rare, and a Hearthstone button when the guide calls for it.",                                                                                          level = 1 },
+                    { text = "Escort waypoints show Polestar's instruction to stay close when the NPC is in sight. A warning from Polestar takes priority when one applies. Changing sound, scale, or trail appearance no longer rebuilds the guide text.",                                                                                                                     level = 1 },
+                }
+            },
+            {
+                title = "Polestar Travel Planner and Nearby Services (WoW Forever)",
+                entries = {
+                    { text = "Walking routes now use Polestar's road danger information. When Polestar confirms that a direct walk outside a capital is unreachable, AWP can ask it for another route. Moving away from the route triggers fewer repeat searches, and AWP can reuse walking times it already measured from possible landings.", level = 1 },
+                    { text = "Boat and zeppelin guidance can recover if you leave the ride early or board the wrong one. Staying aboard a looping route keeps the ride active as its next dock changes.",                                                                                                                                       level = 1 },
+                    { text = "**Search Nearby** can find battlemasters through Polestar's Codex. When AWP uses Polestar for a dungeon entrance, it can choose the door for the target NPC or object's wing when Polestar identifies it.",                                                                                                       level = 1 },
+                    { text = "**Navigation Compatibility** now covers Polestar's ground trail and travel button. You can keep the trail when Polestar is your Travel Planner and both destinations match. AWP flags it when the planner or destination differs, and flags the travel button when both addons have a travel action to show.",    level = 1 },
+                }
+            },
+            {
+                title = "AuroraGuide Tracker Viewer (WoW Forever)",
+                entries = {
+                    { text = "Choose **Drop target** from the current travel step's menu to stop a trip to loot, a library book, or a quest you pinned and return to your leveling plan. The action checks that you're still following the same target if your guide changes while the menu is open.", level = 1 },
+                }
+            },
+            {
+                title = "Questie and QuestieDB (WoW Forever)",
+                entries = {
+                    { text = "Using **TomTom** on a quest page in **My Journey** keeps Questie's exact destination and shows the quest with the NPC or object you are going to. Waypoints from standalone NPC or object pages stay independent of the last quest you viewed.",                                   level = 1 },
+                    { text = "Selecting an objective from Questie's tracker or map keeps that objective's location and text. AWP shows live progress when Questie identifies the matching quest-log row. Quests that send you to the same spot stay distinct in your waypoint queue, including after a reload.", level = 1 },
+                    { text = "Updated support for QuestieDB 1.1.12's contract 6. AWP picks up quest and location corrections when they are applied or withdrawn. Progress changes for an unrelated quest no longer redraw the active quest's World Overlay.",                                                    level = 1 },
+                }
+            },
+            {
+                title = "RestedXP 4.11.43",
+                entries = {
+                    { text = "At the bank, the waypoint shows the next deposit or withdrawal. The Tracker Viewer shows the banker's name once for consecutive instructions and keeps item notes with the task.",     level = 1 },
+                    { text = "Target buttons now show when RestedXP will also send an **Assist**, **Attack**, or **Warning** ping. The label follows your RestedXP settings and party role.",                        level = 1 },
+                    { text = "Choose **Review quests outside this RestedXP route...** in the Tracker Viewer menu to open RestedXP's quest cleanup. You choose which quests to abandon and confirm inside RestedXP.", level = 1 },
+                }
+            },
+            {
+                title = "Waypoint Queues and Guide Actions",
+                entries = {
+                    { text = "Use **Delete Selected** to remove checked queues or **Remove Selected** to remove checked destinations inside a queue. Both buttons show how many are selected. Individual delete buttons are visible on WoW Forever.", level = 1 },
+                    { text = "Temporary TomTom waypoints from other addons, such as Onward, appear under **Transient** for the current session. They no longer take over navigation after a reload or character switch.",                             level = 1 },
+                    { text = "Target buttons use a speech bubble for friendly targets and a sword for hostile targets when the guide supplies no icon. Beeline's quest-item buttons now show the item's icon when available.",                        level = 1 },
+                }
+            },
+        },
+    },
+    {
         version = "5.2.0",
         sections = {
             {

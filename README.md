@@ -3,7 +3,7 @@
 > A TomTom-powered navigation bridge, travel planner, waypoint queue, and 3D world overlay for World of Warcraft. One navigation arrow. Smarter routes. Your favorite guides. A more connected World of Warcraft experience.
 
 ![](https://github.com/MorningStarGG/AzerothWaypoint/blob/main/media/banner.png?raw=true)
-![Version](https://img.shields.io/badge/version-5.2.0-blue)
+![Version](https://img.shields.io/badge/version-5.2.1-blue)
 ![Game](https://img.shields.io/badge/Clients-Retail%20%7C%20WoW%20Forever-orange)
 ![Required](https://img.shields.io/badge/Required-TomTom-red)
 ![License](https://img.shields.io/badge/license-GPL--3.0-green)
@@ -120,13 +120,13 @@ You can use a different travel planner from your active guide. For example, you 
 
 | Travel planner | What it offers |
 |---|---|
-| **TomTom Direct** | Simple, direct navigation. Always available. |
-| **Zygor / LibRover** | Travel-aware routes, transport connections, and rich flight-path information. |
-| **Farstrider** | Routes using flights, portals, transports, spells, items, and travel nodes. Requires FarstriderLib and its data. |
-| **Mapzeroth** | Travel-aware routing, supported walking paths, instance entrances, toys, and wearable teleport items. |
-| **Polestar** | Forever travel planning with optional terrain-aware walking. |
-| **Dugi** | Travel planning using Dugi's Taxi System and your existing Dugi travel preferences. |
-| **QuestieRouter** | Forever travel planning with optional navigation packs for walking routes. |
+| **[Dugi](https://www.curseforge.com/wow/addons/dugi-guides)** | Travel planning using Dugi's Taxi System and your existing Dugi travel preferences. |
+| **[Farstrider](https://www.curseforge.com/wow/addons/farstriderlib) & [FarstriderLibData](https://www.curseforge.com/wow/addons/farstriderlib-data)** | Routes using flights, portals, transports, spells, items, and travel nodes. Requires FarstriderLib and its data. |
+| **[Mapzeroth](https://www.curseforge.com/wow/addons/mapzeroth)** | Travel-aware routing, supported walking paths, instance entrances, toys, and wearable teleport items. |
+| **[Polestar](https://www.curseforge.com/wow/addons/polestar)** | Forever travel planning with optional terrain-aware walking. |
+| **[QuestieRouter](https://www.curseforge.com/wow/addons/questierouter)** | Forever travel planning with optional navigation packs for walking routes. |
+| **[TomTom](https://www.curseforge.com/wow/addons/tomtom) Direct** | Simple, direct navigation. Always available. |
+| **[Zygor / LibRover](https://zygorguides.com/members/subscription?period=t)** | Travel-aware routes, transport connections, and rich flight-path information. |
 
 Change your planner under **General > Travel Planner** at any time.
 
@@ -287,7 +287,7 @@ An optional panel beside the flight map gives you access to:
 - Searchable reachable destinations grouped by zone.
 - Favorite and recently used flights.
 - Flights within your current zone.
-- Flight times from InFlight on both clients. On Forever, the list can also use DaylightUI, Farstrider or Ellesmere UI. A tilde (~) marks an estimate.
+- Flight times from InFlight on both clients. On Forever, if InFlight has no time for a flight, AWP checks recordings from DaylightUI, Ellesmere UI, AuroraGuide, and Polestar before trying estimates from DaylightUI, Ellesmere UI, or Farstrider. A tilde (~) marks an estimate.
 
 The panel can choose its side automatically, follow the flight map, and adjust its height. You can also customize destination text size.
 
@@ -313,29 +313,25 @@ Use your preferred leveling or questing guide with any supported AWP travel plan
 
 | Guide | Retail | Forever | Optional travel planner |
 |---|:---:|:---:|:---:|
-| Zygor Guides Viewer | ✓ | ✓ | ✓ |
-| Dugi Guides | ✓ | ✓ | ✓ |
-| RestedXP Guides | ✓ | ✓ | — |
-| Azeroth Pilot Reloaded (APR) | ✓ | ✓ | — |
-| WoWPro | ✓ | ✓ | — |
-| Polestar | — | ✓ | ✓ |
-| QuestieRouter | — | ✓ | ✓ |
-| Beeline | — | ✓ | — |
-| AuroraGuide | — | ✓ | — |
+| [AuroraGuide](https://www.curseforge.com/wow/addons/auroraguide) | — | ✓ | — |
+| [Azeroth Pilot Reloaded](https://www.curseforge.com/wow/addons/azeroth-pilot-reloaded) | ✓ | ✓ | — |
+| [Beeline](https://www.curseforge.com/wow/addons/beeline-leveling-guide) | — | ✓ | — |
+| [Dugi Guides](https://www.curseforge.com/wow/addons/dugi-guides) | ✓ | ✓ | ✓ |
+| [Polestar](https://www.curseforge.com/wow/addons/polestar) | — | ✓ | ✓ |
+| [QuestieRouter](https://www.curseforge.com/wow/addons/questierouter) | — | ✓ | ✓ |
+| [RestedXP Guides](https://www.curseforge.com/wow/addons/restedxp-guide) | ✓ | ✓ | — |
+| [WoWPro](https://www.curseforge.com/wow/addons/wow-pro) | ✓ | ✓ | — |
+| [Zygor Guides](https://zygorguides.com/members/subscription?period=t) | ✓ | ✓ | ✓ |
 
 Support depends on compatible current addon releases and available game data.
 
 Multiple guide addons can remain visible at the same time, but only one destination controls navigation at a time. A manual route or another guide can become active without deleting your existing guide progress.
 
-### Zygor Guides Viewer
+### Azeroth Pilot Reloaded (APR)
 
-Zygor integration includes guide navigation, LibRover travel planning, service searches, optional chat instructions, guide switching, and Tracker Viewer support.
+APR supports an independent Tracker Viewer, guide actions, chat instructions, and navigation through your chosen planner.
 
-- Access native guide tabs, the guide chooser, goal checkoffs, and nearest-service searches.
-- View supported quest explanations, buff, equipment, and quest actions.
-- Configure travel route style inside Zygor.
-
-If you prefer Zygor's original window, AWP also offers compact display and hover-based options. If you use Tracker Viewer instead, you can hide the original window while keeping the guide running.
+Next and the step checkbox use APR's native skip behavior, Back uses its undo feature. Route selection opens APR's own route browser.
 
 ### Dugi Guides
 
@@ -344,26 +340,6 @@ Follow Dugi guides using any available AWP travel planner, or select **Dugi** to
 Guide switching uses Dugi's numbered guide slots, with up to six managed slots available through AWP when needed with Kaliel's Tracker. Separate copies of a guide can occupy separate slots. Closing a slot does not delete guide progress.
 
 Optional native-window hiding applies to Dugi's floating window, not its anchored mode.
-
-### RestedXP Guides
-
-AWP follows RestedXP's authored destinations, including guide-linked deathskip routes, while preserving its instructions and progress.
-
-Access RestedXP's native chooser and settings, switch between up to six recently used guides, reload a guide, or jump to a step. Back can return to an earlier quest acceptance when appropriate, or let you choose a step if the intended recovery point is unclear.
-
-RestedXP's own pause and completion behavior remain unchanged.
-
-### Azeroth Pilot Reloaded (APR)
-
-APR supports an independent Tracker Viewer, guide actions, chat instructions, and navigation through your chosen planner.
-
-Next and the step checkbox use APR's native skip behavior, Back uses its undo feature. Route selection opens APR's own route browser.
-
-### WoWPro
-
-WoWPro supports an independent Tracker Viewer, guide actions, chat instructions, and remembered guide switching.
-
-Back can reopen an earlier missing quest acceptance or ask you to choose an earlier step. Quest progress is rechecked, and skips that affect dependent steps retain their confirmation.
 
 ### Polestar (WoW Forever)
 
@@ -392,6 +368,30 @@ Unlike linear guides, QuestieRouter organizes quests into tasks. Use **Choose Ta
 The Viewer keeps individual quest progress visible within grouped tasks and supports an optional native guide banner. Up to six unique guides are remembered in its guide menus.
 
 QuestieRouter's travel planner respects its own transport and walking preferences.
+
+### RestedXP Guides
+
+AWP follows RestedXP's authored destinations, including guide-linked deathskip routes, while preserving its instructions and progress.
+
+Access RestedXP's native chooser and settings, switch between up to six recently used guides, reload a guide, or jump to a step. Back can return to an earlier quest acceptance when appropriate, or let you choose a step if the intended recovery point is unclear.
+
+RestedXP's own pause and completion behavior remain unchanged.
+
+### WoWPro
+
+WoWPro supports an independent Tracker Viewer, guide actions, chat instructions, and remembered guide switching.
+
+Back can reopen an earlier missing quest acceptance or ask you to choose an earlier step. Quest progress is rechecked, and skips that affect dependent steps retain their confirmation.
+
+### Zygor Guides Viewer
+
+Zygor integration includes guide navigation, LibRover travel planning, service searches, optional chat instructions, guide switching, and Tracker Viewer support.
+
+- Access native guide tabs, the guide chooser, goal checkoffs, and nearest-service searches.
+- View supported quest explanations, buff, equipment, and quest actions.
+- Configure travel route style inside Zygor.
+
+If you prefer Zygor's original window, AWP also offers compact display and hover-based options. If you use Tracker Viewer instead, you can hide the original window while keeping the guide running.
 
 ---
 
@@ -473,11 +473,11 @@ Customize AWP on its own or match it to your existing UI addon. Appearance setti
 
 | UI addon | Retail | Forever | Requirements |
 |---|:---:|:---:|---|
-| **AWP** | ✓ | ✓ | Built-in appearance, no additional addon. |
-| **DaylightUI** | — | ✓ | DaylightUI core for appearance, DaylightUI_Quests for tracker hosting. |
-| **Ellesmere UI** | ✓ | ✓ | Blizzard Skins+ and its enabled AzerothWaypoint skin. |
-| **ElvUI** | ✓ | ✓ | ElvUI, no additional skin plugin required. |
-| **GW2 UI** | ✓ | ✓ | GW2 UI, enable its tracker separately for Viewer docking. |
+| **[AWP](https://www.curseforge.com/wow/addons/azerothwaypoint)** | ✓ | ✓ | Built-in appearance, no additional addon. |
+| **[DaylightUI](https://www.curseforge.com/wow/addons/daylightui)** | — | ✓ | DaylightUI core for appearance, DaylightUI_Quests for tracker hosting. |
+| **[EllesmereUI](https://www.curseforge.com/wow/addons/ellesmereui)** | ✓ | ✓ | Blizzard Skins+ and its enabled AzerothWaypoint skin. |
+| **[ElvUI](https://tukui.org/elvui)** | ✓ | ✓ | ElvUI, no additional skin plugin required. |
+| **[GW2 UI](https://www.curseforge.com/wow/addons/gw2-ui)** | ✓ | ✓ | GW2 UI, enable its tracker separately for Viewer docking. |
 
 Select **General > UI Style** to choose a style. Automatic is the default: AWP uses the only available supported style, or asks you to choose if more than one is available.
 
@@ -510,11 +510,11 @@ AWP works independently with TomTom, and optional addons expand what it can do.
 | Category | Supported addons and sources |
 |---|---|
 | **Required** | TomTom |
-| **Guides** | Zygor, Dugi, RestedXP, APR, WoWPro, Polestar (Forever), QuestieRouter (Forever) |
-| **Travel planning** | Zygor / LibRover, FarstriderLib / FarstriderLibData, Mapzeroth, Dugi, Polestar (Forever), QuestieRouter (Forever) |
+| **Guides** | APR, Dugi, Polestar (Forever), QuestieRouter (Forever), RestedXP, WoWPro, Zygor |
+| **Travel planning** | Dugi, FarstriderLib / FarstriderLibData, Mapzeroth, Polestar (Forever), QuestieRouter (Forever), Zygor / LibRover |
 | **Quest information** | Blizzard quest data, QuestieDB (Forever), then loaded BtWQuests packs (both clients) |
 | **Map and rare waypoints** | WorldQuestTab, HandyNotes and supported plugins, SilverDragon, RareScanner |
-| **Flight timing** | InFlight (both clients), DaylightUI, FarstriderLib Data and Ellesmere UI (Forever) |
+| **Flight timing** | InFlight (both clients).Forever can also use DaylightUI, FarstriderLib Data, Ellesmere UI, AuroraGuide, and Polestar |
 | **Objective trackers** | Kaliel's Tracker, Blizzard, Ellesmere UI, DaylightUI, Questie, GW2 UI, subject to client availability |
 | **Appearance** | DaylightUI (Forever), Ellesmere UI, ElvUI, GW2 UI |
 

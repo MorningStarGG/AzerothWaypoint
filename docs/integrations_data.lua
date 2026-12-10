@@ -203,6 +203,7 @@ local INTEGRATIONS = {
         bullets = {
             "AuroraGuide requires the QuestieDB addon to work.",
             "Pin a recommended quest or open the leveling plan from Tracker Viewer. Supported quest items and targets appear in Guide Actions.",
+            "Use Drop target in the current travel step's menu to stop following the current destination.",
             "Review the AuroraGuide arrow, automatic waypoints and tracker visibility in AWP's Navigation Compatibility.",
         },
     },
@@ -454,6 +455,28 @@ local INTEGRATIONS = {
         },
     },
     {
+        category = "Flight Map & Timing",
+        name = "AuroraGuide Flight Times",
+        addons = { "AuroraGuide" },
+        foreverOnly = true,
+        summary = "Supplies recorded flight times for the Taxi List on Forever.",
+        bullets = {
+            "AWP checks that the recorded departure and landing match the flight on the map.",
+            "AuroraGuide shares recordings across characters. The time shown includes the speed of the character who flew.",
+        },
+    },
+    {
+        category = "Flight Map & Timing",
+        name = "Polestar Flight Times",
+        addons = { "Polestar" },
+        url = "https://www.curseforge.com/wow/addons/polestar",
+        foreverOnly = true,
+        summary = "Shows the time this character recorded for the same departure and landing.",
+        bullets = {
+            "When InFlight has no time or is not installed/enabled Polestar can provide flight timing.",
+        },
+    },
+    {
         category = "Map & Waypoint Addons",
         name = "HandyNotes",
         addons = { "HandyNotes" },
@@ -509,6 +532,7 @@ local INTEGRATIONS = {
         summary = "Route to quest destinations selected from Questie's map pins and tracker on Forever.",
         bullets = {
             "Shows the selected available quest or objective information, with live progress from the game.",
+            "Use TomTom on a My Journey quest page to show the quest and the NPC or object Questie sends you to.",
             "Available Questie information can also help locate automatically followed quests when a destination is missing.",
             "QuestieDB is a separate optional download and is checked independently.",
         },
