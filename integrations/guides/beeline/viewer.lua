@@ -57,9 +57,13 @@ A.Register(KEY, {
         local builder = A.CreateBuilder(KEY, guide, index)
         if guide then
             for _, action in ipairs(s.actions or {}) do
-                builder:Emit(action.kind, action.category, action.payload,
-                    action.kind == "target" and ("Target " .. action.payload) or "Use quest item",
-                    nil, action.owner, nil, nil, nil, nil, nil, nil, s.controlsSig)
+                if action.kind == "item" then
+                    A.Typed(builder, "item", action.category, action.payload, action.owner, nil, "Use quest item", nil,
+                        s.controlsSig)
+                elseif action.kind == "target" then
+                    builder:Emit("target", action.category, action.payload, "Target " .. action.payload,
+                        nil, action.owner, nil, nil, nil, nil, nil, nil, s.controlsSig)
+                end
             end
         end
         return builder:Finish()

@@ -205,11 +205,7 @@ local function UpdateStatus()
             status:SetPoint("CENTER", UIParent, "CENTER", 240, 120)
         end
     end
-    if state.action.iconAtlas then
-        status.icon:SetAtlas(state.action.iconAtlas)
-    else
-        status.icon:SetTexture(state.action.icon or 134400)
-    end
+    Actions.PaintIcon(status.icon, state.action)
     status.text:SetText(Pad.Glyph(key) .. " " .. state.action.label .. suffix)
     local appearance = NS.Internal.Appearance
     if appearance then

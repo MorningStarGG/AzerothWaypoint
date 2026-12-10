@@ -21,9 +21,23 @@ local scripts = { "PreClick", "OnClick", "PostClick" }
 local attributeIndex = {}
 for index, name in ipairs(attributes) do attributeIndex[name] = index end
 local modifiers = { "shift", "ctrl", "alt" }
+local QUESTION_MARK = 134400
+local categoryIcons = {
+    friendly = "Interface\\GossipFrame\\GossipGossipIcon",
+    hostile = "Interface\\Icons\\INV_Sword_04",
+    items = "Interface\\Icons\\INV_Misc_Bag_08",
+    equipment = "Interface\\Icons\\INV_Chest_Cloth_17",
+    spells = "Interface\\Icons\\Spell_Holy_MagicalSentry",
+}
 local function Scalar(value) return NS.Internal.GuideSourceRuntime.Scalar(value) end
 local function Combat() return InCombatLockdown() == true end
 local function Settings(key) return NS.GetGuideActionSettings(key) end
+local function ActionTexture(value)
+    if type(value) == "number" and value > 0 and value ~= QUESTION_MARK then return value end
+    if type(value) == "string" and value ~= "" and not value:lower():find("inv_misc_questionmark", 1, true) then
+        return value
+    end
+end
 local function ApplyNativeCloak(provider, wanted)
     wanted = wanted or provider.viewerHidesControls == true
     if wanted or provider.nativeHideWanted then provider.cloak:Refresh() end
@@ -119,7 +133,7 @@ function Actions.CreateBuilder(key, guide, step)
         if not guide or not step then return end
         payload, label, icon, owner = Scalar(payload), Scalar(label), Scalar(icon), Scalar(owner)
         if type(label) ~= "string" then label = "Guide action" end
-        if type(icon) ~= "number" and type(icon) ~= "string" then icon = nil end
+        icon = ActionTexture(icon)
         if kind == "item" or kind == "toy" or kind == "spell" or kind == "equip" then
             if type(payload) ~= "number" or payload <= 0 or payload >= math.huge or payload ~= math.floor(payload) then return end
         elseif kind == "target" then
@@ -134,7 +148,8 @@ function Actions.CreateBuilder(key, guide, step)
         if type(iconRegion) == "table" or type(iconRegion) == "userdata" then
             atlas = type(iconRegion.GetAtlas) == "function" and Scalar(iconRegion:GetAtlas()) or nil
             if type(atlas) ~= "string" or atlas == "" then atlas = nil end
-            local file = not atlas and type(iconRegion.GetTexture) == "function" and Scalar(iconRegion:GetTexture())
+            local file = not atlas and type(iconRegion.GetTexture) == "function"
+                and ActionTexture(Scalar(iconRegion:GetTexture()))
             if atlas then
                 icon = nil
             elseif type(file) == "number" or type(file) == "string" then
@@ -256,7 +271,11 @@ local function NameIcon(builder, kind, id)
     end
     if kind == "spell" and C_Spell and type(C_Spell.GetSpellInfo) == "function" then
         local info = C_Spell.GetSpellInfo(id)
-        return info and Scalar(info.name), info and Scalar(info.iconID)
+        local icon = info and ActionTexture(Scalar(info.iconID))
+        if not icon and type(C_Spell.GetSpellTexture) == "function" then
+            icon = ActionTexture(Scalar(C_Spell.GetSpellTexture(id)))
+        end
+        return info and Scalar(info.name), icon
     elseif C_Item then
         local name = type(C_Item.GetItemNameByID) == "function" and Scalar(C_Item.GetItemNameByID(id))
         local icon = type(C_Item.GetItemIconByID) == "function" and Scalar(C_Item.GetItemIconByID(id))
@@ -267,10 +286,10 @@ function Actions.IsNativeVisible(button)
     return button and button:IsShown() and (type(button.IsVisible) ~= "function" or button:IsVisible())
 end
 
-function Actions.Typed(builder, kind, category, id, owner, native, label, iconRegion)
+function Actions.Typed(builder, kind, category, id, owner, native, label, iconRegion, boundGoal)
     local name, icon = NameIcon(builder, kind, id)
     builder:Emit(kind, category, id, name or label or "Guide action", icon, owner, native, nil, iconRegion, nil, nil,
-        name and label ~= name and label or nil)
+        name and label ~= name and label or nil, boundGoal)
 end
 
 function Actions.Native(builder, button, category, owner, label, unsupported, iconRegion, portrait, framedIcon)
@@ -388,6 +407,20 @@ local function CopyNativeBinding(button, action, live)
         end
     end
 end
+function Actions.PaintIcon(icon, action)
+    icon:SetTexCoord(0, 1, 0, 1)
+    if action.iconAtlas then
+        icon:SetAtlas(action.iconAtlas)
+    else
+        icon:SetTexture(action.icon or action.fallbackIcon or categoryIcons[action.category]
+            or (action.kind == "target" and categoryIcons.hostile) or QUESTION_MARK)
+        if action.iconCoords then icon:SetTexCoord(unpack(action.iconCoords)) end
+    end
+    if action.portrait and type(SetPortraitTextureFromCreatureDisplayID) == "function" then
+        pcall(SetPortraitTextureFromCreatureDisplayID, icon, action.portrait)
+    end
+end
+
 function Actions.Bind(button, key, action, secure)
     local tip = AccessibleTooltip()
     local hovered = button._awpAction ~= action and tip and tip:IsOwned(button)
@@ -407,17 +440,7 @@ function Actions.Bind(button, key, action, secure)
     if not action then
         button:Hide(); return
     end
-    local icon = button.icon
-    icon:SetTexCoord(0, 1, 0, 1)
-    if action.iconAtlas then
-        icon:SetAtlas(action.iconAtlas)
-    else
-        icon:SetTexture(action.icon or 134400)
-        if action.iconCoords then icon:SetTexCoord(unpack(action.iconCoords)) end
-    end
-    if action.portrait and type(SetPortraitTextureFromCreatureDisplayID) == "function" then
-        pcall(SetPortraitTextureFromCreatureDisplayID, icon, action.portrait)
-    end
+    Actions.PaintIcon(button.icon, action)
     if SecureNative(action) then
         -- Execute the copied attributes through this button's own template.
         -- Calling the native secure OnClick through Lua loses secure execution.

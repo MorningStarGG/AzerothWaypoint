@@ -247,8 +247,8 @@ local function UpdateFooterState(selectedQueue, queueType, viewMode, snapshot)
 
     ui.content.questsButton:SetShown(not isDetail and not ui.companionHost)
 
-    local footerHeight = M.ReflowFooterButtons(viewMode, selectedQueue, queueType)
     M.UpdateBulkDeleteButton(selectedQueue, queueType, viewMode)
+    local footerHeight = M.ReflowFooterButtons(viewMode, selectedQueue, queueType)
     local bottomInset = footerHeight > 0 and (footerHeight + 20) or 12
 
     if isDetail then
@@ -839,56 +839,22 @@ CreateQueueTabUI = function()
     content.exportButton:SetSize(84, 24)
     content.exportButton:SetScript("OnClick", M.OpenExportWindow)
 
-    for _, button in ipairs({ content.useButton, content.clearButton, content.toggleDetailsButton,
-        content.questsButton, content.importButton, content.exportButton, content.backButton }) do
-        M.StyleQueueButton(button)
-    end
-
-    content.bulkDeleteButton = CreateFrame("Button", nil, content)
-    content.bulkDeleteButton:SetSize(26, 26)
+    content.bulkDeleteButton = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+    content.bulkDeleteButton:SetSize(136, 24)
     content.bulkDeleteButton:Hide()
-    content.bulkDeleteButton.icon = content.bulkDeleteButton:CreateTexture(nil, "ARTWORK")
-    content.bulkDeleteButton.icon:SetPoint("CENTER")
-    content.bulkDeleteButton.icon:SetSize(22, 22)
-    content.bulkDeleteButton.icon:SetAtlas("common-icon-delete", false)
-    content.bulkDeleteButton.glow = content.bulkDeleteButton:CreateTexture(nil, "OVERLAY")
-    content.bulkDeleteButton.glow:SetPoint("CENTER")
-    content.bulkDeleteButton.glow:SetSize(24, 24)
-    content.bulkDeleteButton.glow:SetAtlas("common-icon-delete", false)
-    content.bulkDeleteButton.glow:SetBlendMode("ADD")
-    content.bulkDeleteButton.glow:SetAlpha(0.7)
-    content.bulkDeleteButton.glow:Hide()
     content.bulkDeleteButton:SetScript("OnClick", function(self)
-        if self.deleteMode == "items" then
+        if self.queueKey then
             M.DeleteSelectedQueueItems(self.queueKey)
         else
             M.DeleteSelectedQueues()
         end
     end)
-    content.bulkDeleteButton:SetScript("OnEnter", function(self)
-        if self.glow then
-            self.glow:Show()
-        end
-        if GameTooltip then
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            if self.deleteMode == "items" then
-                GameTooltip:SetText("Remove selected destinations", 1, 1, 1)
-                GameTooltip:AddLine(string.format("%d selected", tonumber(self.deleteCount) or 0), 0.8, 0.8, 0.8)
-            else
-                GameTooltip:SetText("Delete selected queues", 1, 1, 1)
-                GameTooltip:AddLine(string.format("%d selected", tonumber(self.deleteCount) or 0), 0.8, 0.8, 0.8)
-            end
-            GameTooltip:Show()
-        end
-    end)
-    content.bulkDeleteButton:SetScript("OnLeave", function(self)
-        if self.glow then
-            self.glow:Hide()
-        end
-        if GameTooltip then
-            GameTooltip:Hide()
-        end
-    end)
+
+    for _, button in ipairs({ content.useButton, content.clearButton, content.toggleDetailsButton,
+        content.questsButton, content.importButton, content.exportButton, content.backButton,
+        content.bulkDeleteButton }) do
+        M.StyleQueueButton(button)
+    end
 
     if NS.Internal.Appearance then NS.Internal.Appearance.RegisterReflow(content, M.Refresh) end
     SyncQueueHost(WorldMapFrame, questMapFrame)

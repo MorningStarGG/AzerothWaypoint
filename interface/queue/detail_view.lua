@@ -23,12 +23,7 @@ local SUMMARY_TEXT_GAP = 4
 
 local function LayoutDetailSummary(content)
     local page, title, details = content.detailPage, content.detailMetaTitle, content.detailMeta
-    local rightPadding = SUMMARY_SIDE_PADDING
-    local bulkDelete = content.bulkDeleteButton
-    if bulkDelete and bulkDelete:IsShown() then
-        rightPadding = M.BULK_DELETE_RIGHT_INSET + bulkDelete:GetWidth() + SUMMARY_TEXT_GAP
-    end
-    details:SetWidth(math.max(1, page:GetWidth() - SUMMARY_SIDE_PADDING - rightPadding))
+    details:SetWidth(math.max(1, page:GetWidth() - 2 * SUMMARY_SIDE_PADDING))
 
     local overhead = SUMMARY_TOP_PADDING + math.ceil(title:GetStringHeight()) + SUMMARY_TEXT_GAP + SUMMARY_BOTTOM_PADDING
     local availableHeight = page:GetHeight() - content.detailHeader:GetHeight() - ROUTE_TOP_GAP - ROUTE_SUMMARY_GAP -
@@ -295,38 +290,8 @@ function M.RenderDetailPage(selectedQueue, queueType, detailRows)
                 row.icon:SetSize(18, 18)
                 row.icon:SetPoint("LEFT", row, "LEFT", 7, 0)
                 row.icon:Hide()
-                row.deleteButton = CreateFrame("Button", nil, row)
-                row.deleteButton:SetSize(18, 18)
-                row.deleteButton:SetPoint("RIGHT", row, "RIGHT", -4, 0)
-                row.deleteButton:RegisterForClicks("LeftButtonUp")
-                row.deleteButton.icon = row.deleteButton:CreateTexture(nil, "ARTWORK")
-                row.deleteButton.icon:SetPoint("CENTER")
-                row.deleteButton.icon:SetSize(18, 18)
-                row.deleteButton.icon:SetAtlas("common-icon-delete", false)
-                row.deleteButton.glow = row.deleteButton:CreateTexture(nil, "OVERLAY")
-                row.deleteButton.glow:SetPoint("CENTER")
-                row.deleteButton.glow:SetSize(18, 18)
-                row.deleteButton.glow:SetAtlas("common-icon-delete", false)
-                row.deleteButton.glow:SetBlendMode("ADD")
-                row.deleteButton.glow:SetAlpha(0.7)
-                row.deleteButton.glow:Hide()
-                row.deleteButton:SetScript("OnClick", function(self)
-                    local parent = self:GetParent()
+                row.deleteButton = M.CreateRowDeleteButton(row, "Remove destination", function(parent)
                     M.RemoveQueueDestination(parent.queueKey, parent.queueDestinationIndex)
-                end)
-                row.deleteButton:SetScript("OnEnter", function(self)
-                    self.glow:Show()
-                    if GameTooltip then
-                        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-                        GameTooltip:SetText("Remove destination", 1, 1, 1)
-                        GameTooltip:Show()
-                    end
-                end)
-                row.deleteButton:SetScript("OnLeave", function(self)
-                    self.glow:Hide()
-                    if GameTooltip then
-                        GameTooltip:Hide()
-                    end
                 end)
                 row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
                 row:SetScript("OnClick", function(self, button)

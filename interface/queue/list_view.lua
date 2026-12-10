@@ -92,40 +92,9 @@ function M.RenderListPage(snapshot, rows, selectedKey)
                 end
             end)
             row.check:Hide()
-            row.deleteButton = CreateFrame("Button", nil, row)
-            row.deleteButton:SetSize(18, 18)
-            row.deleteButton:SetPoint("RIGHT", row, "RIGHT", -4, 0)
-            row.deleteButton:RegisterForClicks("LeftButtonUp")
-            row.deleteButton.icon = row.deleteButton:CreateTexture(nil, "ARTWORK")
-            row.deleteButton.icon:SetPoint("CENTER")
-            row.deleteButton.icon:SetSize(18, 18)
-            row.deleteButton.icon:SetAtlas("common-icon-delete", false)
-            row.deleteButton.glow = row.deleteButton:CreateTexture(nil, "OVERLAY")
-            row.deleteButton.glow:SetPoint("CENTER")
-            row.deleteButton.glow:SetSize(18, 18)
-            row.deleteButton.glow:SetAtlas("common-icon-delete", false)
-            row.deleteButton.glow:SetBlendMode("ADD")
-            row.deleteButton.glow:SetAlpha(0.7)
-            row.deleteButton.glow:Hide()
-            row.deleteButton:SetScript("OnClick", function(self)
-                local parent = self:GetParent()
+            row.deleteButton = M.CreateRowDeleteButton(row, "Delete queue", function(parent)
                 M.ClearQueueByKey(parent.queueKey)
             end)
-            row.deleteButton:SetScript("OnEnter", function(self)
-                self.glow:Show()
-                if GameTooltip then
-                    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-                    GameTooltip:SetText("Delete queue", 1, 1, 1)
-                    GameTooltip:Show()
-                end
-            end)
-            row.deleteButton:SetScript("OnLeave", function(self)
-                self.glow:Hide()
-                if GameTooltip then
-                    GameTooltip:Hide()
-                end
-            end)
-            row.deleteButton:Hide()
             row.icon = row:CreateTexture(nil, "ARTWORK")
             row.icon:SetSize(14, 14)
             row.icon:SetPoint("LEFT", row, "LEFT", 8, 0)
@@ -173,7 +142,7 @@ function M.RenderListPage(snapshot, rows, selectedKey)
             local record = pad.RegisterControl(row, { id = "queue:" .. tostring(rowData.key or rowData.sectionKey) })
             if record then
                 record.more = row.rowType == "queue" and
-                function() row:GetScript("OnClick")(row, "RightButton") end or nil
+                    function() row:GetScript("OnClick")(row, "RightButton") end or nil
             end
         end
 

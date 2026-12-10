@@ -12,8 +12,6 @@ local M = NS.Internal.QueueUI
 local ui = M.ui
 local FW = NS.Internal.Interface and NS.Internal.Interface.Framework
 
-M.BULK_DELETE_RIGHT_INSET = 18
-
 local _iconKeyParts = {}
 
 local function GetNativeOverlay()
@@ -266,6 +264,42 @@ function M.StyleQueueButton(button)
     })
 end
 
+local deleteAtlas
+function M.CreateRowDeleteButton(row, label, onClick)
+    if deleteAtlas == nil then
+        local getAtlasInfo = C_Texture and C_Texture.GetAtlasInfo
+        deleteAtlas = getAtlasInfo and (
+            (getAtlasInfo("128-RedButton-Delete") and "128-RedButton-Delete")
+            or (getAtlasInfo("common-icon-delete") and "common-icon-delete")) or false
+    end
+
+    local button = CreateFrame("Button", nil, row)
+    button:SetSize(18, 18)
+    button:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+    button:RegisterForClicks("LeftButtonUp")
+    local icon = button:CreateTexture(nil, "ARTWORK")
+    icon:SetAllPoints()
+    if deleteAtlas then
+        icon:SetAtlas(deleteAtlas, false)
+    else
+        icon:SetTexture("Interface\\Buttons\\UI-Panel-MinimizeButton-Up")
+    end
+    button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    button:SetScript("OnClick", function() onClick(row) end)
+    button:SetScript("OnEnter", function(self)
+        if GameTooltip then
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            GameTooltip:SetText(label, 1, 1, 1)
+            GameTooltip:Show()
+        end
+    end)
+    button:SetScript("OnLeave", function(self)
+        if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
+    button:Hide()
+    return button
+end
+
 function M.ReflowFooterButtons(viewMode, selectedQueue, queueType)
     if not ui.content then
         return 0
@@ -290,6 +324,11 @@ function M.ReflowFooterButtons(viewMode, selectedQueue, queueType)
         addButton(ui.content.importButton, 72)
         addButton(ui.content.exportButton, 84)
         addButton(ui.content.questsButton, 84)
+    end
+    local bulkDelete = ui.content.bulkDeleteButton
+    if bulkDelete and bulkDelete:IsShown() then
+        local text = bulkDelete:GetFontString()
+        addButton(bulkDelete, math.max(136, math.ceil(text:GetUnboundedStringWidth()) + 20))
     end
 
     if #visibleButtons == 0 then
@@ -354,32 +393,21 @@ function M.UpdateBulkDeleteButton(selectedQueue, queueType, viewMode)
 
     local count = 0
     local enabled = false
-    local anchorFrame = ui.content.listPage
-    if viewMode == "detail"
-        and queueType == "manual"
-        and type(selectedQueue) == "table"
-        and type(selectedQueue.id) == "string"
-    then
-        count = #M.GetSelectedQueueItemIndexes(selectedQueue.id)
-        enabled = count > 0 and type(NS.RemoveQueueItems) == "function"
-        button.deleteMode = "items"
-        button.queueKey = selectedQueue.id
-        anchorFrame = ui.content.summaryPanel or ui.content.detailPage
-    else
+    button.queueKey = nil
+    if viewMode == "detail" then
+        if queueType == "manual" and type(selectedQueue) == "table" and type(selectedQueue.id) == "string" then
+            button.queueKey = selectedQueue.id
+            count = #M.GetSelectedQueueItemIndexes(selectedQueue.id)
+            enabled = count > 0 and type(NS.RemoveQueueItems) == "function"
+        end
+    elseif viewMode == "list" then
         count = #M.GetSelectedQueueIDs()
         enabled = count > 0 and type(NS.ClearQueuesByID) == "function"
-        button.deleteMode = "queues"
-        button.queueKey = nil
     end
 
-    button.deleteCount = count
     button:SetShown(count > 0)
     button:SetEnabled(enabled)
-    button:SetAlpha(enabled and 1 or 0.45)
-    if count <= 0 then
-        return
+    if count > 0 then
+        button:SetText(string.format(button.queueKey and "Remove Selected (%d)" or "Delete Selected (%d)", count))
     end
-
-    button:ClearAllPoints()
-    button:SetPoint("BOTTOMRIGHT", anchorFrame, "BOTTOMRIGHT", -M.BULK_DELETE_RIGHT_INSET, 14)
 end

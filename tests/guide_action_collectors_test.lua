@@ -217,9 +217,11 @@ if os.getenv("AWP_TEST_SUITE") ~= "standalone" then
         SendMacroPing = function() error("Collecting a button sent a ping") end,
         IsInGroup = function() return grouped end,
         UnitIsGroupLeader = function() return leader end,
-        _G = { GetCVarBool = function(key)
-            assert(key == "enablePings"); return pings
-        end },
+        _G = {
+            GetCVarBool = function(key)
+                assert(key == "enablePings"); return pings
+            end
+        },
     }
     loadNative("forever", "RXPGuides/Targeting.lua", "addon.targeting:ConfigureTargetButton", env)
     rxp.game = "FOREVER"
@@ -536,6 +538,34 @@ assert(#model.actions == 5 and not model.actions[3].owner,
     "Unavailable quest data lost panel actions or retained an old match")
 queryFailed = false
 assert(collectQR().actions[3].owner == qSnapshot.taskKey, "Recovered quest data did not restore the item owner")
+
+local beeStep = {}
+local beeRoute = { steps = { beeStep, _gen = 1 } }
+local beeSnapshot = {
+    id = "b",
+    state = "ready",
+    active = 1,
+    actionStep = beeStep,
+    sourceRoute = beeRoute,
+    sourceList = beeRoute.steps,
+    sourceGeneration = 1,
+    controlsSig = "beeline step 1",
+    actions = {
+        { kind = "target", category = "friendly", payload = "Regthar Deathgate", owner = "target" },
+        { kind = "item",   category = "items",    payload = 42,                  owner = "item" },
+    },
+}
+BeelineData = beeRoute
+NS.Internal.BeelineProvider = API({ Engine = { CardAt = function() return 1 end } }, beeSnapshot)
+Common.SourceViewer = { Register = function() return {} end }
+assert(loadfile("integrations/guides/beeline/viewer.lua"))()
+local beeActions = A.providers.beeline.collect().actions
+assert(beeActions[1].label == "Target Regthar Deathgate" and beeActions[1].kind == "target")
+assert(beeActions[2].icon == 123 and beeActions[2].label == "Item" and beeActions[2].tooltipID == 42)
+assert(beeActions[2].owner == "item" and A.providers.beeline.isActionCurrent(beeActions[2]))
+beeSnapshot.controlsSig = "beeline step 2"
+assert(not A.providers.beeline.isActionCurrent(beeActions[2]))
+
 f.flavor = "retail"; A.providers.polestar = nil
 assert(loadfile("integrations/guides/polestar/actions.lua"))()
 assert(not A.providers.polestar, "Forever-only actions registered on Retail")

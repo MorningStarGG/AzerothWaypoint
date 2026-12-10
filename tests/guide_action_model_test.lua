@@ -402,6 +402,26 @@ for _, button in ipairs({ panel.standard[1], line._awpInlineActions.standard[1] 
     assert(button.icon.atlas == "guide-atlas")
     A.Bind(button, "apr", { icon = 222, kind = "item", payload = 456 }, true)
     assert(not button.icon.atlas and button.icon.texture == 222, "A pooled action kept previous artwork")
+    A.Bind(button, "apr", { kind = "target", category = "friendly", payload = "Regthar Deathgate" }, true)
+    assert(button.icon.texture == "Interface\\GossipFrame\\GossipGossipIcon")
+    assert(button:GetAttribute("macrotext") == "/cleartarget\n/targetexact Regthar Deathgate")
+    A.Bind(button, "apr", { kind = "target", category = "hostile", payload = "Razormane Defender" }, true)
+    assert(button.icon.texture == "Interface\\Icons\\INV_Sword_04")
+end
+do
+    C_Item = {
+        GetItemNameByID = function() return "Quest item" end,
+        GetItemIconByID = function() return 222 end,
+    }
+    local builder = A.CreateBuilder("beeline", "Guide", 6)
+    local placeholder = f.Frame()
+    placeholder:SetTexture(134400)
+    A.Typed(builder, "item", "items", 456, "goal", nil, "Use quest item", placeholder, "current")
+    local entry = builder:Finish().actions[1]
+    assert(entry.icon == 222 and entry.boundGoal == "current", "A native placeholder replaced the real item icon")
+    builder:Emit("item", "items", 789, "Uncached item", "Interface\\Icons\\INV_Misc_QuestionMark")
+    A.PaintIcon(panel.standard[1].icon, builder:Finish().actions[2])
+    assert(panel.standard[1].icon.texture == "Interface\\Icons\\INV_Misc_Bag_08")
 end
 settings.apr.enabled, extraItems = true, 5
 A.Request("apr", true); f.Flush()

@@ -4,15 +4,21 @@ local setPoint = Frame.SetPoint
 function Frame:SetPoint(point, ...)
     setPoint(self, point, ...)
     self.anchors = self.anchors or {}
-    self.anchors[point] = {...}
+    self.anchors[point] = { ... }
 end
+
 function Frame:ClearAllPoints() self.point, self.anchors = nil, nil end
+
 function Frame:SetScrollChild() end
+
 function Frame:SetJustifyV() end
+
+function Frame:RegisterForClicks() end
+
 function Frame:SetBlendMode() end
 
-for _, file in ipairs({"core/core", "interface/framework/panels", "interface/queue/state",
-    "interface/queue/model", "interface/queue/widgets", "interface/queue/detail_view"}) do
+for _, file in ipairs({ "core/core", "interface/framework/panels", "interface/queue/state",
+    "interface/queue/model", "interface/queue/widgets", "interface/queue/detail_view" }) do
     assert(loadfile(file .. ".lua"))()
 end
 
@@ -23,7 +29,8 @@ queueUI.ui.content = content
 ns.Internal.Interface.Framework.StyleAttachedListScrollBar = function() end
 queueUI.CreateDetailPage(content)
 
-local page, panel, heading, details = content.detailPage, content.summaryPanel, content.detailMetaTitle, content.detailMeta
+local page, panel, heading, details = content.detailPage, content.summaryPanel, content.detailMetaTitle,
+    content.detailMeta
 page:SetSize(340, 500)
 page:Show()
 
@@ -40,9 +47,14 @@ function details:GetStringHeight()
     return math.min(NaturalDetailsHeight(self), self:GetHeight())
 end
 
-local destination = {mapID = 1412, x = 0.51, y = 0.42, title = "Mulgore 51, 42"}
-local queue = {id = "manual:1", kind = "destination_queue", sourceType = "manual_click",
-    items = {destination}, projection = {derivedEntries = {destination}}}
+local destination = { mapID = 1412, x = 0.51, y = 0.42, title = "Mulgore 51, 42" }
+local queue = {
+    id = "manual:1",
+    kind = "destination_queue",
+    sourceType = "manual_click",
+    items = { destination },
+    projection = { derivedEntries = { destination } }
+}
 local function Render()
     queueUI.RenderDetailPage(queue, "manual", {})
 end
@@ -61,7 +73,8 @@ end
 
 Render()
 CheckLayout()
-assert(details:GetText() == "Type: Destination Queue\nSource: manual_click\nRoute Steps: 1\nQueued Destinations: 1\nFinal: Mulgore 51, 42")
+assert(details:GetText() ==
+"Type: Destination Queue\nSource: manual_click\nRoute Steps: 1\nQueued Destinations: 1\nFinal: Mulgore 51, 42")
 local shortHeight = panel:GetHeight()
 destination.title = string.rep("Azeroth ", 12) .. "Camp"
 Render()
@@ -69,17 +82,22 @@ CheckLayout()
 assert(panel:GetHeight() > shortHeight and details:GetHeight() >= NaturalDetailsHeight(details))
 
 local wideHeight = panel:GetHeight()
-local owner={backend="polestar"}
-ns.State.routing={activeQueueKey=queue.id}
-ns.GetActiveAuthorityRecord=function() return owner end
-ns.GetRoutingBackend=function() return {GetNavigationStatus=function(record)
-    assert(record==owner);return "partial","An enemy town on the planned walk"
-end} end
-Render();CheckLayout()
-assert(details:GetText():find("The last steps here aren't mapped",1,true) and details:GetText():find("Hostile town:",1,true))
-ns.State.routing.activeQueueKey="another-queue"
-Render();CheckLayout()
-assert(not details:GetText():find("Walking:",1,true),"Another queue inherited active walking qualifications")
+local owner = { backend = "polestar" }
+ns.State.routing = { activeQueueKey = queue.id }
+ns.GetActiveAuthorityRecord = function() return owner end
+ns.GetRoutingBackend = function()
+    return {
+        GetNavigationStatus = function(record)
+            assert(record == owner); return "partial", "An enemy town on the planned walk"
+        end
+    }
+end
+Render(); CheckLayout()
+assert(details:GetText():find("The last steps here aren't mapped", 1, true) and
+details:GetText():find("Hostile town:", 1, true))
+ns.State.routing.activeQueueKey = "another-queue"
+Render(); CheckLayout()
+assert(not details:GetText():find("Walking:", 1, true), "Another queue inherited active walking qualifications")
 page:SetWidth(220)
 page:GetScript("OnSizeChanged")(page)
 CheckLayout()
@@ -93,15 +111,64 @@ CheckLayout()
 assert(panel:GetHeight() > normalFontHeight and details:GetHeight() >= NaturalDetailsHeight(details))
 
 content.bulkDeleteButton = fixture.Frame(content)
-content.bulkDeleteButton:SetSize(26, 26)
+content.bulkDeleteButton:SetSize(136, 24)
+content.bulkDeleteButton.GetFontString = function(self) return self end
+content:SetWidth(250)
 ns.RemoveQueueItems = function() end
+ns.ClearQueuesByID = function() end
+queueUI.SetQueueSelected("manual:1", true)
+queueUI.SetQueueSelected("manual:2", true)
+queueUI.UpdateBulkDeleteButton(nil, nil, "list")
+assert(content.bulkDeleteButton:GetText() == "Delete Selected (2)" and not content.bulkDeleteButton.queueKey)
+content.clearButton = fixture.Frame(content)
+content.clearButton:SetSize(60, 24)
+content.useButton = fixture.Frame(content)
+content.useButton:SetSize(96, 24)
 queueUI.SetQueueItemSelected(queue.id, 1, true)
 queueUI.UpdateBulkDeleteButton(queue, "manual", "detail")
+assert(content.bulkDeleteButton:GetText() == "Remove Selected (1)" and content.bulkDeleteButton.queueKey == queue.id)
+assert(queueUI.ReflowFooterButtons("detail", queue, "manual") == 54, "Narrow footer did not wrap")
+assert(content.bulkDeleteButton.anchors.BOTTOMLEFT[4] > content.clearButton.anchors.BOTTOMLEFT[4])
 Render()
 CheckLayout()
-local textRight = heading.anchors.TOPLEFT[3] + details:GetWidth()
-local buttonLeft = page:GetWidth() + content.bulkDeleteButton.anchors.BOTTOMRIGHT[3] - content.bulkDeleteButton:GetWidth()
-assert(textRight < buttonLeft, "Summary text covered the bulk delete button")
+local summaryWidth = details:GetWidth()
+queueUI.UpdateBulkDeleteButton(queue, "guide", "detail")
+assert(not content.bulkDeleteButton:IsShown(), "Guide detail inherited the queue selection")
+Render()
+assert(details:GetWidth() == summaryWidth, "Footer selection changed the summary width")
+
+local nativeCreateTexture = Frame.CreateTexture
+function Frame:CreateTexture(...)
+    local texture = nativeCreateTexture(self, ...)
+    self.testIcon = texture
+    return texture
+end
+
+for _, atlas in ipairs({ "128-RedButton-Delete", "common-icon-delete", false }) do
+    local checks = 0
+    C_Texture = {
+        GetAtlasInfo = function(key)
+            checks = checks + 1
+            if key == atlas then return {} end
+        end
+    }
+    assert(loadfile("interface/queue/widgets.lua"))()
+    local removedRow
+    local row = fixture.Frame(content)
+    local button = queueUI.CreateRowDeleteButton(row, "Delete queue", function(value) removedRow = value end)
+    local previousChecks = checks
+    queueUI.CreateRowDeleteButton(row, "Remove destination", function() end)
+    assert(checks == previousChecks, "Delete atlas availability was queried again")
+    local icon = button.testIcon
+    if atlas then
+        assert(icon.atlas == atlas)
+    else
+        assert(icon.textureFile == "Interface\\Buttons\\UI-Panel-MinimizeButton-Up")
+    end
+    button:GetScript("OnClick")(button)
+    assert(removedRow == row)
+end
+Frame.CreateTexture = nativeCreateTexture
 
 page:SetHeight(240)
 page:GetScript("OnSizeChanged")(page)
