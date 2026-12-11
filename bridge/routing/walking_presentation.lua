@@ -10,8 +10,10 @@ NS.Internal = NS.Internal or {}
 local Display = {}
 NS.Internal.RouteWalkingPresentation = Display
 
-function Display.Describe(leg, mode, endpoint, name, instruction)
-    leg.walkingDescription = { mode = mode, endpoint = endpoint, name = name, instruction = instruction }
+function Display.Describe(leg, mode, endpoint, name, instruction, mounted)
+    leg.walkingDescription = {
+        mode = mode, endpoint = endpoint, name = name, instruction = instruction, mounted = mounted,
+    }
 end
 
 local function Final(leg, description)
@@ -48,14 +50,19 @@ function Display.Resolve(record, leg, guideSnapshot)
     local step = target.guideStepIdentity
     if old and old.mode == description.mode and old.instruction == description.instruction and old.final == final
         and old.name == name and old.purpose == purpose
-        and old.action == action and old.step == step and old.approach == leg.guideApproach then
+        and old.action == action and old.step == step and old.approach == leg.guideApproach
+        and old.mounted == description.mounted then
         return old.value
     end
     local title = description.instruction
     if not title then
         local prefix = leg.guideApproach and "Follow the approach" or description.mode == "road" and "Follow the road" or
             description.mode == "crossing" and "Follow the crossing" or "Follow the path"
-        if name then
+        if description.mounted and name then
+            title = "Ride to " .. name
+        elseif description.mounted then
+            title = description.mode == "road" and "Ride along the road" or "Ride along the path"
+        elseif name then
             title = prefix .. " toward " .. name
         elseif final and (action == "accept" or action == "turnin") then
             title = prefix .. " to the quest giver"
@@ -75,6 +82,7 @@ function Display.Resolve(record, leg, guideSnapshot)
         action = action,
         step = step,
         approach = leg.guideApproach,
+        mounted = description.mounted,
         value = value
     }
     return value

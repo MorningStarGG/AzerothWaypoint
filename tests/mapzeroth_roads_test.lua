@@ -4,10 +4,10 @@ local fixture = assert(loadfile("tests/mapzeroth_backend_test.lua"))()
 local NS, addon = AzerothWaypointNS, MapzerothAddon
 local backend, private = fixture.backend, fixture.private
 local nativeRoot = NativePath("forever", "Mapzeroth/")
-local roadPreference = 5
+local routeMode = "safest"
 local oldGet = addon.Options.Get
 addon.Options.Get = function(self, key)
-    if key == "roadPreference" then return roadPreference end
+    if key == "routeMode" then return routeMode end
     return oldGet(self, key)
 end
 addon.TravelGraph.WorldPosition = function(point)
@@ -46,12 +46,12 @@ points[2].x = 0
 assert(plan().steps[1].walking[2].x == oldValue, "AWP retained mutable native geometry")
 local highCount = #plan().steps[1].walking
 local _, highFingerprint = private.SnapshotState()
-roadPreference = 1
+routeMode = "fastest"
 local low = plan()
 assert(#low.steps[1].walking < highCount, "Native walking preference ignored")
 local _, lowFingerprint = private.SnapshotState()
 assert(lowFingerprint ~= highFingerprint, "Road preference missing from validation")
-roadPreference = 5
+routeMode = "safest"
 
 local record = { backend = "mapzeroth", target = { mapID = 1, x = .9, y = .1, title = "Collect Journal" } }
 backend.PlanRoute(record, 1, .9, .1, "Collect Journal")
@@ -96,5 +96,50 @@ local combatRoute = plan()
 assert(#combatRoute.steps[1].walking == highCount and combatRoute.stateFingerprint == NS.RouteSpecials.COMBAT_TRAVEL_STATE,
     "Combat route lost the selected road geometry")
 fixture.setCombat(false)
+
+-- The installed terrain API distinguishes a blocked chord from a straight
+-- walk. The adapter reads that answer while expanding the accepted path.
+local wall = { r0 = 0 }
+for i = 1, 101 do wall[i] = "A1" end
+local near, far = { id = "near", mapID = 1, x = .5, y = .5 },
+    { id = "far", mapID = 1, x = .5, y = .95 }
+addon.RoadData = {}
+addon.RoadBlocked = { origin = 1000, cell = 10, [1] = wall }
+addon.RoadNet:Reset()
+assert(addon.RoadNet:NoWay(near, far))
+local blockedStep = { method = "walk", path = { near, far } }
+fixture.setSteps({ blockedStep })
+local ok, _, reason = private.PlanRoute({ mapID = 1, x = .5, y = .95 })
+assert(not ok and reason.code == "blocked_walk", "A verified wall became a straight leg")
+
+local nativePlan = addon.Journey.PlanEntry
+local bypass = { id = "ramp", mapID = 1, x = .6, y = .8 }
+blockedStep.path = { near, bypass, far }
+addon.Journey.PlanEntry = function()
+    return { steps = { blockedStep }, raw = {
+        { method = "walk", from = bypass.id, to = far.id,
+            source = { method = "walk", from = far.id, to = bypass.id } },
+    } }
+end
+local authored = plan().steps[1].walking
+assert(authored[2].id == bypass.id and authored[2].required, "An authored ramp lost its approach")
+
+local waypoints, between = addon.RoadNet.Waypoints, addon.RoadNet.Between
+local checked = {}
+addon.Journey.PlanEntry = nativePlan
+addon.RoadNet.Waypoints = function() return { near, far } end
+addon.RoadNet.Between = function(_, a, b)
+    checked[#checked + 1] = a.id .. ":" .. b.id
+    return nil, nil, nil, 1, false, a == near and b == far
+end
+local detour = plan().steps[1].walking
+assert(detour[2].id == bypass.id and #checked == 3
+    and checked[1] == "near:far" and checked[2] == "near:ramp" and checked[3] == "ramp:far",
+    "Blocked simplification did not retry the native segments exactly once")
+addon.RoadNet.Waypoints, addon.RoadNet.Between = waypoints, between
+addon.RoadBlocked = nil
+addon.RoadNet:Reset()
+addon.RoadData = data
+fixture.setSteps(steps)
 
 print("Installed Mapzeroth roads: preferences, city paths, fixed legs, exact endpoints, failures and combat passed")

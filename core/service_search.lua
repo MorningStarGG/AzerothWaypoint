@@ -22,7 +22,7 @@ local definitions = {
     { "innkeeper",      "Innkeeper",            nil,           "inn|innkeepers" },
     { "flightmaster",   "Flight Master",        nil,           "flight master|flightmasters|fp" },
     { "mailbox",        "Mailbox",              nil,           "mail|mailboxes" },
-    { "banker",         "Bank",                 nil,           "bank|bankers" },
+    { "banker",         "Bank",                 nil,           "bank|bankers",                                       nil,        "mapzeroth" },
     { "auctioneer",     "Auction House",        nil,           "auction|auction house|ah|auctioneers" },
     { "stable",         "Stable Master",        nil,           "stable master|stablemaster|stable masters|stables" },
     { "barber",         "Barber",               nil,           "barbers|barbershop" },
@@ -146,10 +146,13 @@ local function Normalize(text)
     return text:lower():gsub("[%-%_]", " "):gsub("%s+", " "):match("^%s*(.-)%s*$")
 end
 for index, entry in ipairs(definitions) do
-    byService[entry[1]] = { label = entry[2], group = entry[3], order = index, provider = entry[5] }
+    byService[entry[1]] = {
+        label = entry[2], group = entry[3], order = index, provider = entry[5], fallback = entry[6],
+    }
     aliases[entry[1]] = entry[1]
     for alias in (entry[4] or ""):gmatch("[^|]+") do aliases[alias] = entry[1] end
     if entry[5] then dedicatedProviders[entry[5]] = true end
+    if entry[6] then dedicatedProviders[entry[6]] = true end
 end
 for key, label in pairs(Search.Classes) do subjects[Normalize(label)] = { "class", key } end
 for key, label in pairs(Search.Professions) do subjects[Normalize(label)] = { "trainer", key } end
@@ -321,11 +324,14 @@ end
 
 function Search.ShowHelp()
     NS.Msg("Usage: /awp search <service> | trainer <profession/class> | workshop <profession> | weapon master <weapon>")
-    if Search.GetCapabilities(byService.next_rank.provider) then
-        NS.Msg("Profession ranks: /awp search next rank <profession>")
+    local entries = Search.GetCatalog()
+    for _, entry in ipairs(entries) do
+        if entry.label == "Next Profession Rank" then
+            NS.Msg("Profession ranks: /awp search next rank <profession>")
+            break
+        end
     end
     NS.Msg("Guide searches follow Guide Viewer Order. Results use your chosen travel planner. Available searches:")
-    local entries = Search.GetCatalog()
     if #entries == 0 then NS.Msg("No supported search provider is ready.") end
     for _, entry in ipairs(entries) do
         if entry.children then
@@ -382,15 +388,18 @@ function Search.Request(query, providerKey)
     local definition = byService[query.service]
     providerKey = definition and definition.provider or providerKey
     local order = providerKey and { providerKey } or NS.GetGuideTrackerViewerOrder()
+    local fallback = not providerKey and definition and definition.fallback
     local request = { index = 0, success = false }
     current = request
     local function advance()
         if current ~= request then return end
         request.index = request.index + 1
         local key = order[request.index]
+        if not key and request.index == #order + 1 then key = fallback end
         if not key then
             current = nil
-            Message("No available guide found a nearby", query.label or query.service or "service")
+            Message(fallback and "No available search provider found a nearby" or "No available guide found a nearby",
+                query.label or query.service or "service")
             return
         end
         local provider = providers[key]

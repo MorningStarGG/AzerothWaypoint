@@ -247,7 +247,7 @@ function Walking.BuildFixedLegs(points, endpoint, source, title, target)
             title = title or "Follow the path",
             kind = "walk",
             routeLegKind = "carrier",
-            routeTravelType = "travel",
+            routeTravelType = endpoint.routeTravelType == "ride" and "ride" or "travel",
             source = source,
             arrivalRadius = Walking.ArrivalRadius(previous, point, points[index + 1]),
         }
@@ -256,7 +256,8 @@ function Walking.BuildFixedLegs(points, endpoint, source, title, target)
         if leg ~= endpoint then
             local description = endpoint.walkingDescription
             NS.Internal.RouteWalkingPresentation.Describe(leg, description and description.mode or "path", endpoint,
-                description and description.name, description and description.instruction)
+                description and description.name, description and description.instruction,
+                description and description.mounted)
         end
         leg.routeGeometryKey = table.concat({ previous.c, previous.wx, previous.wy, point.wx, point.wy,
             point.required and "stop" or "corner", points.airborne and points.airborne.container or "ground" }, ":")

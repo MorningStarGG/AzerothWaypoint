@@ -20,7 +20,10 @@ C_SkillInfo = {
     end,
 }
 C_Spell = { GetSpellInfo = function(id) return { name = professionLabels[id] } end }
-C_Map = { GetMapInfo = function() return { name = "Test zone" } end }
+C_Map = {
+    GetMapInfo = function() return { name = "Test zone" } end,
+    GetAreaInfo = function(id) if id == 1337 then return "Uldaman" end end,
+}
 
 local addon = {
     RULESET = "forever",
@@ -103,7 +106,7 @@ prices = { TRAINER_ALCHEMY_2391 = 50, TRAINER_ALCHEMY_3184 = 1, TRAINER_ALCHEMY_
 local alchemy = ranks()[1]
 assert(alchemy.label == "Alchimie" and alchemy.query.profession == "alchemy")
 assert(Search.ResolveQuery("next rank alchimie") == alchemy.query and
-Search.ResolveQuery("trainer alchemy").service == "trainer")
+    Search.ResolveQuery("trainer alchemy").service == "trainer")
 f.command("next rank alchemy")
 local expected = addon.World:GetNode("TRAINER_ALCHEMY_2391")
 assert(f.calls[4].map == expected.mapID and f.calls[4].x == expected.x, "The cheapest eligible trainer was not selected")
@@ -130,6 +133,58 @@ trainer.teaches = nil
 tower.npcs[1].tier, tower.npcs[1].teaches = nil, nil
 f.command("next rank enchanting")
 assert(#f.calls == 6, "A trainer was selected with no evidence that it teaches the next rank")
+
+local annora = assert(addon.World:GetNode("TRAINER_ENCHANTING_11073"))
+local uldaman = assert(addon.World:GetNode(annora.inside))
+learned, skill = { [7413] = true }, 225
+Search.InvalidateCapabilities()
+prices = { [annora.id] = 1 }
+f.command("next rank enchanting")
+local result = f.calls[7]
+assert(result and result.map == uldaman.mapID and result.x == uldaman.x and result.y == uldaman.y)
+assert(result.title == "Enchanting trainer (inside Uldaman)")
+
+local alliance = assert(addon.World:GetNode("BANK_C1433_95_718"))
+local horde = assert(addon.World:GetNode("BANK_C1413_500_292"))
+local powderfuse = assert(addon.World:GetNode("BANK_C2548_767_543"))
+local scanned, priced = worldReads, costReads
+local hasBank
+for _, entry in ipairs(Search.GetCatalog()) do
+    if entry.query and entry.query.service == "banker" then hasBank = true end
+end
+assert(hasBank and Search.GetCatalog() == Search.GetCatalog() and worldReads == scanned and costReads == priced)
+prices = { [alliance.id] = 100, [horde.id] = 1, [powderfuse.id] = 120 }
+f.command("bank")
+assert(f.calls[8].map == alliance.mapID and f.calls[8].x == alliance.x)
+assert(f.calls[8].meta.searchKind == "npc_banker" and f.calls[8].meta.backendOverride == nil)
+faction = "Horde"
+prices[alliance.id], prices[horde.id] = 1, 100
+f.command("bank")
+assert(f.calls[9].map == horde.mapID and f.calls[9].x == horde.x)
+prices[powderfuse.id] = 2
+f.command("bank")
+assert(f.calls[10].map == powderfuse.mapID and f.calls[10].x == powderfuse.x)
+
+local phase, container = addon.World.GetPhase, addon.World:GetNodeContainer(powderfuse.id)
+addon.World.GetPhase = function(self, value)
+    if value == container then return "test-bank-phase", 1 end
+    return phase(self, value)
+end
+f.command("bank")
+assert(f.calls[11].map == horde.mapID, "A bank in another or unknown phase was offered")
+addon.World.GetPhase = phase
+
+Search.Register("zygor", {
+    label = "Zygor",
+    Find = function(query)
+        if query.service == "banker" then return { mapID = 1, x = .2, y = .3, title = "Guide bank" } end
+    end
+})
+priced = costReads
+f.command("bank")
+assert(f.calls[12].title == "Guide bank" and costReads == priced, "Mapzeroth displaced a guide search")
+assert(not Search.Request(Search.Query("banker"), "dugi") and #f.calls == 12,
+    "An explicit guide search spilled into the global fallback")
 
 forever = false
 assert(ranks() == nil, "Retail exposed the Forever search")

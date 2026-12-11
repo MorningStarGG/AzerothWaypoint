@@ -670,6 +670,9 @@ local function ResolveTravelIconSpec(travelType)
     if travelType == "travel" then
         return ICON_SPECS.travel
     end
+    if travelType == "ride" then
+        return ICON_SPECS.ride
+    end
     return nil
 end
 

@@ -2,7 +2,7 @@
 -- Mapzeroth destination data
 -- ============================================================
 --
--- Shares Mapzeroth's world records with instance routing and profession
+-- Shares Mapzeroth's world records with instance routing and service
 -- search. World indexes follow Mapzeroth's generation. Player eligibility,
 -- phase and travel costs are read at the point of use.
 
@@ -42,13 +42,22 @@ local function GetIndex(addon, world)
     if index and index.addon == addon and index.world == world and index.generation == world.generation then
         return index
     end
-    local built = { addon = addon, world = world, generation = world.generation, entrances = {}, professions = {} }
+    local built = {
+        addon = addon,
+        world = world,
+        generation = world.generation,
+        entrances = {},
+        professions = {},
+        banks = {}
+    }
     local forever = addon.RULESET == "forever"
     local instanceKey = forever and "instanceMap" or "journal"
     world:ForEachNode(function(node)
         if node.kind == "instance" then
             local key = node[instanceKey]
             if type(key) == "number" then AddRecord(built.entrances, key, node) end
+        elseif forever and node.kind == "bank" then
+            built.banks[#built.banks + 1] = node
         elseif forever and node.trainer and addon.Professions and addon.Professions[node.trainer]
             and (node.kind == "trainer" or node.kind == "book" or node.kind == "rankquest") then
             AddRecord(built.professions, node.trainer, node)
@@ -107,19 +116,22 @@ end
 -- Next profession rank
 -- ============================================================
 
-local function GetProfessionData()
+local function GetSearchData()
     if not NS.IsWoWForever() then return end
     local addon, world = GetWorld()
-    if not world or addon.RULESET ~= "forever" or type(addon.ProfessionRanks) ~= "table"
-        or type(addon.IsSpellKnown) ~= "function" or type(addon.GetPlayerContext) ~= "function"
-        or type(addon.GetPlayerStart) ~= "function"
-        or type(addon.GetTrainerTypeName) ~= "function" or type(addon.GetNodeName) ~= "function"
-        or type(addon.Trainers) ~= "table" or type(addon.Trainers.RelevantNPCs) ~= "function"
-        or type(addon.Trainers.IsRankSourceRelevant) ~= "function" or type(addon.Journey) ~= "table"
+    if not world or addon.RULESET ~= "forever" or type(addon.GetPlayerContext) ~= "function"
+        or type(addon.GetPlayerStart) ~= "function" or type(addon.GetNodeName) ~= "function"
+        or type(addon.Journey) ~= "table"
         or type(addon.Journey.Build) ~= "function" or type(addon.Journey.CostsTo) ~= "function" then
         return
     end
     return GetIndex(addon, world)
+end
+
+local function SupportsRanks(addon)
+    return type(addon.ProfessionRanks) == "table" and type(addon.IsSpellKnown) == "function"
+        and type(addon.GetTrainerTypeName) == "function" and type(addon.Trainers) == "table"
+        and type(addon.Trainers.RelevantNPCs) == "function" and type(addon.Trainers.IsRankSourceRelevant) == "function"
 end
 
 local function ProfessionKey(token)
@@ -188,7 +200,7 @@ local function FindProfessionSources(addon, ctx, nodes, rank, rankIndex, skill)
     return targets, ids
 end
 
-local function PickProfessionSource(targets, costs)
+local function PickSource(targets, costs)
     local best, bestCost
     for _, node in ipairs(targets) do
         local cost = costs[node.id]
@@ -204,14 +216,8 @@ local function PickProfessionSource(targets, costs)
     return best
 end
 
-local rankCatalog, catalogIndex, catalogGeneration
-local function GetCapabilities()
-    local data = GetProfessionData()
-    if not data then return end
-    local generation = Search.Generation()
-    if catalogIndex == data and catalogGeneration == generation then return rankCatalog end
-    local addon, queries = data.addon, {}
-    local faction = UnitFactionGroup and UnitFactionGroup("player")
+local function AddRankQueries(data, queries, faction)
+    local addon = data.addon
     for token, nodes in pairs(data.professions) do
         local rank, rankIndex = NextRank(addon, addon.IsSpellKnown, token)
         if rank then
@@ -224,14 +230,71 @@ local function GetCapabilities()
             end
         end
     end
-    rankCatalog, catalogIndex, catalogGeneration = queries, data, generation
-    return rankCatalog
 end
 
-local function FindNextRank(query)
-    if query.service ~= "next_rank" then return end
-    local data = GetProfessionData()
-    if not data then return nil, "Next Profession Rank requires Mapzeroth's Forever data." end
+local function IsFriendlyBank(addon, node, faction)
+    local settlement = node.city and addon.Cities and addon.Cities[node.city]
+        or node.town and addon.Towns and addon.Towns[node.town]
+    local owner = node.faction or settlement and settlement.faction
+    if owner and owner ~= "Both" and owner ~= faction then return false end
+    for _, npc in ipairs(node.npcs or {}) do
+        if not npc.faction or npc.faction == "Both" or npc.faction == faction then return true end
+    end
+    return not node.npcs or #node.npcs == 0
+end
+
+local catalog, catalogIndex, catalogGeneration
+local function GetCapabilities()
+    local data = GetSearchData()
+    if not data then return end
+    local generation = Search.Generation()
+    if catalogIndex == data and catalogGeneration == generation then return catalog end
+    local queries = {}
+    local faction = UnitFactionGroup and UnitFactionGroup("player")
+    if SupportsRanks(data.addon) then AddRankQueries(data, queries, faction) end
+    for _, node in ipairs(data.banks) do
+        if IsFriendlyBank(data.addon, node, faction) then
+            queries[#queries + 1] = Search.Query("banker")
+            break
+        end
+    end
+    catalog, catalogIndex, catalogGeneration = queries, data, generation
+    return catalog
+end
+
+local function FindReachableSource(addon, ctx, targets, ids)
+    if #targets == 0 then return end
+    local start = addon:GetPlayerStart()
+    local session = start and addon.Journey:Build(ctx, start)
+    local costs = session and addon.Journey:CostsTo(session, ids)
+    return costs and PickSource(targets, costs)
+end
+
+local function FindBank(data)
+    local addon, world = data.addon, data.world
+    local ctx = addon:GetPlayerContext()
+    local targets, ids, phases = {}, {}, nil
+    for _, node in ipairs(data.banks) do
+        if IsFriendlyBank(addon, node, ctx.faction) then
+            local group, side = world:GetPhase(world:GetNodeContainer(node.id))
+            if group and not phases then phases = world:LivePhases(ctx.mapArtID, ctx.questCompleted) end
+            if not group or phases and phases[group] == side then
+                targets[#targets + 1], ids[node.id] = node, true
+            end
+        end
+    end
+    local best = FindReachableSource(addon, ctx, targets, ids)
+    if not best then return end
+    return {
+        mapID = best.mapID,
+        x = best.x,
+        y = best.y,
+        title = addon:GetNodeName(best.id),
+        meta = { sourceAddon = "Mapzeroth", searchKind = "npc_banker" }
+    }
+end
+
+local function FindNextRank(data, query)
     local addon = data.addon
     local token = query.profession == "first aid" and "FIRSTAID" or query.profession:upper()
     local ctx = addon:GetPlayerContext()
@@ -247,12 +310,28 @@ local function FindNextRank(query)
     end
     local targets, ids = FindProfessionSources(addon, ctx, data.professions[token] or {}, rank, rankIndex, skill)
     if #targets == 0 then return nil, "No verified source for your next " .. query.label .. " rank is available." end
-    local start = addon:GetPlayerStart()
-    local session = start and addon.Journey:Build(ctx, start)
-    local costs = session and addon.Journey:CostsTo(session, ids)
-    local best = costs and PickProfessionSource(targets, costs)
+    local best = FindReachableSource(addon, ctx, targets, ids)
     if not best then return nil, "No source for your next " .. query.label .. " rank could be reached." end
-    return { mapID = best.mapID, x = best.x, y = best.y, title = addon:GetNodeName(best.id) or query.label }
+    local title = addon:GetNodeName(best.id) or query.label
+    local entrance = best.inside and data.world:GetNode(best.inside)
+    if entrance and entrance.kind == "instance" then
+        local instance = addon:GetNodeName(entrance.id)
+        if instance and instance ~= entrance.id then
+            local profession = addon:GetTrainerTypeName(token) or query.label
+            title = profession .. " trainer (inside " .. instance .. ")"
+        end
+        best = entrance
+    end
+    return { mapID = best.mapID, x = best.x, y = best.y, title = title }
 end
 
-Search.Register("mapzeroth", { label = "Mapzeroth", GetCapabilities = GetCapabilities, Find = FindNextRank })
+local function Find(query)
+    local data = GetSearchData()
+    if query.service == "banker" then return data and FindBank(data) end
+    if query.service ~= "next_rank" then return end
+    if not data or not SupportsRanks(data.addon) then return nil,
+            "Next Profession Rank requires Mapzeroth's Forever data." end
+    return FindNextRank(data, query)
+end
+
+Search.Register("mapzeroth", { label = "Mapzeroth", GetCapabilities = GetCapabilities, Find = Find })

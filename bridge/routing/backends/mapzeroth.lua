@@ -45,7 +45,7 @@ local NAVIGATION_REQUIRED = {
     { "Navigation", "IsActive" },
 }
 
-local ROUTE_OPTION_KEYS = { "loadingScreenTax", "maxCooldown", "assumeFlightsFound", "roadPreference", "reagentSaving" }
+local ROUTE_OPTION_KEYS = { "loadingScreenTax", "maxCooldown", "assumeFlightsFound", "routeMode", "reagentSaving" }
 local ROUTE_OPTION = {}
 for _, key in ipairs(ROUTE_OPTION_KEYS) do ROUTE_OPTION[key] = true end
 
@@ -147,9 +147,9 @@ end
 local function Call(object, method, ...)
     local fn = type(object) == "table" and object[method] or nil
     if type(fn) ~= "function" then return false, "missing " .. tostring(method) end
-    local ok, a, b, c = pcall(fn, object, ...)
+    local ok, a, b, c, d, e, f = pcall(fn, object, ...)
     if not ok then return false, tostring(a) end
-    return true, a, b, c
+    return true, a, b, c, d, e, f
 end
 
 local function CopyPoint(point)
@@ -203,18 +203,29 @@ end
 -- Walking geometry and source data
 -- ============================================================
 
-local function CopyWalkingPoints(addon, path, maps)
+local function CopyWalkingPoints(addon, path, maps, authored)
     local points = {}
-    for _, point in ipairs(path) do
+    for index, point in ipairs(path) do
         if type(point) ~= "table" then return end
         local copy = RoadPoint(addon, point, maps)
         local last = points[#points]
         if not copy or last and copy.c ~= last.c then
             return
         end
+        if authored and copy.anchor then
+            local previous, following = path[index - 1], path[index + 1]
+            local incoming = previous and authored[previous.id]
+            local outgoing = authored[copy.id]
+            if incoming and incoming[copy.id] or outgoing and following and outgoing[following.id] then
+                copy.required = true
+            end
+        end
         if not copy.anchor then points.roads = true end
         if last and last.wx == copy.wx and last.wy == copy.wy then
-            if copy.anchor then points[#points] = copy end
+            if copy.anchor then
+                copy.required = copy.required or last.required
+                points[#points] = copy
+            end
         else
             local before = points[#points - 1]
             if before and not last.anchor then
@@ -232,7 +243,40 @@ end
 
 -- Called only while copying a freshly planned walk. Never cache native plan
 -- tables or expand roads from the validation/movement paths.
-local function CopyWalkingPath(addon, step)
+local function ExpandTerrainPath(roads, path, authored)
+    local expanded = { path[1] }
+    for i = 2, #path do
+        local from, to = path[i - 1], path[i]
+        local edges = authored and authored[from.id]
+        if not (edges and edges[to.id]) then
+            local ok, _, _, points, continent, _, blocked = Call(roads, "Between", from, to)
+            if not ok then return nil, "unavailable" end
+            if blocked == true then return nil, "blocked" end
+            for _, point in ipairs(type(points) == "table" and points or {}) do
+                if #expanded >= 8192 then return nil, "unavailable" end
+                expanded[#expanded + 1] = { world = { x = point.x, y = point.y, continent = continent } }
+            end
+        end
+        if #expanded >= 8192 then return nil, "unavailable" end
+        expanded[#expanded + 1] = to
+    end
+    return expanded
+end
+
+local function WalkingWaypoints(roads, path, authored)
+    -- The original graph edge is the evidence for an authored passage. Keep
+    -- its ends even if native display simplification would drop one of them.
+    if authored then
+        for i = 2, #path do
+            local edges = authored[path[i - 1].id]
+            if edges and edges[path[i].id] then return path end
+        end
+    end
+    local ok, simplified = Call(roads, "Waypoints", path)
+    return ok and type(simplified) == "table" and #simplified >= 2 and simplified or path
+end
+
+local function CopyWalkingPath(addon, step, authored)
     local path = step.path
     if type(path) ~= "table" or #path < 2 or #path > 8192 then return end
     local maps, seen = {}, {}
@@ -251,18 +295,32 @@ local function CopyWalkingPath(addon, step)
         end
     end
     local expanded = path
-    if addon.RoadData and addon.RoadNet and type(addon.RoadNet.Expand) == "function" then
-        local ok, value = pcall(addon.RoadNet.Expand, addon.RoadNet, path)
+    local roads = addon.RoadNet
+    local terrain = addon.RoadBlocked and roads and type(roads.Between) == "function"
+    if terrain then
+        local waypoints = WalkingWaypoints(roads, path, authored)
+        local value, reason = ExpandTerrainPath(roads, waypoints, authored)
+        if reason == "blocked" and #waypoints < #path then
+            value, reason = ExpandTerrainPath(roads, path, authored)
+        end
+        if not value then
+            Private.roadCounters.failed = Private.roadCounters.failed + 1
+            return nil, reason
+        end
+        expanded = value
+    elseif addon.RoadData and roads and type(roads.Expand) == "function" then
+        local ok, value = Call(roads, "Expand", path)
         if not ok or type(value) ~= "table" or #value < 2 or #value > 8192 then
             Private.roadCounters.failed = Private.roadCounters.failed + 1
             return CopyWalkingPoints(addon, path, maps)
         end
         expanded = value
     end
-    local points = CopyWalkingPoints(addon, expanded, maps)
+    local points = CopyWalkingPoints(addon, expanded, maps, authored)
     if not points then
         Private.roadCounters.failed = Private.roadCounters.failed + 1
-        return CopyWalkingPoints(addon, path, maps)
+        if terrain and #expanded > #path then return nil, "projection" end
+        return CopyWalkingPoints(addon, path, maps, authored)
     end
     Private.roadCounters.expanded = Private.roadCounters.expanded + 1
     Private.roadCounters.points = Private.roadCounters.points + #points
@@ -345,7 +403,7 @@ local function IsForeverDoorway(from, to)
         or from == FOREVER_SANCTUM_INNER and to == FOREVER_SANCTUM_OUTER
 end
 
-local function CopyStep(step, addon, session)
+local function CopyStep(step, addon, session, authored)
     if type(step) ~= "table" then return nil end
     local copy = {
         method = Scalar(step.method),
@@ -357,6 +415,7 @@ local function CopyStep(step, addon, session)
         clickPortal = Scalar(step.clickPortal) == true or nil,
         approx = Scalar(step.approx) == true or nil,
         source = CopySource(step.source),
+        mounted = type(step.iconSource) == "table" and Scalar(step.iconSource.mounted) == true or nil,
     }
     if type(step.via) == "table" then
         copy.via = {}
@@ -373,7 +432,9 @@ local function CopyStep(step, addon, session)
         end
     end
     if copy.method == "walk" then
-        copy.walking = CopyWalkingPath(addon, step)
+        local walking, failure = CopyWalkingPath(addon, step, authored)
+        if failure then return nil, failure end
+        copy.walking = walking
         if copy.walking then copy.walking.airborne = AirborneProof(addon, step, session, copy.walking) end
     end
     return type(copy.method) == "string" and copy or nil
@@ -383,18 +444,31 @@ end
 -- its zero-cost step. Recover that exact edge from the same plan's raw
 -- itinerary. Expand native road geometry separately on each side.
 local function CopyPlanSteps(plan, addon, session, forever)
-    local steps, doors = {}, nil
-    if forever and type(plan.raw) == "table" then
+    local steps, doors, authored, failure = {}, nil, nil, nil
+    if type(plan.raw) == "table" and (forever or addon.RoadBlocked) then
         for _, edge in ipairs(plan.raw) do
-            if type(edge) == "table" and Scalar(edge.method) == "walk"
-                and IsForeverDoorway(Scalar(edge.from), Scalar(edge.to)) then
-                doors = doors or {}
-                doors[edge.to] = edge.from
+            if type(edge) == "table" and Scalar(edge.method) == "walk" then
+                local from, to = Scalar(edge.from), Scalar(edge.to)
+                if forever and to and IsForeverDoorway(from, to) then
+                    doors = doors or {}
+                    doors[to] = from
+                end
+                local source = edge.source
+                if addon.RoadBlocked and from and to and type(source) == "table"
+                    and Scalar(source.method) == "walk"
+                    and ((Scalar(source.from) == from and Scalar(source.to) == to)
+                        or (Scalar(source.from) == to and Scalar(source.to) == from)) then
+                    authored = authored or {}
+                    authored[from] = authored[from] or {}
+                    authored[from][to] = true
+                end
             end
         end
     end
     local function Add(step)
-        local copy = CopyStep(step, addon, session)
+        if failure then return end
+        local copy, reason = CopyStep(step, addon, session, authored)
+        failure = reason
         if copy then steps[#steps + 1] = copy end
     end
     local function AddDoorway(from, to)
@@ -402,6 +476,7 @@ local function CopyPlanSteps(plan, addon, session, forever)
         if doors then doors[to] = nil end
     end
     for _, step in ipairs(type(plan.steps) == "table" and plan.steps or {}) do
+        if failure then break end
         if type(step) == "table" and doors and Scalar(step.method) == "walk" then
             local from = Scalar(step.fromID)
             if from and doors[from] then AddDoorway(doors[from], from) end
@@ -416,7 +491,13 @@ local function CopyPlanSteps(plan, addon, session, forever)
                         if i - 1 > first then
                             local segment = {}
                             for j = first, i - 1 do segment[#segment + 1] = path[j] end
-                            Add({ method = "walk", fromID = from, nodeID = left, path = segment })
+                            Add({
+                                method = "walk",
+                                fromID = from,
+                                nodeID = left,
+                                path = segment,
+                                iconSource = step.iconSource
+                            })
                         end
                         AddDoorway(left, right)
                         first, from = i, right
@@ -435,7 +516,8 @@ local function CopyPlanSteps(plan, addon, session, forever)
                     nodeID = step.nodeID,
                     path = segment,
                     name = step.name,
-                    text = step.text
+                    text = step.text,
+                    iconSource = step.iconSource,
                 })
             end
         else
@@ -450,7 +532,7 @@ local function CopyPlanSteps(plan, addon, session, forever)
         local goal = Scalar(plan.goal)
         if goal and doors[goal] then AddDoorway(doors[goal], goal) end
     end
-    return steps
+    return steps, failure
 end
 
 -- State validation runs on noisy game events, so it must remain bounded. Do
@@ -571,11 +653,13 @@ local function FeedMovementState(hash, addon, ctx)
     else
         FeedValue(hash, 0)
     end
-    local ridingSkillCount = type(addon.RidingSkills) == "table" and #addon.RidingSkills or 0
-    for index = 1, ridingSkillCount do
-        local skill = addon.RidingSkills[index]
-        local ok, reason = FeedFunctionResult(hash, "ridingKnown", ctx.knowsSpell, skill and skill.spellID)
-        if not ok then return false, reason end
+    if type(addon.GetGroundSpeed) == "function" then
+        local ok, speed, source = Call(addon, "GetGroundSpeed", nil, ctx)
+        if not ok then return false, speed end
+        FeedText(hash, "groundSpeed")
+        FeedValue(hash, speed)
+        FeedValue(hash, type(source) == "table" and (Scalar(source.mounted) == true and "mounted"
+            or Scalar(source.spellID)) or nil)
     end
     local ok, multiplier = Call(addon, "GetFlightSpeedMultiplier", ctx)
     if not ok then return false, tostring(multiplier or "flight speed unavailable") end
@@ -785,14 +869,22 @@ function Private.PlanRoute(request)
     if type(plan) ~= "table" then
         return false, nil, { code = "no_path", message = tostring(hint or plan or "Mapzeroth found no path.") }
     end
-    local steps = CopyPlanSteps(plan, addon, session, NS.IsWoWForever and NS.IsWoWForever() and not ctx.ghost)
+    local steps, geometryFailure = CopyPlanSteps(plan, addon, session,
+        NS.IsWoWForever and NS.IsWoWForever() and not ctx.ghost)
+    if geometryFailure then
+        if geometryFailure == "blocked" then
+            return false, nil, { code = "blocked_walk", message = "Mapzeroth could not reach a walking point." }
+        end
+        return false, nil,
+            { code = "walking_geometry", message = "Mapzeroth's walking path could not be read or placed." }
+    end
     if #steps == 0 then return false, nil, { code = "empty_steps", message = "Mapzeroth returned no usable steps." } end
     local fingerprint, fingerprintReason = NS.RouteSpecials.COMBAT_TRAVEL_STATE, nil
     if not combat then fingerprint, fingerprintReason = BuildStateFingerprint(addon, ctx) end
     if not fingerprint then
         return false, nil, { code = "snapshot", message = tostring(fingerprintReason or "State snapshot failed.") }
     end
-    local preferenceOK, preference = Call(addon.Options, "Get", "roadPreference")
+    local modeOK, routeMode = Call(addon.Options, "Get", "routeMode")
     return true, {
         steps = steps,
         start = CopyPoint(start),
@@ -801,7 +893,7 @@ function Private.PlanRoute(request)
         fare = Scalar(plan.fare),
         stateFingerprint = fingerprint,
         ghost = ctx.ghost == true,
-        roadPreference = preferenceOK and Scalar(preference) or nil,
+        routeMode = modeOK and Scalar(routeMode) or nil,
     }
 end
 
@@ -1037,8 +1129,23 @@ local function TravelType(method, request, isEntrance)
 end
 
 local function StepToLeg(step, result, request, crossing, previousStep)
-    local sourcePoint, destinationPoint = StepEndpoints(step, result)
     local method = step.method
+    local sourcePoint, destinationPoint
+    if TRANSPORT[method] then
+        local path = step.path
+        sourcePoint = path and path[1]
+        destinationPoint = path and path[#path]
+        if not sourcePoint or sourcePoint.id ~= step.fromID then sourcePoint = ResolvePoint(step.fromID, sourcePoint) end
+        if not destinationPoint or destinationPoint.id ~= step.nodeID then
+            destinationPoint = ResolvePoint(step.nodeID, destinationPoint)
+        end
+        if not sourcePoint or not destinationPoint or CoordsMatch(sourcePoint.mapID, sourcePoint.x, sourcePoint.y,
+                destinationPoint.mapID, destinationPoint.x, destinationPoint.y, COORD_EPSILON) then
+            return nil, "transport_endpoints"
+        end
+    else
+        sourcePoint, destinationPoint = StepEndpoints(step, result)
+    end
     local point = (method == "portal" or method == "taxi" or TRANSPORT[method] or method == "equip") and sourcePoint or
         destinationPoint
     if crossing or (method == "teleport" or method == "hearthstone") and sourcePoint then
@@ -1080,6 +1187,9 @@ local function StepToLeg(step, result, request, crossing, previousStep)
             operator = "mapzeroth",
             final = false,
         }
+    elseif TRANSPORT[method] then
+        leg.transportDestination = destinationPoint
+        leg.arrivalRadius = 55
     end
     return leg
 end
@@ -1093,9 +1203,10 @@ local function AppendWalkingLegs(legs, step, endpoint, nextStep, target)
     local crossing = first and last and type(first.mapID) == "number" and type(last.mapID) == "number"
         and first.mapID ~= last.mapID
     local mode = points and points.roads and "road" or "path"
+    if step.mounted then endpoint.routeTravelType = "ride" end
     NS.Internal.RouteWalkingPresentation.Describe(endpoint, mode, endpoint,
         (ok and named or approach or crossing) and step.name or nil,
-        (ok and named or approach or crossing) and step.text or nil)
+        (ok and named or approach or crossing) and step.text or nil, step.mounted)
     for _, leg in ipairs(NS.Internal.RouteWalking.BuildFixedLegs(points, endpoint, "mapzeroth",
         points and points.roads and "Follow the road" or "Follow the path", target)) do legs[#legs + 1] = leg end
 end
@@ -1134,9 +1245,10 @@ end
 
 local function AppendExactDestination(legs, request, placed)
     local final, last = request.final, legs[#legs]
-    local sameEndpoint = type(last) == "table" and not last.sanctumCrossing and (last.kind == "walk"
-        and RouteSpecials.SameWalkingEndpoint(last, final)
-        or last.kind ~= "walk" and CoordsMatch(last.mapID, last.x, last.y, final.mapID, final.x, final.y, COORD_EPSILON))
+    local sameEndpoint = type(last) == "table" and not last.sanctumCrossing and not last.transportDestination
+        and (last.kind == "walk"
+            and RouteSpecials.SameWalkingEndpoint(last, final)
+            or last.kind ~= "walk" and CoordsMatch(last.mapID, last.x, last.y, final.mapID, final.x, final.y, COORD_EPSILON))
     local projected = not sameEndpoint and IsProjectedDestination(last, request, placed)
     if sameEndpoint or projected then
         last.routeLegKind = "destination"
@@ -1192,7 +1304,8 @@ local function PlanRoute(record, mapID, x, y, title)
         if sanctum and needsSanctumEntry and not sanctumQueued then
             EnsureMageTowerEntry(legs); sanctumQueued = true
         end
-        local leg = StepToLeg(step, result, request, crossing, result.steps[index - 1])
+        local leg, failure = StepToLeg(step, result, request, crossing, result.steps[index - 1])
+        if failure then return ReportFailure(record, "mapzeroth_" .. failure .. "_fallback") end
         if leg then
             if not result.ghost and sanctum and type(RouteSpecials.MakeWizardsSanctumArrivalGate) == "function" then
                 leg.arrivalGate = RouteSpecials.MakeWizardsSanctumArrivalGate()
@@ -1208,7 +1321,7 @@ local function PlanRoute(record, mapID, x, y, title)
     AppendExactDestination(legs, request, result.destination)
     MarkFinalTaxiLegs(legs)
     record.backend = "mapzeroth"
-    record._mapzerothRoadPreference = result.roadPreference
+    record._mapzerothRouteMode = result.routeMode
     local accepted = Accept(record, legs, request.reason)
     if accepted then record._routeBackendStateFingerprint = result.stateFingerprint end
     return accepted
@@ -1226,7 +1339,7 @@ function backend.AdoptPlan(attempt, owner)
     Walking.CancelRecovery(walkingStates[owner])
     walkingStates[owner] = nil
     owner._routeBackendStateFingerprint = attempt.record._routeBackendStateFingerprint
-    owner._mapzerothRoadPreference = attempt.record._mapzerothRoadPreference
+    owner._mapzerothRouteMode = attempt.record._mapzerothRouteMode
 end
 
 function backend.ReleasePlan(record)
@@ -1327,15 +1440,15 @@ function backend.GetWalkingDiagnostics()
     local s = record and walkingStates[record]
     local distance = leg and NS.GetPlayerWaypointDistance and NS.GetPlayerWaypointDistance(leg.mapID, leg.x, leg.y)
     local addon = Addon()
-    local ok, preference = Call(addon and addon.Options, "Get", "roadPreference")
+    local ok, routeMode = Call(addon and addon.Options, "Get", "routeMode")
     return string.format(
-            "roads expanded=%d points=%d failed=%d leg=%s radius=%s required=%s distance=%s lastMoveAge=%s advance=%s rejected=%s preference=%s acceptedPreference=%s caughtUp=%s movementLimit=%s",
+            "roads expanded=%d points=%d failed=%d leg=%s radius=%s required=%s distance=%s lastMoveAge=%s advance=%s rejected=%s mode=%s acceptedMode=%s caughtUp=%s movementLimit=%s",
             c.expanded, c.points, c.failed, tostring(record and record.currentLegIndex),
             tostring(leg and leg.arrivalRadius),
             tostring(leg and leg.walking and leg.walking.required), tostring(distance),
             tostring(s and s.progressAt and GetTime() - s.progressAt), tostring(record and record._coreLastAdvanceReason),
-            tostring(Walking.ProgressReason(record, s)), tostring(ok and preference or nil),
-            tostring(record and record._mapzerothRoadPreference),
+            tostring(Walking.ProgressReason(record, s)), tostring(ok and routeMode or nil),
+            tostring(record and record._mapzerothRouteMode),
             tostring(s and s.lastAdvanced), tostring(s and s.movementAllowance)) .. " recovery="
         .. tostring(s and s.walkRecovery and s.walkRecovery.reason)
 end
@@ -1641,9 +1754,31 @@ function backend.Initialize()
     local frame = CreateFrame("Frame")
     backend._eventFrame = frame
     for index = 1, #EVENTS do pcall(frame.RegisterEvent, frame, EVENTS[index]) end
+    local observeMount, mountRoute
+    if NS.IsWoWForever and NS.IsWoWForever() and NS.Internal.Scheduling then
+        observeMount = NS.Internal.Scheduling.CreateCoalescer(function()
+            local record = NS.GetActiveAuthorityRecord()
+            local observed = mountRoute
+            mountRoute = nil
+            if record and record == observed and record.backend == "mapzeroth"
+                and IsMounted() and not (UnitOnTaxi and UnitOnTaxi("player")) then
+                backend.OnPlanInvalidated("mapzeroth_riding_changed")
+            end
+        end, 1)
+        frame:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
+    end
     frame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
     frame:SetScript("OnEvent", function(_, event, _, _, spellID)
         if event == "PLAYER_REGEN_ENABLED" then return end
+        if event == "PLAYER_MOUNT_DISPLAY_CHANGED" then
+            local record = NS.GetActiveAuthorityRecord()
+            if observeMount and record and record.backend == "mapzeroth" and IsMounted
+                and IsMounted() and not (UnitOnTaxi and UnitOnTaxi("player")) then
+                mountRoute = record
+                observeMount:Request()
+            end
+            return
+        end
         if event == "UNIT_SPELLCAST_SUCCEEDED" then
             if Private.IsMakeCampSpell(spellID) then backend.OnPlanInvalidated("mapzeroth_camp_changed") end
             return

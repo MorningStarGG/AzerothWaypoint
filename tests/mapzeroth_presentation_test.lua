@@ -1,11 +1,12 @@
 assert(loadfile("tests/mapzeroth_roads_test.lua"))()
+local replaceMethod = dofile("tests/replace_method.lua")
 local fixture = assert(loadfile("tests/polestar_presentation_test.lua"))()
 local NS, routing = AzerothWaypointNS, fixture.routing
 NS.GetDB = function() return { routingBackend = "mapzeroth" } end
 NS.GetPlayerMapPosition = function() return 1, .1, .1 end
 NS.GetWorldPositionFromMapCoords = function(_, x, y) return 1, x * 1000, y * 1000 end
 NS.GetPlayerWaypointDistance = function() return 1000 end
-MapzerothAddon.Journey.PlanEntry = function()
+replaceMethod(MapzerothAddon.Journey, "PlanEntry", function()
     return {
         steps = { {
             method = "walk",
@@ -15,7 +16,7 @@ MapzerothAddon.Journey.PlanEntry = function()
             }
         } }
     }
-end
+end)
 assert(loadfile("bridge/routing/backends/mapzeroth.lua"))()
 local backend = NS.RoutingBackend_Mapzeroth
 assert(loadfile("tests/planner_attempt_fixture.lua"))().Install(backend)
@@ -49,10 +50,45 @@ for _, provider in ipairs({ "zygor", "dugi", "rxp", "polestar", "apr", "wowpro" 
     NS.RecomputeCarrier()
     output = routing.presentationState
     assert(output.carrierTitle == target.title and output.overlayTitle == target.title and
-    output.pinpointSubtext == target.subtext)
+        output.pinpointSubtext == target.subtext)
     assert(output.iconHintKind == "quest" and output.semanticQuestID == 9)
     assert(record.currentLeg.x == .9 and record.currentLeg.y == .1)
 end
+
+do
+    local target = {
+        mapID = 1,
+        x = .9,
+        y = .1,
+        title = "Collect Journal",
+        subtext = "Loot the chest.",
+        guideProvider = "polestar",
+        semanticKind = "quest",
+        semanticQuestID = 9,
+        iconHintKind = "quest",
+        iconHintQuestID = 9
+    }
+    ---@type table<string, any>
+    local record = { target = target, backend = "mapzeroth", type = "guide", authority = "guide" }
+    for key, value in pairs(target) do record[key] = value end
+    local previous = MapzerothAddon.Journey.PlanEntry
+    replaceMethod(MapzerothAddon.Journey, "PlanEntry", function()
+        local plan = previous()
+        plan.steps[1].iconSource = { mounted = true }
+        return plan
+    end)
+    routing.guideRouteState, routing.manualAuthority = record, nil
+    backend.PlanRoute(record, 1, .9, .1, target.title)
+    NS.RecomputeCarrier()
+    local output = routing.presentationState
+    assert(output.overlayTitle == "Ride along the road" and output.liveTravelType == "ride")
+    assert(output.pinpointSubtext == target.title)
+    record.currentLegIndex, record.currentLeg = #record.legs, record.legs[#record.legs]
+    NS.RecomputeCarrier()
+    assert(routing.presentationState.overlayTitle == target.title and routing.presentationState.iconHintKind == "quest")
+    MapzerothAddon.Journey.PlanEntry = previous
+end
+
 -- Direct final walks retain quest presentation through conversion noise;
 -- a real approach or an earlier corner remains a travel leg.
 do
