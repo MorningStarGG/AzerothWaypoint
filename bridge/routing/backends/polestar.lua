@@ -270,10 +270,24 @@ local function TravelContext(r, mapID, x, y, title, record)
         places = {}
     }
     local _, _, z, instance = P.Call(r.Compat, "GetPlayerUnitPosition")
-    if instance == c and Finite(z) and z ~= 0 then
-        context.z, context.clientZ = z, z
+    local observedZ = instance == c and Finite(z) and z ~= 0 and z or nil
+    context.z, context.clientZ = observedZ, observedZ
+    context.liftFloor = function(continent)
+        if continent == c then return observedZ end
     end
-    if context.z == nil and not Combat() then
+    local travel = r.Nav.travel
+    local city = P.Call(travel, "LiftCity", c, wx, wy, context.map)
+    if type(city) == "table" and Finite(city.map) then
+        -- Loaded surfaces can identify the side of a lift city. Only the
+        -- client's height can let the planner trim a walk to the deck.
+        if not observedZ and not Combat() then
+            local sideZ = P.Call(r.Nav.walk, "SurfaceSideZ", c, wx, wy, city.middle)
+            if Finite(sideZ) then context.clientZ = sideZ end
+        end
+        local side = P.Call(travel, "LiftSide", c, wx, wy, context.clientZ, context.map)
+        context._liftOrigin = city.map .. ":" .. (Finite(side) and side or "unknown")
+    end
+    if not observedZ and not Combat() then
         local _, floor, floors = NativeFloor(r, c, wx, wy)
         context.z, context.floors = floor, floors
     end
@@ -477,7 +491,7 @@ local function MeasureKey(r, context, options)
     local t = context.target
     return table.concat({ t.c, t.wx, t.wy, context.faction, tostring(context.walkOnly),
         tostring(options.profile), tostring(options.style), tostring(options.walkLevel), graphEpoch,
-        tostring(t.z), tostring(context.z), tostring(context.level), signature }, ":")
+        tostring(t.z), tostring(context.z), tostring(context.level), context._liftOrigin or "-", signature }, ":")
 end
 
 -- Physical-floor ownership stays with Polestar. A native unknown remains
@@ -791,8 +805,10 @@ local function Measure(r, record, state, context, route)
                     local index = onlyStart and 1 or i
                     if type(costs) == "table" then cost = costs[index] end
                     if type(report.yards) == "table" then yards = report.yards[index] end
-                    if onlyStart and report.walkChecked ~= true and (Secret(cost) or cost ~= false) then cost, yards =
-                        nil, nil end
+                    if onlyStart and report.walkChecked ~= true and (Secret(cost) or cost ~= false) then
+                        cost, yards =
+                            nil, nil
+                    end
                 end
                 -- A completed batch can leave sparse prices (unjoined/capped).
                 -- Only an explicit false removes a planner's estimated walk.
@@ -1104,7 +1120,7 @@ local function PlanRoute(record, mapID, x, y, title)
         measures, measureOrder, measuredState = {}, {}, fingerprint
     end
     local intent = NS.ResolveInstanceRouteIntent and
-    NS.ResolveInstanceRouteIntent(mapID, x, y, title, record.target or record)
+        NS.ResolveInstanceRouteIntent(mapID, x, y, title, record.target or record)
     local entrance = intent and intent.entrance
     local planning = entrance or destination
     local context = r and backend.IsAvailable() and
@@ -1181,9 +1197,11 @@ local function PlanRoute(record, mapID, x, y, title)
     if type(legs) ~= "table" then return end
     local owner = record._routePlanAttempt.owner
     local retained = owner.backend == "polestar" and states[owner]
-    if retained and not record._routePlanAttempt.geometry and route and retained.walking == state.walking
+    local liftOriginChanged = route and retained and retained.context and
+    retained.context._liftOrigin ~= context._liftOrigin
+    if retained and not liftOriginChanged and not record._routePlanAttempt.geometry and route and retained.walking == state.walking
         and retained.destination.mapID == mapID and retained.destination.x == x and retained.destination.y == y
-        and retained.context and context and SameRemainingItinerary(owner, retained, legs) then
+        and retained.context and SameRemainingItinerary(owner, retained, legs) then
         state.refreshGeometry = record._coreResetLegOnNextPlan or retained.context._style ~= context._style
             or retained.graphEpoch ~= graphEpoch or retained.level ~= UnitLevel("player")
         -- The itinerary may stay fixed while the planner discovers another
@@ -1198,7 +1216,8 @@ local function PlanRoute(record, mapID, x, y, title)
     state.route = route
     record._routeBackendStateFingerprint = fingerprint
     return NS.RouteSpecials.CompletePlan(record, "polestar", route and "success" or "failed",
-        route and legs or nil, route and "polestar_plan" or "polestar_nopath")
+        route and legs or nil, route and "polestar_plan" or "polestar_nopath", nil,
+        liftOriginChanged and "restart" or nil)
 end
 
 -- ============================================================

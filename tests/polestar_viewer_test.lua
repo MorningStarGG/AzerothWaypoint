@@ -354,9 +354,20 @@ entries["Restore This Quest"]()
 assert(actions[#actions].restore and actions[#actions].quest == 31, "Controller lost restore after compaction")
 -- Native choices can change between opening the tracker menu and pressing
 -- a button. Recheck the live tab, guide, step and native option at dispatch.
+local logged, ready, taxi, instance = true, false, false, false
+runtime.Compat = {
+    IsQuestReadyForTurnIn = function(q)
+        assert(q == 31); return ready
+    end,
+    IsOnTaxi = function() return taxi end,
+}
+IsInInstance = function() return instance end
 runtime.GroupFinder = {
     MenuItems = function() return enabled and { { text = "Group Finder", onClick = function() opened = opened + 1 end } } end,
-    RowWanted = function(g) return g.t == "kill" end,
+    RowWanted = function(g) return enabled and g and g.t == "kill" end,
+    QuestMenuWanted = function(q)
+        assert(q == 31); return logged
+    end,
     FindFor = function(q)
         assert(q == 31); opened = opened + 1
     end
@@ -372,4 +383,28 @@ line = block.rows[1]; line._awpMoreMenu(line)
 local findGroup = assert(entries["Find players on this quest"])
 raw = 8; findGroup(); assert(opened == 1)
 raw = 7; findGroup(); assert(opened == 2)
+local function unavailable()
+    findGroup()
+    assert(opened == 2, "Old menu started an unavailable Group Finder search")
+    line._awpMoreMenu(line)
+    assert(not entries["Find players on this quest"], "Menu offered an unavailable Group Finder search")
+end
+logged = false; unavailable()
+logged, ready = true, true; unavailable()
+ready, taxi = false, true; unavailable()
+taxi, instance = false, true; unavailable()
+module.buttons.onMenu(module, "LeftButton")
+assert(entries["Group Finder"], "Group Finder panel disappeared while searching was paused")
+instance = false
+local viewedStep
+runtime.Engine.GetStepView = function(step)
+    viewedStep = step
+    return { goals = { [3] = { quest = 31, t = "kill" } } }
+end
+snapshot.steps[1].rows[1].stepIndex = 8
+module:LayoutContents()
+line = block.rows[1]; line._awpMoreMenu(line)
+assert(entries["Find players on this quest"] and viewedStep == 8, "An open preview quest lost its explicit search")
+entries["Find players on this quest"]()
+assert(opened == 3 and viewedStep == 8)
 print("Polestar grouped viewer hover, exact goal click ownership and native menu choices passed")

@@ -18,6 +18,7 @@ return function(f, guide, client)
         L = setmetatable({}, { __index = function(_, k) return k end }),
         GuideTexts = {},
         RegisterDefaults = noop,
+        Safe = function(fn) return fn end,
         RegisterMigration = noop,
         RegisterEvent = noop,
         OnInit = noop,

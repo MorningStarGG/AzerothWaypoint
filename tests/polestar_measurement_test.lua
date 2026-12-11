@@ -131,6 +131,31 @@ end
 local count = requests
 record = {}; plan(record, .71)
 assert(requests == count + 1, "Measurement cache exceeded its four-entry bound")
+
+-- Identical XY and walking floors can describe opposite sides of a lift city.
+do
+    local surfaceZ = 70
+    r.Nav.travel.LiftCity = function() return { map = 1456, middle = 102 } end
+    r.Nav.travel.LiftSide = function(_, _, _, z)
+        if z then return z > 102 and 1456 or 1412 end
+    end
+    r.Nav.walk.SurfaceSideZ = function() return surfaceZ end
+    local owner = {}
+    plan(owner, .84)
+    local lower = assert(owner.currentLeg.routeGeometryKey)
+    callbacks[#callbacks].done({ 12 }, nil, { walkChecked = true })
+    local before = requests
+    surfaceZ = 75
+    plan(owner, .84)
+    assert(prices() and requests == before and owner.currentLeg.routeGeometryKey == lower)
+    assert(owner._fixtureResult.mode == "retained", "A height sample on the same side replaced the plan")
+    surfaceZ = 135
+    plan(owner, .84)
+    assert(current().walkCost == nil and requests == before + 1, "Other lift side reused the earlier walking prices")
+    assert(owner._fixtureResult.mode == "restart", "Other lift side retained the earlier route geometry")
+    callbacks[#callbacks].done({}, nil, { unjoined = true })
+    r.Nav.travel.LiftCity, r.Nav.travel.LiftSide, r.Nav.walk.SurfaceSideZ = nil, nil, nil
+end
 -- Keep the verified landing prices on movement. A dearer start invalidates
 -- the comparisons pruned against its previous cost.
 do

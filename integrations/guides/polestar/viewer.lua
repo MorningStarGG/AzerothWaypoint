@@ -147,8 +147,10 @@ local function AddNativeChoices(root, resolve, alreadyShown)
             local label = entry.text
             root:CreateButton(label, function()
                 for _, live in ipairs(resolve() or {}) do
-                    if live.text == label and not live.disabled and type(live.onClick) == "function" then return live
-                        .onClick() end
+                    if live.text == label and not live.disabled and type(live.onClick) == "function" then
+                        return live
+                            .onClick()
+                    end
                 end
             end)
         end
@@ -308,10 +310,16 @@ local function WireLine(line, row, snapshot)
                 end)
                 AddNativeChoices(root, function()
                     local r, entry = liveQuest()
-                    if r and P.Call(r.GroupFinder, "RowWanted", entry) then
-                        return { { text = "Find players on this quest", onClick = function() r.GroupFinder.FindFor(row
-                            .questID) end } }
+                    local finder = r and r.GroupFinder
+                    local questID = row.questID
+                    if not finder or type(finder.FindFor) ~= "function"
+                        or not P.Call(finder, "RowWanted", entry) or not P.Call(finder, "QuestMenuWanted", questID)
+                        or P.Call(r.Compat, "IsQuestReadyForTurnIn", questID) or P.Call(r.Compat, "IsOnTaxi")
+                        or IsInInstance and IsInInstance() then
+                        return
                     end
+                    local label = "Find players on this quest"
+                    return { { text = r.L and r.L[label] or label, onClick = function() finder.FindFor(questID) end } }
                 end)
             end
             local skip = API.GetQuestSkipAction(snapshot, row)

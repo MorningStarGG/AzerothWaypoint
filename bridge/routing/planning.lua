@@ -417,6 +417,7 @@ function Session:Commit(attempt, result)
     local owner, backend, oldID = self.owner, attempt.backend, self.owner.backend
     local geometry = self.geometry
     local retained = result.mode == "retained" and oldID == attempt.backendID and owner.legs == result.legs
+    local restart = result.mode == "restart" or geometry and not retained
     local legs = result.legs
     if type(legs) ~= "table" or #legs == 0 then return self:FinishFailure(attempt.backendID, { reason = "empty_plan" }) end
     for i = 1, #legs do
@@ -483,7 +484,7 @@ function Session:Commit(attempt, result)
         candidate = nil
     end
     local previous = self.activeBoarding
-    if not boarding and not geometry and previous and candidate and previous.id == candidate.id
+    if not boarding and not geometry and not restart and previous and candidate and previous.id == candidate.id
         and previous.intent == intent and previous.backend == attempt.backendID
         and not owner._coreResetLegOnNextPlan then
         -- The planner still recommends walking. Keep the accepted walk to
@@ -504,9 +505,10 @@ function Session:Commit(attempt, result)
     end
     local accepted
     -- Releasing old backend state during installation cancels its local
-    -- recovery ticket. The validated commit now owns that handoff.
+    -- recovery ticket. The validated commit now owns that handoff. A changed
+    -- origin can also require starting over despite matching leg coordinates.
     self.geometry = nil
-    if geometry and not retained then owner._coreResetLegOnNextPlan = true end
+    if restart then owner._coreResetLegOnNextPlan = true end
     if retained then
         install()
         accepted = NS.RetainBackendPlan(owner, attempt.backendID, result.reason)
