@@ -1442,6 +1442,7 @@ function NS.RouteViaBackend(mapID, x, y, title, meta, opts)
         record._preferredTripBackend = preferredTripBackend
         if NS.ClearPendingGuideSelection then NS.ClearPendingGuideSelection() end
         record._nativeMapWaypoint = opts and opts.nativeMapWaypoint
+        record._automaticQuestRoute = opts and opts.automaticQuestRoute == true or nil
         if type(queueContext) == "table" then
             record.queueID = queueContext.queueID
             record.queueKind = queueContext.queueKind

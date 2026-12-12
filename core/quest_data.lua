@@ -98,11 +98,17 @@ function Data.GetFacts(id, context, action)
     local kind, entity, liveName = ResolveEntity(id, context, action)
     if not entity then return end
     local name, provenance
-    for _, key in ipairs(order) do
-        local provider = providers[key]
-        name = Data.Name(Read(provider, "GetEntityName", kind, entity))
-        if name then
-            provenance = provider.label; break
+    if kind == "Item" and Data.Public(Read(C_Item, "IsItemDataCachedByID", entity)) == true then
+        name = Data.Name(Read(C_Item, "GetItemNameByID", entity))
+        if name then provenance = "client" end
+    end
+    if not name then
+        for _, key in ipairs(order) do
+            local provider = providers[key]
+            name = Data.Name(Read(provider, "GetEntityName", kind, entity))
+            if name then
+                provenance = provider.label; break
+            end
         end
     end
     if not name then name, provenance = Data.Name(liveName), "quest_dialog" end
@@ -128,15 +134,29 @@ function Data.RequestRefresh(id)
     if not refresh then
         refresh = NS.Internal.Scheduling.CreateCoalescer(function()
             local invalidate = NS.InvalidateNativeOverlayQuestCaches or NS.InvalidateQuestPresentation
-            if allDirty then
+            local broad = allDirty
+            local active = NS.GetActiveManualDestination and NS.GetActiveManualDestination()
+            local activeID = active and NS.GetQuestIDForQuestBackedManualDestination
+                and NS.GetQuestIDForQuestBackedManualDestination(active)
+            local refreshQuest = activeID and pending[activeID]
+            local repaint = broad
+            if broad then
                 invalidate()
             else
-                for questID in pairs(pending) do invalidate(questID) end
+                for questID in pairs(pending) do
+                    if invalidate(questID) ~= false then repaint = true end
+                end
             end
             for questID in pairs(pending) do pending[questID] = nil end
             allDirty = false
-            if NS.ScheduleActiveQuestBackedManualRefresh then NS.ScheduleActiveQuestBackedManualRefresh("quest_data") end
-            if NS.TickUpdate then NS.TickUpdate() end
+            if NS.ScheduleActiveQuestBackedManualRefresh then
+                if broad then
+                    NS.ScheduleActiveQuestBackedManualRefresh("quest_data")
+                elseif refreshQuest then
+                    NS.ScheduleActiveQuestBackedManualRefresh("quest_data", activeID)
+                end
+            end
+            if repaint and NS.TickUpdate then NS.TickUpdate() end
         end)
     end
     refresh:Request()

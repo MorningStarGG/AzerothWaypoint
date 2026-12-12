@@ -362,6 +362,20 @@ function Queue.RemoveQueueItemAt(queue, itemIndex)
     return true
 end
 
+function Queue.RetireManualRouteItem(record, pending)
+    local queue = Queue.GetQueueByID(record.queueID)
+    if not queue then return end
+    local index, item = Queue.FindQueueItemIndexForRecord(queue, record, record.queueItemIndex)
+    if not index then return end
+    if pending and pending.queueID == queue.id
+        and (pending._corePendingQueueTransaction and pending._corePendingQueueTransaction.targetItem == item
+            or queue.items[pending.queueItemIndex] == item and Queue.QueueItemMatchesRecord(item, pending))
+    then
+        return
+    end
+    Queue.RemoveQueueItemAt(queue, index)
+end
+
 function Queue.RemoveQuestItemsFromQueue(queue, questID, opts)
     local removed = 0
     if type(queue) ~= "table" or type(queue.items) ~= "table" then

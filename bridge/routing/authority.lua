@@ -609,9 +609,13 @@ local function ClearManualAuthorityWithFollowup(clearReason, opts)
     local nextQueuedRoute
     if not pending and ShouldResolveQueueFollowup(opts) then
         nextQueuedRoute = ResolveQueuedFollowup(record)
+    elseif type(opts) == "table" and opts.retireQueueItem and NS.RouteQueueInternal
+        and NS.RouteQueueInternal.RetireManualRouteItem then
+        NS.RouteQueueInternal.RetireManualRouteItem(record, pending)
     elseif record.tomTomSourceUID and NS.RouteQueueInternal then
         NS.RouteQueueInternal.PopTransientQueue(record.queueID)
     end
+    if state.routing.manualAuthority ~= record or state.routing.pendingManualAuthority ~= pending then return true end
     RunSourceClearHandlers(record, reason)
     if state.routing.manualAuthority ~= record or state.routing.pendingManualAuthority ~= pending then return true end
 

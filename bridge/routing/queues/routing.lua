@@ -48,6 +48,32 @@ function Queue.BuildRouteRequestFromQueueID(queueID, itemIndex)
     return Queue.BuildRouteRequestForQueue(queue, itemIndex)
 end
 
+local function ResolveSelectedQueueIndex(queue, item, index)
+    if not item or Queue.GetQueueByID(queue.id) ~= queue or type(queue.items) ~= "table" then return end
+    if queue.items[index] == item then return index end
+    -- Earlier stops can disappear while a selected waypoint is being planned.
+    for currentIndex, candidate in ipairs(queue.items) do
+        if candidate == item then return currentIndex end
+    end
+end
+
+local function CreateExistingQueueTransaction(label, context, queue, onCommit)
+    local index = context.queueItemIndex
+    local item = queue.items[index]
+    local transaction = Queue.CreateQueueTransaction(label, context, function(record)
+        local currentIndex = ResolveSelectedQueueIndex(queue, item, index)
+        if not currentIndex then return false end
+        if onCommit then onCommit(item) end
+        record.queueItemIndex = currentIndex
+        queue.activeItemIndex = currentIndex
+        if queue.sourceType ~= "transient_source" then
+            Queue.GetManualQueueState().activeQueueID = queue.id
+        end
+    end)
+    transaction.targetItem = item
+    return transaction
+end
+
 local questContextFields = {
     "questID", "action", "entityKind", "entityID", "objectiveIndex", "objectiveType", "starterKind", "starterName",
     "selection", "selectedName",
@@ -87,8 +113,7 @@ function Queue.RouteQueueRequest(request, clickedMeta)
             local commit = request.queueTransaction.commit
             request.queueTransaction.commit = function(record)
                 -- Change a reused stop only after its replacement plan succeeds.
-                local current = Queue.GetQueueByID(context.queueID)
-                if Queue.GetQueueRouteItem(current, context.queueItemIndex) ~= item or commit(record) == false then
+                if not ResolveSelectedQueueIndex(queue, item, context.queueItemIndex) or commit(record) == false then
                     return false
                 end
                 item.meta.backendOverride = override
@@ -161,19 +186,11 @@ function Queue.ActivateAndRouteQueue(queue, itemIndex, clickedMeta)
         return false
     end
     itemIndex = tonumber(itemIndex) or tonumber(queue.activeItemIndex) or 1
-    local context = Queue.BuildQueueContext(queue, itemIndex)
-    local transaction = Queue.CreateQueueTransaction("activate_queue", context, function()
-        queue.activeItemIndex = itemIndex
-        if queue.sourceType ~= "transient_source" then
-            Queue.GetManualQueueState().activeQueueID = queue.id
-        end
-    end)
     local request = Queue.BuildRouteRequestForQueue(queue, itemIndex)
     if type(request) ~= "table" then
         return false
     end
-    request.queueContext = context
-    request.queueTransaction = transaction
+    request.queueTransaction = CreateExistingQueueTransaction("activate_queue", request.queueContext, queue)
     return Queue.RouteQueueRequest(request, clickedMeta)
 end
 
@@ -198,25 +215,7 @@ function Queue.RouteSingleDestinationQueue(mapID, x, y, title, meta, sourceType,
 end
 
 function Queue.RouteQueueByID(queueID, itemIndex)
-    local queue = Queue.GetQueueByID(queueID)
-    if type(queue) ~= "table" then
-        return false
-    end
-    itemIndex = tonumber(itemIndex) or queue.activeItemIndex or 1
-    local context = Queue.BuildQueueContext(queue, itemIndex)
-    local transaction = Queue.CreateQueueTransaction("activate_queue", context, function()
-        queue.activeItemIndex = itemIndex
-        if queue.sourceType ~= "transient_source" then
-            Queue.GetManualQueueState().activeQueueID = queue.id
-        end
-    end)
-    local request = Queue.BuildRouteRequestForQueue(queue, itemIndex)
-    if type(request) ~= "table" then
-        return false
-    end
-    request.queueContext = context
-    request.queueTransaction = transaction
-    return Queue.RouteQueueRequest(request)
+    return Queue.ActivateAndRouteQueue(Queue.GetQueueByID(queueID), itemIndex)
 end
 
 -- ============================================================
@@ -242,11 +241,10 @@ function Queue.HandleManualClickMode(mode, mapID, x, y, title, meta, sourceType)
             meta)
         if type(existingQueue) == "table" then
             local context = Queue.BuildQueueContext(existingQueue, duplicateIndex)
-            local transaction = Queue.CreateQueueTransaction("replace_with_existing_queue", context, function()
-                Queue.DeleteManualQueue(activeQueue.id)
-                existingQueue.activeItemIndex = duplicateIndex or existingQueue.activeItemIndex or 1
-                Queue.GetManualQueueState().activeQueueID = existingQueue.id
-            end)
+            local transaction = CreateExistingQueueTransaction("replace_with_existing_queue", context, existingQueue,
+                function()
+                    Queue.DeleteManualQueue(activeQueue.id)
+                end)
             local request = Queue.BuildRouteRequestForQueue(existingQueue, duplicateIndex)
             if type(request) ~= "table" then
                 return false
@@ -300,12 +298,10 @@ function Queue.HandleManualClickMode(mode, mapID, x, y, title, meta, sourceType)
         local routeIndex = tonumber(activeQueue.activeItemIndex) or 1
         local context = Queue.BuildQueueContext(activeQueue, routeIndex)
         context.queueKind = "destination_queue"
-        local transaction = Queue.CreateQueueTransaction("append_queue", context, function()
+        local transaction = CreateExistingQueueTransaction("append_queue", context, activeQueue, function()
             Queue.EnsureDestinationQueue(activeQueue)
             local _, item = Queue.FindQueueItemByDestination(activeQueue, mapID, x, y, title, meta)
             AppendOrUpdateStop(item)
-            activeQueue.activeItemIndex = routeIndex
-            Queue.GetManualQueueState().activeQueueID = activeQueue.id
         end)
         local request = Queue.BuildRouteRequestForQueue(activeQueue, routeIndex)
         if type(request) ~= "table" then
@@ -387,14 +383,9 @@ function NS.PrepareManualQueueRouteRequest(mapID, x, y, title, meta, opts)
         local override = NS.GetRouteBackendOverride(normalizedMeta)
         if override then reusedMeta.backendOverride = override end
         local context = Queue.BuildQueueContext(existingQueue, existingIndex)
-        local transaction = Queue.CreateQueueTransaction("activate_existing_queue", context, function()
-            if Queue.GetManualQueueByID(existingQueue.id) ~= existingQueue or existingQueue.items[existingIndex] ~= item then
-                return false
-            end
+        local transaction = CreateExistingQueueTransaction("activate_existing_queue", context, existingQueue, function()
             if override then item.meta.backendOverride = override end
             if replaceContext then item.meta.questContext = reusedMeta.questContext end
-            existingQueue.activeItemIndex = existingIndex
-            Queue.GetManualQueueState().activeQueueID = existingQueue.id
         end)
         return context, reusedMeta, transaction
     end
@@ -508,13 +499,9 @@ function Queue.BuildDestinationQueueFollowupRequest(queue, itemIndex)
     local transaction = Queue.CreateQueueTransaction("advance_destination_queue", context, function(record)
         if Queue.GetManualQueueByID(queue.id) ~= queue then return false end
         -- A queue can be edited while the next route is being planned.
-        local reached, nextIndex
-        for index, item in ipairs(queue.items) do
-            if item == currentItem then reached = index end
-            if item == nextItem then nextIndex = index end
-            if reached and nextIndex then break end
-        end
+        local nextIndex = ResolveSelectedQueueIndex(queue, nextItem, nextOldIndex)
         if not nextIndex then return false end
+        local reached = ResolveSelectedQueueIndex(queue, currentItem, itemIndex)
         if reached then
             table.remove(queue.items, reached)
             if reached < nextIndex then nextIndex = nextIndex - 1 end
@@ -524,6 +511,7 @@ function Queue.BuildDestinationQueueFollowupRequest(queue, itemIndex)
         Queue.GetManualQueueState().activeQueueID = queue.id
     end)
     transaction.reachedItem = currentItem
+    transaction.targetItem = nextItem
 
     return {
         mapID = nextItem.mapID,

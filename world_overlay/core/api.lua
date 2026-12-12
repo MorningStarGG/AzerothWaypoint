@@ -131,7 +131,7 @@ function NS.InvalidateNativeOverlayQuestCaches(questID)
     if questID and snapshot and (snapshot.manualQuestID or snapshot.iconHintQuestID or snapshot.semanticQuestID)
         and questID ~= snapshot.manualQuestID and questID ~= snapshot.iconHintQuestID
         and questID ~= snapshot.semanticQuestID then
-        return
+        return false
     end
     overlay.contentDirty = true
     M.frameCacheDirty = true

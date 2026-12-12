@@ -13,8 +13,13 @@ NS.IsExplicitUserSupertrack = function() return false end
 NS.Log = function() end
 NS.ReadWaypointCoords = function(point) return point.mapID or point.map, point.x, point.y end
 NS.ClearPendingGuideTakeover = function() end
-NS.BuildRouteMeta = function(identity, opts) return { identity = identity, backendOverride = opts and
-    opts.backendOverride } end
+NS.BuildRouteMeta = function(identity, opts)
+    return {
+        identity = identity,
+        backendOverride = opts and
+            opts.backendOverride
+    }
+end
 NS.BuildQuestIdentity = function(questID, _, _, _, fields)
     fields.kind, fields.questID = "quest", questID
     return fields
@@ -161,7 +166,8 @@ autoRoute = true
 NS.HandleQuestWatchAdded(41)
 assert(#routeRequests == 1, "watching the guide's own quest should keep guide authority")
 NS.HandleQuestWatchAdded(42)
-assert(#routeRequests == 2 and routeRequests[2].opts == nil, "watching another quest should route when enabled")
+assert(#routeRequests == 2 and routeRequests[2].opts.automaticQuestRoute,
+    "watching another quest should start an automatic route when enabled")
 NS.HandleSuperTrackedQuestIDChanged(42)
 assert(#routeRequests == 3 and routeRequests[3].meta.identity.questSource == "supertrack")
 
@@ -170,7 +176,7 @@ followedQuestID, questMode = 42, "on"
 prompt:OnQuestChanged()
 local follow = assert(routeRequests[4])
 assert(follow.meta.backendOverride == "mapzeroth" and follow.meta.identity.questSource == "supertrack")
-assert(follow.opts == nil and nativeFollowCalls == 0 and NS.GetSelectedBackendID() == "zygor")
+assert(follow.opts.automaticQuestRoute and nativeFollowCalls == 0 and NS.GetSelectedBackendID() == "zygor")
 NS.State.routing.pendingManualAuthority = { identity = follow.meta.identity, backendOverride = "mapzeroth", mapID = 1412, x = .51, y = .65 }
 NS.HandleSuperTrackedQuestIDChanged(42)
 assert(#routeRequests == 4, "AWP's watch hook displaced the pending Mapzeroth follow route")

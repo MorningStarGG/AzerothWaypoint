@@ -756,7 +756,11 @@ local function ClearPendingGuideTakeover()
     takeover.pendingGuideTakeoverSerial = (takeover.pendingGuideTakeoverSerial or 0) + 1
 end
 
-function NS.ClearPendingGuideTakeover()
+function NS.ClearPendingGuideTakeover(kind, questID)
+    if kind then
+        local pending = takeover.pendingGuideTakeover
+        if not pending or pending.kind ~= kind or pending.questID ~= questID or pending.sourceAddon then return end
+    end
     ClearPendingGuideTakeover()
 end
 
@@ -1131,11 +1135,10 @@ function NS.InstallBlizzardTakeoverHooks()
     end
 
     -- Quest supertrack: dedicated hook (NOT dispatched via SetSuperTrackedMapPin)
+    if NS.SeedSuperTrackedQuest then NS.SeedSuperTrackedQuest() end
     hooksecurefunc(C_SuperTrack, "SetSuperTrackedQuestID", function(questID)
-        if type(NS.IsInternalSuperTrackMutation) == "function" and NS.IsInternalSuperTrackMutation() then
-            return
-        end
-        NS.SafeCall(NS.HandleSuperTrackedQuestIDChanged, questID)
+        local internal = NS.IsInternalSuperTrackMutation and NS.IsInternalSuperTrackMutation()
+        NS.SafeCall(NS.HandleSuperTrackedQuestIDChanged, questID, internal)
     end)
 
     if type(C_SuperTrack.SetSuperTrackedMapPin) == "function" then

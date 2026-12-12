@@ -31,9 +31,12 @@ for _, client in ipairs({ "retail", "forever" }) do
     NS.TickUpdate = function() updates = updates + 1 end
     NS.ScheduleActiveQuestBackedManualRefresh = function() manualUpdates = manualUpdates + 1 end
     local function Record(name, source)
-        return { source = source, GetName = function()
-            queries = queries + 1; return name
-        end }
+        return {
+            source = source,
+            GetName = function()
+                queries = queries + 1; return name
+            end
+        }
     end
     local quests, npcs, objects = {}, {}, {}
     BtWQuestsDatabase = {
@@ -187,6 +190,36 @@ for _, client in ipairs({ "retail", "forever" }) do
     loaded.BtWQuests, loaded.QuestieDB = false, false
     NS.InvalidateQuestPresentation()
     assert(NS.ResolveQuestTitle(775) == nil)
+    local itemCached, itemName, itemReads = true, "Cabeza de Scaldaron", 0
+    C_Item = {
+        IsItemDataCachedByID = function(id)
+            assert(id == 456); return itemCached
+        end,
+        GetItemNameByID = function(id)
+            assert(id == 456); itemReads = itemReads + 1; return itemName
+        end,
+    }
+    data.Register("questie", {
+        label = "QuestieDB",
+        GetEntityName = function(kind, id)
+            if kind == "Item" and id == 456 then return "Head of Scaldaron" end
+        end,
+    })
+    local itemOwner = { questContext = { questID = 776, action = "accept", entityKind = "Item", entityID = 456 } }
+    local item = NS.ResolveQuestPresentation(776, "Item starter", itemOwner)
+    assert(item.subtext == "Use Cabeza de Scaldaron" and item.provenance == "client")
+    for _ = 1, 100 do assert(NS.ResolveQuestPresentation(776, "Item starter", itemOwner) == item) end
+    assert(itemReads == 1, "Cached presentation touched the item API again")
+    itemCached = false
+    NS.InvalidateQuestPresentation(776)
+    item = NS.ResolveQuestPresentation(776, "Item starter", itemOwner)
+    assert(item.subtext == "Use Head of Scaldaron" and item.provenance == "QuestieDB" and itemReads == 1)
+    itemCached, itemName = true, " "
+    NS.InvalidateQuestPresentation(776)
+    assert(NS.ResolveQuestPresentation(776, "Item starter", itemOwner).subtext == "Use Head of Scaldaron")
+    itemOwner.questContext.starterKind, itemOwner.questContext.starterName = "item", "Supply Crate"
+    assert(NS.ResolveQuestPresentation(776, "Item starter", itemOwner).subtext == "Get the quest item from Supply Crate")
+    C_Item = nil
     local misses = 0
     data.Register("btwquests", { GetQuestName = function() misses = misses + 1 end })
     for id = 1, 300 do data.GetQuestName(id) end
@@ -199,4 +232,4 @@ for _, client in ipairs({ "retail", "forever" }) do
     assert(NS.ResolveQuestTitle({}) == nil and NS.ResolveQuestPresentation(1.5) == nil)
 end
 print(
-"Quest-data priority, role safety, live dialog, pack invalidation and unchanged-read caching passed on both clients")
+    "Quest-data priority, role safety, live dialog, pack invalidation and unchanged-read caching passed on both clients")

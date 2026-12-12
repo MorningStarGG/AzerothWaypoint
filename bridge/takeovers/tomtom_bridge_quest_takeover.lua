@@ -15,15 +15,11 @@ local M = NS.Internal.BlizzardTakeovers
 
 M.BlizzardKinds = M.BlizzardKinds or {}
 
-state.bridgeQuestTakeover = state.bridgeQuestTakeover or {
-    refreshSerial = 0,
-    adoptionRetrySerial = 0,
-}
+state.bridgeQuestTakeover = state.bridgeQuestTakeover or {}
 
 local quest = state.bridgeQuestTakeover
 
 local GetActiveManualDestination = NS.GetActiveManualDestination
-local ClearActiveManualDestination = NS.ClearActiveManualDestination
 local GetGuideVisibilityState = NS.GetGuideVisibilityState
 local ReadWaypointCoords = NS.ReadWaypointCoords
 local Signature = NS.Signature
@@ -512,8 +508,11 @@ end
 -- Retry and adoption
 -- ============================================================
 
-local function CancelQuestAdoptionRetry()
-    quest.adoptionRetrySerial = (quest.adoptionRetrySerial or 0) + 1
+local function CancelQuestAdoptionRetry(questID, source)
+    local retry = quest.adoptionRetry
+    if retry and (not questID or retry.questID == questID) and (not source or retry.source == source) then
+        quest.adoptionRetry = nil
+    end
 end
 
 -- Compare route intent, not its current carrier leg or publication source.
@@ -547,7 +546,8 @@ function M.IsQuestRouteCurrent(questID, backendOverride)
     return SameQuestRoute(record, questID, mapID, x, y, backendOverride or NS.GetSelectedBackendID())
 end
 
-local function AdoptQuestAsManual(questID, takeoverSource, explicit, preferredMapID, sourceAddon, backendOverride)
+local function AdoptQuestAsManual(questID, takeoverSource, explicit, preferredMapID, sourceAddon, backendOverride,
+                                  resolvedDestination)
     local desiredQuestID = NormalizeQuestID(questID)
     if not desiredQuestID then return false, "invalid_quest" end
     if not (state.init and state.init.playerLoggedIn) then return false, "not_ready" end
@@ -560,8 +560,14 @@ local function AdoptQuestAsManual(questID, takeoverSource, explicit, preferredMa
 
     local desiredSource = NormalizeQuestTakeoverSource(takeoverSource)
     local pending = state.routing.pendingManualAuthority
-    local destMapID, destX, destY, resolutionSource, resolvedTitle =
-        ResolveQuestDestination(desiredQuestID, preferredMapID, desiredSource)
+    local destMapID, destX, destY, resolutionSource, resolvedTitle
+    if resolvedDestination then
+        destMapID, destX, destY = resolvedDestination.mapID, resolvedDestination.x, resolvedDestination.y
+        resolutionSource, resolvedTitle = resolvedDestination.source, resolvedDestination.title
+    else
+        destMapID, destX, destY, resolutionSource, resolvedTitle =
+            ResolveQuestDestination(desiredQuestID, preferredMapID, desiredSource)
+    end
     if not (type(destMapID) == "number" and type(destX) == "number" and type(destY) == "number") then
         return false, "unresolved"
     end
@@ -594,7 +600,7 @@ local function AdoptQuestAsManual(questID, takeoverSource, explicit, preferredMa
         destMapID, destX, destY, title,
         BuildQuestTakeoverMeta(desiredQuestID, destMapID, destX, destY, desiredSource, sourceAddon, resolutionSource,
             backendOverride),
-        isExplicit and { clickContext = { source = desiredSource, explicit = true } } or nil
+        isExplicit and { clickContext = { source = desiredSource, explicit = true } } or { automaticQuestRoute = true }
     )
     if not accepted then return false, "route_rejected" end
     NS.Log(
@@ -635,11 +641,19 @@ local function ScheduleQuestAdoptionRetry(questID, takeoverSource, attempt, expl
     if nextAttempt > QUEST_TAKEOVER_ADOPTION_RETRY_MAX_ATTEMPTS then return false end
     if not ShouldRetryQuestAdoption(normalizedQuestID, desiredSource) then return false end
 
-    quest.adoptionRetrySerial = (quest.adoptionRetrySerial or 0) + 1
-    local retrySerial = quest.adoptionRetrySerial
+    local retry = { questID = normalizedQuestID, source = desiredSource }
+    local pendingAtRequest = state.routing.pendingManualAuthority
+    local activeAtRequest = GetActiveManualDestination()
+    quest.adoptionRetry = retry
 
     NS.After(QUEST_TAKEOVER_ADOPTION_RETRY_DELAY_SECONDS, function()
-        if quest.adoptionRetrySerial ~= retrySerial then return end
+        if quest.adoptionRetry ~= retry then return end
+        quest.adoptionRetry = nil
+        local pending, active = state.routing.pendingManualAuthority, GetActiveManualDestination()
+        if (pending and (pending ~= pendingAtRequest or not pending._automaticQuestRoute))
+            or (active and active ~= activeAtRequest) then
+            return
+        end
         if not ShouldRetryQuestAdoption(normalizedQuestID, desiredSource) then return end
 
         local adopted, reason = AdoptQuestAsManual(normalizedQuestID, desiredSource, isExplicit, preferredMapID)
@@ -655,30 +669,39 @@ end
 -- Clear helpers
 -- ============================================================
 
-local function ClearQuestBackedManual()
-    local destination = GetActiveQuestBackedManual()
-    if not destination then return false end
-    local visibilityState = GetGuideVisibilityState and GetGuideVisibilityState() or nil
-    if type(ClearActiveManualDestination) ~= "function" then return false end
-    return ClearActiveManualDestination(visibilityState, "system")
-end
-
-local function ClearQuestBackedManualForReason(clearReason)
-    local destination, questID = GetActiveQuestBackedManual()
-    if not destination then return false end
-    local visibilityState = GetGuideVisibilityState and GetGuideVisibilityState() or nil
-    if type(ClearActiveManualDestination) ~= "function" then return false end
-    NS.Log("Quest takeover clear", tostring(questID), tostring(clearReason or "system"))
-    return ClearActiveManualDestination(visibilityState, clearReason or "system")
+local function RetireQuestRoute(destination, questID, clearReason, queueItemAlreadyRemoved)
+    if not destination or destination ~= GetActiveManualDestination() then return false end
+    NS.Log("Quest takeover clear", tostring(questID), clearReason)
+    return NS.ClearManualRoute(clearReason, {
+        preservePendingManualRoute = true,
+        retireQueueItem = not queueItemAlreadyRemoved,
+        queueFollowup = not queueItemAlreadyRemoved,
+    })
 end
 
 local function ClearQuestOfferBackedManual(clearReason)
     local destination, questID, source = GetActiveQuestBackedManual()
     if not destination or source ~= QUEST_TAKEOVER_SOURCE_QUEST_OFFER then return false end
-    local visibilityState = GetGuideVisibilityState and GetGuideVisibilityState() or nil
-    if type(ClearActiveManualDestination) ~= "function" then return false end
-    NS.Log("QuestOffer takeover clear", tostring(questID), tostring(clearReason or "system"))
-    return ClearActiveManualDestination(visibilityState, clearReason or "system")
+    return RetireQuestRoute(destination, questID, clearReason)
+end
+
+local function IsNativeSupertrackRoute(record, questID)
+    local identity = record and record.identity
+    return identity and identity.kind == "quest" and identity.questID == questID
+        and identity.questSource == QUEST_TAKEOVER_SOURCE_SUPERTRACK and not GetQuestBackedManualSourceAddon(record)
+end
+
+local function RetireClearedSupertrack(questID)
+    if not questID then return false end
+    NS.ClearPendingGuideTakeover("quest", questID)
+    CancelQuestAdoptionRetry(questID, QUEST_TAKEOVER_SOURCE_SUPERTRACK)
+    local active = GetActiveManualDestination()
+    local pending = state.routing.pendingManualAuthority
+    local cancelled = IsNativeSupertrackRoute(pending, questID) and pending._automaticQuestRoute
+        and NS.CancelPendingManualRoute("quest_focus_cleared")
+    if IsNativeSupertrackRoute(active, questID) and RetireQuestRoute(active, questID, "system") then return true end
+    if cancelled then NS.RecomputeCarrier() end
+    return cancelled == true
 end
 
 local function ClearSuperTrackedQuestIfCurrent(questID)
@@ -724,7 +747,19 @@ end
 -- Handlers
 -- ============================================================
 
-local function HandleSuperTrackedQuestIDChanged(questID)
+local function HandleSuperTrackedQuestIDChanged(questID, internal)
+    local oldQuestID = quest.superTrackedQuestID
+    local normalizedQuestID = NormalizeQuestID(questID)
+    if not normalizedQuestID then
+        -- The post-hook can run after another addon has already taken focus.
+        local currentQuestID = GetCurrentSuperTrackedQuestID()
+        quest.superTrackedQuestID = currentQuestID
+        if internal or currentQuestID then return false end
+        return RetireClearedSupertrack(oldQuestID)
+    end
+    quest.superTrackedQuestID = normalizedQuestID
+    if internal then return false end
+
     local routing = state.routing
     local current = routing.pendingManualAuthority or routing.manualAuthority
     local identity = current and current.identity
@@ -733,55 +768,34 @@ local function HandleSuperTrackedQuestIDChanged(questID)
         return false
     end
     local explicit = NS.IsExplicitUserSupertrack()
-    if not explicit then NS.ClearPendingGuideTakeover() end
-    if not explicit and not IsTrackedQuestAutoRouteEnabled() then return false end
-    local normalizedQuestID = NormalizeQuestID(questID)
-    if normalizedQuestID then
-        local worldQuestTabContext = explicit
-            and type(NS.GetWorldQuestTabQuestContext) == "function"
+    if explicit then
+        local worldQuestTabContext = type(NS.GetWorldQuestTabQuestContext) == "function"
             and NS.GetWorldQuestTabQuestContext(normalizedQuestID)
             or nil
         local addonContext = worldQuestTabContext
-            or (explicit
-                and type(NS.GetGenericAddonBlizzardTakeoverContext) == "function"
+            or (type(NS.GetGenericAddonBlizzardTakeoverContext) == "function"
                 and NS.GetGenericAddonBlizzardTakeoverContext("supertrack"))
             or nil
-        if explicit then
-            return NS.BeginPendingGuideTakeover({
-                kind = "quest",
-                questID = normalizedQuestID,
-                preferredMapID = type(addonContext) == "table" and addonContext.mapID or nil,
-                sourceAddon = type(addonContext) == "table" and addonContext.sourceAddon or nil,
-            })
-        end
-        if GetGuideVisibilityState and GetGuideVisibilityState() == "visible"
-            and IsCurrentGuideStepQuest(normalizedQuestID)
-        then
-            return false
-        end
-        local adopted, reason = AdoptQuestAsManual(
-            normalizedQuestID,
-            QUEST_TAKEOVER_SOURCE_SUPERTRACK,
-            explicit,
-            type(addonContext) == "table" and addonContext.mapID or nil,
-            type(addonContext) == "table" and addonContext.sourceAddon or nil
-        )
-        if adopted then
-            CancelQuestAdoptionRetry(); return true
-        end
-        if reason == "unresolved" then
-            ScheduleQuestAdoptionRetry(normalizedQuestID, QUEST_TAKEOVER_SOURCE_SUPERTRACK, nil, explicit)
-        end
+        return NS.BeginPendingGuideTakeover({
+            kind = "quest",
+            questID = normalizedQuestID,
+            preferredMapID = type(addonContext) == "table" and addonContext.mapID or nil,
+            sourceAddon = type(addonContext) == "table" and addonContext.sourceAddon or nil,
+        })
+    end
+    NS.ClearPendingGuideTakeover()
+    if not IsTrackedQuestAutoRouteEnabled() then return false end
+    if GetGuideVisibilityState and GetGuideVisibilityState() == "visible"
+        and IsCurrentGuideStepQuest(normalizedQuestID)
+    then
         return false
     end
-
-    NS.ClearPendingGuideTakeover()
-    CancelQuestAdoptionRetry()
-    local destination, _, activeSource = GetActiveQuestBackedManual()
-    if activeSource == QUEST_TAKEOVER_SOURCE_SUPERTRACK
-        and not GetQuestBackedManualSourceAddon(destination)
-    then
-        return ClearQuestBackedManual()
+    local adopted, reason = AdoptQuestAsManual(normalizedQuestID, QUEST_TAKEOVER_SOURCE_SUPERTRACK)
+    if adopted then
+        CancelQuestAdoptionRetry(); return true
+    end
+    if reason == "unresolved" then
+        ScheduleQuestAdoptionRetry(normalizedQuestID, QUEST_TAKEOVER_SOURCE_SUPERTRACK)
     end
     return false
 end
@@ -875,8 +889,8 @@ end
 
 local function HandleQuestWatchRemoved(questID)
     local normalizedQuestID = NormalizeQuestID(questID)
-    if not normalizedQuestID then return false end
-    CancelQuestAdoptionRetry()
+    if not normalizedQuestID or IsQuestWatched(normalizedQuestID) then return false end
+    CancelQuestAdoptionRetry(normalizedQuestID, QUEST_TAKEOVER_SOURCE_WATCH)
     if not IsUntrackedQuestAutoClearEnabled() then return false end
     if GetGuideVisibilityState and GetGuideVisibilityState() == "visible"
         and IsCurrentGuideStepQuest(normalizedQuestID)
@@ -885,46 +899,43 @@ local function HandleQuestWatchRemoved(questID)
     end
 
     local activeDestination, activeQuestID = GetActiveQuestBackedManual()
-    local skipQueueID = activeQuestID == normalizedQuestID
-        and type(activeDestination) == "table"
-        and activeDestination.queueID
-        or nil
-    local skipQueueItemIndex = activeQuestID == normalizedQuestID
-        and type(activeDestination) == "table"
-        and activeDestination.queueItemIndex
-        or nil
+    local pending = state.routing.pendingManualAuthority
+    -- Leave the old active stop for normal queue follow-up when there is no replacement.
+    local preserveActiveStop = not pending and activeQuestID == normalizedQuestID
     local removedQueued = type(NS.RemoveQuestBackedManualQueueItems) == "function"
         and NS.RemoveQuestBackedManualQueueItems(normalizedQuestID, {
-            skipQueueID = skipQueueID,
-            skipQueueItemIndex = skipQueueItemIndex,
+            skipQueueID = preserveActiveStop and activeDestination.queueID or nil,
+            skipQueueItemIndex = preserveActiveStop and activeDestination.queueItemIndex or nil,
         })
         or false
 
-    if activeQuestID ~= normalizedQuestID then
-        return removedQueued
+    local cancelled
+    if pending and state.routing.pendingManualAuthority == pending
+        and GetQuestIDForQuestBackedManual(pending) == normalizedQuestID
+        and pending._automaticQuestRoute
+        and GetQuestTakeoverSource(pending) ~= QUEST_TAKEOVER_SOURCE_QUEST_OFFER
+    then
+        cancelled = NS.CancelPendingManualRoute("quest_untracked")
     end
-
-    local visibilityState = GetGuideVisibilityState and GetGuideVisibilityState() or nil
-    if type(ClearActiveManualDestination) ~= "function" then return false end
-    NS.Log("Quest takeover clear", tostring(normalizedQuestID), "remove_watch")
-    return ClearActiveManualDestination(visibilityState, "explicit") or removedQueued
+    if activeQuestID == normalizedQuestID
+        and RetireQuestRoute(activeDestination, activeQuestID, "explicit", pending ~= nil) then
+        return true
+    end
+    if cancelled then NS.RecomputeCarrier() end
+    return removedQueued or cancelled == true
 end
 
-local function RefreshActiveQuestBackedManual(eventName, eventQuestID)
-    local destination, activeQuestID, activeSource = GetActiveQuestBackedManual()
-    if not activeQuestID then return false end
-    -- An external pin is an exact user selection, not an automatic quest follower.
-    if destination and destination.questContext and destination.identity and destination.identity.kind == "external_tomtom" then return false end
-
-    local normalizedEventQuestID = NormalizeQuestID(eventQuestID)
-    if normalizedEventQuestID and normalizedEventQuestID ~= activeQuestID then return false end
+local function RefreshActiveQuestBackedManual(destination, activeQuestID, activeSource, eventName)
+    if activeSource ~= QUEST_TAKEOVER_SOURCE_QUEST_OFFER and eventName == "QUEST_TURNED_IN" then
+        return RetireQuestRoute(destination, activeQuestID, "quest_turned_in")
+    end
 
     local preferredMapID = GetQuestBackedManualPreferredMapID(destination)
     local sourceAddon = GetQuestBackedManualSourceAddon(destination)
     local isExternalQuestPin = sourceAddon ~= nil
     local isActiveQuest = IsQuestStillActive(activeQuestID)
     local storedResolutionSource = GetQuestBackedManualResolutionSource(destination)
-    local destMapID, destX, destY, resolutionSource =
+    local destMapID, destX, destY, resolutionSource, resolvedTitle =
         ResolveQuestDestination(activeQuestID, preferredMapID, activeSource)
     local hasResolvedDestination = type(destMapID) == "number"
         and type(destX) == "number"
@@ -932,14 +943,10 @@ local function RefreshActiveQuestBackedManual(eventName, eventQuestID)
     local isTaskQuestDestination = hasResolvedDestination and IsTaskQuestResolutionSource(resolutionSource)
     local isTaskQuestBackedManual = isTaskQuestDestination or IsTaskQuestResolutionSource(storedResolutionSource)
 
-    if activeSource ~= QUEST_TAKEOVER_SOURCE_QUEST_OFFER and eventName == "QUEST_TURNED_IN" then
-        return ClearQuestBackedManualForReason("quest_turned_in")
-    end
-
     if isTaskQuestBackedManual then
         local terminalClearReason = GetTaskQuestTerminalClearReason(activeQuestID)
         if terminalClearReason then
-            return ClearQuestBackedManualForReason(terminalClearReason)
+            return RetireQuestRoute(destination, activeQuestID, terminalClearReason)
         end
     end
 
@@ -948,11 +955,11 @@ local function RefreshActiveQuestBackedManual(eventName, eventQuestID)
         and not isExternalQuestPin
         and not isTaskQuestBackedManual
     then
-        return ClearQuestBackedManualForReason("quest_removed")
+        return RetireQuestRoute(destination, activeQuestID, "quest_removed")
     end
 
     if activeSource == QUEST_TAKEOVER_SOURCE_WATCH and not isActiveQuest and not isTaskQuestBackedManual then
-        return ClearQuestBackedManualForReason("quest_missing")
+        return RetireQuestRoute(destination, activeQuestID, "quest_missing")
     end
 
     if activeSource ~= QUEST_TAKEOVER_SOURCE_QUEST_OFFER
@@ -960,37 +967,53 @@ local function RefreshActiveQuestBackedManual(eventName, eventQuestID)
         and not isActiveQuest
         and not isTaskQuestBackedManual
     then
-        return ClearQuestBackedManualForReason("quest_missing")
+        return RetireQuestRoute(destination, activeQuestID, "quest_missing")
     end
 
     if not hasResolvedDestination then
         if activeSource ~= QUEST_TAKEOVER_SOURCE_QUEST_OFFER then
             if eventName == "QUEST_REMOVED" and not isTaskQuestBackedManual then
-                return ClearQuestBackedManualForReason("quest_removed")
+                return RetireQuestRoute(destination, activeQuestID, "quest_removed")
             end
             if not isExternalQuestPin and not isTaskQuestBackedManual then
-                return ClearQuestBackedManualForReason("quest_unresolved")
+                return RetireQuestRoute(destination, activeQuestID, "quest_unresolved")
             end
         end
         return false
     end
 
+    if state.routing.pendingManualAuthority or destination ~= GetActiveManualDestination() then return false end
     if GetGuideVisibilityState and GetGuideVisibilityState() == "visible"
         and IsCurrentGuideStepQuest(activeQuestID)
     then
         return false
     end
-    return AdoptQuestAsManual(activeQuestID, activeSource, false, preferredMapID, sourceAddon)
+    return AdoptQuestAsManual(activeQuestID, activeSource, false, preferredMapID, sourceAddon, nil, {
+        mapID = destMapID, x = destX, y = destY, source = resolutionSource, title = resolvedTitle,
+    })
 end
 
 local function ScheduleActiveQuestBackedManualRefresh(eventName, eventQuestID)
-    quest.refreshSerial = (quest.refreshSerial or 0) + 1
-    local refreshSerial = quest.refreshSerial
+    local destination, activeQuestID, activeSource = GetActiveQuestBackedManual()
     local normalizedEventQuestID = NormalizeQuestID(eventQuestID)
+    if not destination or (normalizedEventQuestID and normalizedEventQuestID ~= activeQuestID) then return end
+    -- A placed external pin already has an exact destination from the user.
+    if destination.questContext and destination.identity and destination.identity.kind == "external_tomtom" then return end
+    local scheduled = quest.refresh
+    if scheduled and scheduled.destination == destination then
+        if eventName == "QUEST_TURNED_IN" or (eventName == "QUEST_REMOVED" and scheduled.event ~= "QUEST_TURNED_IN") then
+            scheduled.event = eventName
+        end
+        return
+    end
 
+    scheduled = { destination = destination, event = eventName }
+    quest.refresh = scheduled
     NS.After(QUEST_TAKEOVER_REFRESH_DELAY_SECONDS, function()
-        if quest.refreshSerial ~= refreshSerial then return end
-        NS.SafeCall(RefreshActiveQuestBackedManual, eventName, normalizedEventQuestID)
+        if quest.refresh ~= scheduled then return end
+        quest.refresh = nil
+        if GetActiveManualDestination() ~= destination then return end
+        NS.SafeCall(RefreshActiveQuestBackedManual, destination, activeQuestID, activeSource, scheduled.event)
     end)
 end
 
@@ -1024,9 +1047,14 @@ function NS.HandleRemovedBlizzardQuestDestination(destination, clearReason)
     return true
 end
 
+function NS.SeedSuperTrackedQuest()
+    quest.superTrackedQuestID = GetCurrentSuperTrackedQuestID()
+    return quest.superTrackedQuestID
+end
+
 function NS.SyncSuperTrackedQuestToManual()
+    local questID = NS.SeedSuperTrackedQuest()
     if not IsTrackedQuestAutoRouteEnabled() then return false end
-    local questID = GetCurrentSuperTrackedQuestID()
     if GetGuideVisibilityState and GetGuideVisibilityState() == "visible" then
         if not questID or IsCurrentGuideStepQuest(questID) then return false end
     end
@@ -1042,20 +1070,17 @@ function NS.SyncSuperTrackedQuestToManual()
         return false
     end
 
-    CancelQuestAdoptionRetry()
-    local _, _, activeSource = GetActiveQuestBackedManual()
-    if activeSource == QUEST_TAKEOVER_SOURCE_SUPERTRACK then
-        return ClearQuestBackedManual()
-    end
-    return false
+    local pending = state.routing.pendingManualAuthority
+    local _, activeQuestID = GetActiveQuestBackedManual()
+    return RetireClearedSupertrack(activeQuestID or GetQuestIDForQuestBackedManual(pending))
 end
 
 function NS.ScheduleActiveQuestBackedManualRefresh(eventName, eventQuestID)
     return ScheduleActiveQuestBackedManualRefresh(eventName, eventQuestID)
 end
 
-function NS.HandleSuperTrackedQuestIDChanged(questID)
-    return HandleSuperTrackedQuestIDChanged(questID)
+function NS.HandleSuperTrackedQuestIDChanged(questID, internal)
+    return HandleSuperTrackedQuestIDChanged(questID, internal)
 end
 
 function NS.HandleQuestWatchAdded(questID)
