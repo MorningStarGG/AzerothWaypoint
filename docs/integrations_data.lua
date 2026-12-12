@@ -255,9 +255,9 @@ local INTEGRATIONS = {
         summary = "Plan routes using flights, portals, transports, teleports and supported walking paths.",
         bullets = {
             "Use supported wearable teleport items, with equipment restored after travel.",
-            "On Forever, follow supported roads and capital streets using Mapzeroth's Walking routes setting. Areas without road coverage keep ordinary guidance.",
+            "On Forever, follow terrain-aware paths and capital streets. Change Safest or Fastest in Mapzeroth to update the current route.",
             "Mapzeroth quest-tracker, quest-follow and corpse-routing actions can hand navigation to AWP. On Forever, this also includes Route with Mapzeroth in DaylightUI.",
-            "On Forever, use Search Nearby > Next Profession Rank to find the trainer, book vendor or quest giver for your next rank.",
+            "On Forever, find your next profession rank with Search Nearby. AWP can also look up banks using Mapzeroth.",
             "AWP can use Mapzeroth's entrance data to route to supported dungeons and raids when Blizzard has no verified entrance.",
             "Flight Map Assist can highlight the intended flight destination when a match is available.",
         },

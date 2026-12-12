@@ -144,7 +144,7 @@ Unavailable integrations are skipped. Existing guidance remains visible while a 
 
 Supported planners can guide you along actual roads or terrain paths rather than pointing straight at the final destination.
 
-- **Mapzeroth:** Follows supported roads and capital streets on Forever, and available walking data on Retail.
+- **Mapzeroth:** Follows terrain-aware paths and capital streets on Forever. Choose **Safest** or **Fastest** in Mapzeroth to change the active route.
 - **Polestar and QuestieRouter:** Offer optional terrain-aware walking on Forever when the appropriate navigation packs are installed.
 - The arrow, world marker, and active map pin follow the current route point and advance as you travel.
 - The original destination is preserved, including its quest information and arrival behavior.
@@ -166,7 +166,7 @@ Supported guide integrations provide convenient searches for nearby services suc
 
 Right-click the AWP minimap button and open **Search Nearby** to browse the combined services your available providers support. Vendors, professions, classes, weapon masters and workshops have their own submenus where available. Each entry uses the same fallback as the command. Class choices include every class a provider can explicitly search, providers restricted to your own class are skipped for other classes. Use `/awp search help` for the current list.
 
-On Forever, Mapzeroth adds **Next Profession Rank** to Search Nearby. Pick a profession you know to find the trainer, book vendor or quest giver for your next rank. You can also use `/awp search next rank first aid`.
+On Forever, Mapzeroth adds **Next Profession Rank** and Banks to Search Nearby. Pick a profession you know to find the trainer, book vendor or quest giver for your next rank. You can also use `/awp search next rank first aid`.
 
 ```text
 /awp search vendor
@@ -749,9 +749,9 @@ Check that your chosen appearance addon and any required modules are enabled. Ve
 ## Compatibility and Known Limitations
 
 - **Blizzard tracker docking:** Experimental on both clients. It can cause protected-action or secret-value errors due to Blizzard's shared tracker and world map code. Future game updates may break this feature or require its removal. The native-docking warning can be restored under **Zygor > Tracker Viewer > Show Native Docking Warning Popup**. See [Supported Objective Trackers](#supported-objective-trackers) for custom tracker options.
-- **Addon compatibility:** Integrations target current supported addon releases. Mapzeroth does not provide a supported public integration API, if its required functionality changes, AWP falls back to another available planner. Farstrider requires its data library.
+- **Addon compatibility:** AWP reads your chosen route planner's route data to display it through TomTom. If that data is unavailable, AWP tries another planner. Farstrider requires its data library.
 - **Travel availability:** A calculated route cannot guarantee that every connection is usable in your character's current phase or circumstances.
-- **Walking coverage:** Mapzeroth road paths are not a complete terrain or floor navigation system. Polestar and QuestieRouter terrain guidance requires compatible navigation packs and map coverage.
+- **Walking coverage:** Mapzeroth's terrain-aware guidance on Forever depends on its map coverage. Polestar and QuestieRouter terrain guidance requires compatible navigation packs and map coverage.
 - **Combat restrictions:** Some guide actions, layout changes, routing updates, and appearance changes must wait until combat or other protected game transitions finish.
 - **Quest information:** Available detail varies by client, guide addon, and quest data. AWP uses normal guidance when richer information is unavailable.
 - **Overlay text:** Dynamic text resizing is subject to Blizzard's font-rendering limitations.

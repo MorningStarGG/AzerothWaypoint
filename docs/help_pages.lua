@@ -179,7 +179,7 @@ NS.HELP_PAGES = {
             Heading("Walking routes"),
             Capture("WalkingRoute", 630, 437, "Example of a ground route with several walking points."),
             Text({
-                "Mapzeroth can follow supported roads and city streets. Polestar and QuestieRouter can provide terrain paths on Forever with the appropriate navigation packs. Configure walking preferences in the planner itself.",
+                "On Forever, Mapzeroth can follow terrain-aware routes around obstacles and along city streets. Choose Safest for roads or Fastest for a quicker route across open ground. Polestar and QuestieRouter can also provide terrain paths. Configure walking preferences in the planner itself.",
                 "",
                 "The arrow points to the next walking point, not necessarily the final destination. Named walking instructions can include the destination and quest purpose. AWP can advance past ordinary corners and recalculate a missed approach, required crossings and stops are kept.",
                 "Missing map or terrain coverage keeps ordinary guidance. A route may not know the exact floor or final approach.",
@@ -250,7 +250,7 @@ NS.HELP_PAGES = {
                 "",
                 "Specific searches stay specific: a request for an alchemy trainer or a blacksmithing workshop does not fall back to an unrelated service. Class searches skip providers that only support your own class when you request another class. Each guide's own Find Nearest menu still searches that guide alone.",
                 "",
-                "On Forever, Mapzeroth adds Next Profession Rank to Search Nearby. Pick a profession you know to find a trainer who teaches its next rank, or the book vendor or quest giver for ranks learned that way.",
+                "On Forever, Mapzeroth adds Bank and Next Profession Rank to Search Nearby. Pick a profession you know to find a trainer, book vendor or quest giver for your next rank. If the trainer is inside a dungeon, AWP identifies the dungeon and routes to its entrance.",
             }),
             Heading("Search with a command"),
             Text({
@@ -1056,7 +1056,7 @@ NS.HELP_PAGES = {
             }),
             Heading("Nearby search has no result"),
             Text({
-                "Use /awp search help to see available services. Guide Viewer Order sets the priority for Zygor, Dugi and Polestar searches. On Forever, Mapzeroth provides Next Profession Rank.",
+                "Use /awp search help to see available services. Guide Viewer Order sets the priority for Zygor, Dugi and Polestar searches. On Forever, Mapzeroth adds Next Profession Rank and can find banks when the guides have no result.",
             }),
             Heading("The minimap button is missing"),
             Text({

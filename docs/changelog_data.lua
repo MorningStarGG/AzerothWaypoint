@@ -2,6 +2,37 @@ local NS = _G.AzerothWaypointNS
 
 NS.CHANGELOG_DATA = {
     {
+        version = "5.2.2",
+        sections = {
+            {
+                title = "Mapzeroth 1.9.0 and 2.6.0",
+                entries = {
+                    { text = "On WoW Forever, AWP follows Mapzeroth's terrain-aware paths around obstacles and keeps required approaches such as ramps. Changing **Safest** or **Fastest** in Mapzeroth updates the active route. If Mapzeroth reports a blocked path and cannot supply a detour, AWP tries another available Travel Planner.", level = 1 },
+                    { text = "Mounted routes show riding instructions and a mount icon on the World Overlay. On Forever, AWP can update the route when Mapzeroth learns your riding speed. Mounting again at the same speed or boarding a flight path avoids an unnecessary recalculation.",                                                    level = 1 },
+                    { text = "Fixed boat and zeppelin guidance so the route waits for the correct landing before continuing. This includes the Feathermoon ferry in both directions.",                                                                                                                                                          level = 1 },
+                    { text = "On Forever, **Search Nearby > Bank** and `/awp search bank` can use Mapzeroth. It looks for a reachable bank for your faction and current phase, then uses your selected Travel Planner for directions.",                                                                                                         level = 1 },
+                    { text = "**Next Profession Rank** routes to the dungeon entrance when Mapzeroth identifies a trainer inside. The waypoint names the profession and dungeon when that information is available.",                                                                                                                           level = 1 },
+                }
+            },
+            {
+                title = "Polestar 0.4.5.2 (WoW Forever)",
+                entries = {
+                    { text = "Improved elevator routing in Thunder Bluff and the Undercity. AWP uses Polestar's current lift-side information when available and refreshes the route from the correct side when it changes.",                                           level = 1 },
+                    { text = "The Tracker Viewer's **Find players on this quest** action follows Polestar's eligibility rules. AWP checks again when you select it, including if the quest is now ready to turn in or you've boarded a flight since opening the menu.", level = 1 },
+                }
+            },
+            {
+                title = "Questie 12.20.0 and QuestieDB 1.1.14 (WoW Forever)",
+                entries = {
+                    { text = "Turning off the Questie tracker or clearing its focused quest releases the route that followed that focus. A newer destination or a waypoint you placed yourself can stay active. **Auto-Clear Untracked Quests** still controls cleanup when you untrack a quest.", level = 1 },
+                    { text = "A queued destination stays selected while its route is being planned, even if removing an earlier quest shifts its position in the queue. If you remove the selected destination itself, its pending route is cancelled.",                                           level = 1 },
+                    { text = "Quest data updates refresh the route only when they affect the quest you're following or when the provider refreshes all quest data. A queued turn-in or quest removal still takes effect if a routine update arrives at the same time.",                            level = 1 },
+                    { text = "Quest item instructions use the game's localized item name when it's cached and fall back to the database name when needed. A waypoint to an NPC or object that drops the item still tells you where to get it.",                                                    level = 1 },
+                }
+            },
+        },
+    },
+    {
         version = "5.2.1",
         sections = {
             {
