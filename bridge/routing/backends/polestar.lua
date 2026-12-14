@@ -700,17 +700,46 @@ local function CancelMeasure()
     end
 end
 
+local function FlightLanding(route)
+    local last = route and route[#route]
+    if not last or last.kind ~= "walk" or last.handmade or not last.from then return end
+    if not Finite(last.from.wx) or not Finite(last.from.wy) then return end
+    for _, leg in ipairs(route) do
+        if leg.kind == "fly" then return { x = last.from.wx, y = last.from.wy, z = last.from.z, c = last.from.c } end
+    end
+end
+
+local function WatchFlightCosts(batch, flight)
+    batch.landingIndex, batch.startIndex = nil, nil
+    if not flight or not batch.query then return end
+    for i, point in ipairs(batch.query) do
+        if point.start then
+            batch.startIndex = i
+        elseif SamePosition(point, flight) then
+            batch.landingIndex = i
+        end
+    end
+end
+
 local function Measure(r, record, state, context, route)
     local path = Path(r)
     local t = context.target
     if not path or type(path.FindMany) ~= "function" or context.c ~= t.c
         or (context.wx - t.wx) ^ 2 + (context.wy - t.wy) ^ 2 < 400 ^ 2 then
+        if pendingMeasure and pendingMeasure.record == record then CancelMeasure() end
         return
     end
     local options = Options(r, context)
     local key = MeasureKey(r, context, options)
     if not key then return end
-    if pendingMeasure and pendingMeasure.key == key and pendingMeasure.record == record then return end
+    state.measureKey = key
+    local flight = FlightLanding(route)
+    if flight and flight.c ~= t.c then flight = nil end
+    if pendingMeasure and pendingMeasure.path == path and pendingMeasure.key == key and pendingMeasure.record == record then
+        pendingMeasure.state = state
+        WatchFlightCosts(pendingMeasure, flight)
+        return
+    end
     CancelMeasure()
     local pick, start = {}, nil
     for _, point in ipairs(context.places) do
@@ -751,6 +780,7 @@ local function Measure(r, record, state, context, route)
     local cached = measures[key]
     local startIndex, otherPriced, missingAnchor
     local previous = {}
+    local followup
     if cached and not cached.remeasure then
         for i, point in ipairs(pick) do
             for j, old in ipairs(cached.points) do
@@ -764,48 +794,100 @@ local function Measure(r, record, state, context, route)
                 if point.start then startIndex = i else missingAnchor = true end
             end
         end
-        if not missingAnchor and not startIndex then
+        if flight and cached.capped and not cached.unjoined then
+            for i, point in ipairs(pick) do
+                local old = previous[i]
+                if old and not point.start and SamePosition(point, flight) and cached.costs[old] == nil
+                    and not (cached.retried and cached.retried[old]) then
+                    followup = i; break
+                end
+            end
+        end
+        if not missingAnchor and not startIndex and not followup then
             backend.counters.reused = backend.counters.reused + 1
             return
         end
     end
     -- Stationary landings keep their measured prices when only the player moves.
-    local onlyStart = startIndex and not missingAnchor and otherPriced and cached.checked
-    local query = onlyStart and { start } or pick
-    local token = { path = path, key = key, record = record }
+    local onlyStart = not followup and startIndex and not missingAnchor and otherPriced and cached.checked
+    local single = followup or onlyStart and startIndex
+    local query = single and { pick[single] } or pick
+    local retriedLanding = followup and previous[followup]
+    local token = { path = path, key = key, record = record, state = state, query = not followup and query or nil }
+    WatchFlightCosts(token, flight)
     pendingMeasure = token
     backend.counters.searches = backend.counters.searches + 1
+    local function ObserveCost(index, costs, answer)
+        if not index then return end
+        local cost = costs[index]
+        if Secret(cost) or (cost ~= false and not (answer.walkChecked == true and Finite(cost) and cost >= 0)) then return end
+        local copy = token.partial
+        if not copy then
+            copy = { c = t.c, points = query, costs = {}, yards = {}, checked = true }
+            token.partial = copy
+        elseif copy.costs[index] == cost then
+            return
+        end
+        local yards = type(answer.yards) == "table" and answer.yards[index]
+        copy.costs[index], copy.yards[index] = cost, Finite(yards) and yards >= 0 and yards or nil
+        return true
+    end
+    local function Partial(costs, _, answer)
+        if pendingMeasure ~= token or not (token.startIndex or token.landingIndex)
+            or not Current(record, token.state) or Combat()
+            or type(costs) ~= "table" or type(answer) ~= "table" then
+            return
+        end
+        local startChanged = ObserveCost(token.startIndex, costs, answer)
+        if ObserveCost(token.landingIndex, costs, answer) or startChanged then
+            NS.ScheduleActiveRouteRefresh("polestar_measurement_ready")
+        end
+    end
     local ok, job = pcall(path.FindMany, t.c, { x = t.wx, y = t.wy, z = t.z, reach = t.z ~= nil and 10 or nil }, query,
         function(costs, _, answer)
             if pendingMeasure ~= token then
                 backend.counters.stale = backend.counters.stale + 1; return
             end
             pendingMeasure = nil
-            if Combat() or not Current(record, state) then
+            if Combat() or not Current(record, token.state) then
                 backend.counters.stale = backend.counters.stale + 1; return
             end
             local report = type(answer) == "table" and answer or {}
+            if retriedLanding then
+                cached.retried[retriedLanding] = true
+                if type(costs) ~= "table" then return end
+                local cost = costs[1]
+                if not Secret(cost) and (cost == false or report.walkChecked == true and Finite(cost) and cost >= 0) then
+                    local yards = type(report.yards) == "table" and report.yards[1]
+                    cached.costs[retriedLanding] = cost
+                    cached.yards[retriedLanding] = Finite(yards) and yards >= 0 and yards or nil
+                    cached.checked = cached.checked or report.walkChecked == true
+                    NS.ScheduleActiveRouteRefresh("polestar_measurement_ready")
+                end
+                return
+            end
             local copy = {
                 c = t.c,
                 points = pick,
                 costs = {},
                 yards = {},
-                checked = onlyStart and cached.checked or report.walkChecked == true,
-                pruned = onlyStart and cached.pruned or report.pruned == true,
-                bound = onlyStart and cached.bound or nil,
-                unjoined = report.unjoined == true,
-                capped = report.capped == true
+                checked = single and cached.checked or report.walkChecked == true,
+                pruned = single and cached.pruned or report.pruned == true,
+                bound = single and cached.bound or nil,
+                unjoined = single and cached.unjoined or report.unjoined == true,
+                capped = single and cached.capped or report.capped == true,
+                retried = {}
             }
             for i = 1, #pick do
                 local cost, yards
-                if onlyStart and i ~= startIndex then
+                if single and i ~= single then
                     local old = previous[i]
                     cost, yards = cached.costs[old], cached.yards[old]
                 else
-                    local index = onlyStart and 1 or i
+                    local index = single and 1 or i
                     if type(costs) == "table" then cost = costs[index] end
                     if type(report.yards) == "table" then yards = report.yards[index] end
-                    if onlyStart and report.walkChecked ~= true and (Secret(cost) or cost ~= false) then
+                    if single and report.walkChecked ~= true and (Secret(cost) or cost ~= false) then
                         cost, yards =
                             nil, nil
                     end
@@ -818,7 +900,8 @@ local function Measure(r, record, state, context, route)
                     copy.costs[i] = cost
                 end
                 if Finite(yards) and yards >= 0 then copy.yards[i] = yards end
-                if pick[i].start and report.pruned and not onlyStart then copy.bound = copy.costs[i] end
+                if cached and cached.retried[previous[i]] then copy.retried[i] = true end
+                if pick[i].start and report.pruned and not single then copy.bound = copy.costs[i] end
             end
             -- A pruned batch ruled out walks against the old start price.
             -- A more expensive new start needs a fresh comparison of those landings.
@@ -832,8 +915,15 @@ local function Measure(r, record, state, context, route)
             measures[key] = copy
             if #measureOrder > 4 then measures[table.remove(measureOrder, 1)] = nil end
             NS.ScheduleActiveRouteRefresh("polestar_measurement_ready")
-        end, options, true)
-    if ok and pendingMeasure == token then token.job = job else if not ok then pendingMeasure = nil end end
+        end, options, true, not followup and Partial or nil)
+    if pendingMeasure == token then
+        if ok and job then
+            token.job = job
+        else
+            pendingMeasure = nil
+            if retriedLanding then cached.retried[retriedLanding] = true end
+        end
+    end
 end
 
 local travelTypes = {
@@ -1144,6 +1234,7 @@ local function PlanRoute(record, mapID, x, y, title)
     end
     if context and backend.IsAvailable() and P.Call(r, "Get", "nav.travel") then
         local key = not combat and MeasureKey(r, context)
+        state.measureKey = key
         local cached = key and measures[key]
         local previous = states[record._routePlanAttempt.owner]
         local priced = previous and previous.walkReprice
@@ -1153,6 +1244,15 @@ local function PlanRoute(record, mapID, x, y, title)
             state.walkReprice = priced
         end
         local measure = cached and CostLookup(cached)
+        local batch = pendingMeasure
+        if batch and batch.record == record._routePlanAttempt.owner and batch.key == key and batch.partial then
+            local partial, previousCosts = CostLookup(batch.partial), measure
+            measure = function(...)
+                local cost, yards, checked = partial(...)
+                if cost ~= nil then return cost, yards, checked end
+                if previousCosts then return previousCosts(...) end
+            end
+        end
         if state.walkReprice and priced.blocked then
             context.walkCost = measure
             local startCost = measure and measure(context.c, context.wx, context.wy, true, context.z)
@@ -1198,7 +1298,7 @@ local function PlanRoute(record, mapID, x, y, title)
     local owner = record._routePlanAttempt.owner
     local retained = owner.backend == "polestar" and states[owner]
     local liftOriginChanged = route and retained and retained.context and
-    retained.context._liftOrigin ~= context._liftOrigin
+        retained.context._liftOrigin ~= context._liftOrigin
     if retained and not liftOriginChanged and not record._routePlanAttempt.geometry and route and retained.walking == state.walking
         and retained.destination.mapID == mapID and retained.destination.x == x and retained.destination.y == y
         and retained.context and SameRemainingItinerary(owner, retained, legs) then
@@ -1234,10 +1334,14 @@ function backend.CancelPlan(attempt)
     states[attempt.record] = nil
 end
 
-function backend.ReleasePlan(owner)
+function backend.ReleasePlan(owner, replacement)
     CancelWalk(states[owner])
     ClearWalkBudget(states[owner])
-    if pendingMeasure and pendingMeasure.record == owner then CancelMeasure() end
+    local nextState = replacement and replacement.backend == backend and states[replacement.record]
+    if pendingMeasure and pendingMeasure.record == owner
+        and (not nextState or not nextState.route or not nextState.walking or nextState.measureKey ~= pendingMeasure.key) then
+        CancelMeasure()
+    end
     states[owner] = nil
 end
 

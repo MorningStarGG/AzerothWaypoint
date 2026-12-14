@@ -499,7 +499,7 @@ function Session:Commit(attempt, result)
     if place and last.routeLegKind == "destination" then last.sanctumDestination = place end
     local function install()
         local old = NS.GetRoutingBackend(oldID)
-        if not retained and old and old.ReleasePlan then old.ReleasePlan(owner) end
+        if not retained and old and old.ReleasePlan then old.ReleasePlan(owner, attempt) end
         if backend.AdoptPlan then backend.AdoptPlan(attempt, owner, result) end
         owner._routeBackendStateFingerprint = attempt.record._routeBackendStateFingerprint
     end

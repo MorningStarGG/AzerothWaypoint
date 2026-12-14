@@ -227,6 +227,7 @@ assert(hearthAction.readCooldownEnd() == 0, "Polestar's planned wait cannot be r
 -- Native profession models supply the rows and native commands own choices.
 local getView, selectGoal = r.Engine.GetStepView, nil
 local selectedWay
+local pickup, shortage
 replaceMethod(r.Engine, "GetStepView", function(i, shared)
     local view = getView(i, shared)
     view.goals = { { index = 1, t = "spec", text = "Gnomish Engineering", spell = 20219, status = "active" } }
@@ -253,12 +254,13 @@ r.Engine.KindModel = function(region, view, kind)
     end
     if region == "get" then
         return {
+            bagShort = shortage,
             items = { {
                 name = "Copper Bar",
                 item = 2840,
                 have = 3,
                 need = 4,
-                ways = {
+                ways = pickup and { { way = pickup, goalIndex = 2, current = true } } or {
                     { way = "buy", goalIndex = 2 }, { way = "gather", goalIndex = 3 },
                 }
             } }
@@ -285,6 +287,54 @@ assert(api.RunRowAction(byText["Buy at the Auction House"].interaction) and sele
     and selectedWay[2] == "buy")
 f.drain()
 assert(api.GetSnapshot() == profession, "An unchanged profession observer rebuilt the Viewer")
+local aimed
+f.provider.installHooks(function() end)
+r.Engine.AimGoal = function(step, goal)
+    aimed = { step, goal }; return true
+end
+pickup, shortage = "bank", { need = 2, free = 1 }
+f.fire("MATERIALS_CHANGED")
+f.drain()
+byText = {}
+for _, row in ipairs(api.GetSnapshot().steps[1].rows) do byText[row.text] = row end
+local bank = assert(byText["Take from your bank"]).interaction
+local warning = assert(byText["Needs 2 bag slots (1 free)"])
+assert(warning.purpose == "warning")
+assert(api.RunRowAction(bank) and aimed[1] == 1 and aimed[2] == 2 and selectedWay[2] == "buy")
+pickup = "mail"
+assert(not api.RunRowAction(bank), "A stale bank row selected the new mail pickup")
+f.fire("MATERIALS_CHANGED")
+f.drain()
+byText = {}
+for _, row in ipairs(api.GetSnapshot().steps[1].rows) do byText[row.text] = row end
+assert(api.RunRowAction(assert(byText["Take from your mail"]).interaction))
+f.drain()
+local visible, bagChecks = false, 0
+api.IsViewerVisible = function() return visible end
+r.KindCraft = {
+    BagShortage = function(items)
+        assert(#items == 1 and items[1].item == 2840)
+        bagChecks = bagChecks + 1
+        return shortage
+    end
+}
+local before = api.counters.received
+f.fire("BAG_UPDATE_DELAYED")
+f.drain()
+assert(bagChecks == 0)
+visible = true
+for _ = 1, 15 do f.fire("BAG_UPDATE_DELAYED") end
+f.drain()
+assert(bagChecks == 1 and api.counters.received == before, "Unchanged bag space refreshed the Viewer")
+shortage = nil
+f.fire("BAG_UPDATE_DELAYED")
+f.drain()
+assert(bagChecks == 2 and api.counters.received == before + 1 and not api.GetSnapshot().steps[1].bagSlotsNeeded)
+before = api.counters.received
+f.fire("SETTING_CHANGED", "nav.arrowGlow")
+f.fire("SETTING_CHANGED", "nav.worldTrail")
+f.drain()
+assert(api.counters.received == before, "Changing navigation cosmetics refreshed guide text")
 
 local search = NS.Internal.ServiceSearch
 r.Nav.nearby.KINDS = { { key = "riding" }, { key = "battlemaster" } }

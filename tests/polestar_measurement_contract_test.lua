@@ -5,6 +5,8 @@ local source = file:read("*a"); file:close()
 -- fixtures control search outcomes, not the algorithm's nil/false decisions.
 local body = assert(source:match("(function Safe%.many%(job%).-\nend)\n\nlocal function runManyReach"),
     "Native batch entry point changed; review the measurement contract")
+local deadEnds = assert(source:match("(Safe%.deadEnds, Safe%.deadOrder, Safe%.deadMax = .-)\nfunction Safe%.many"),
+    "Native unreachable-transfer cache changed; review the measurement contract")
 local expansions, mode = 0, "unjoined"
 local safe = {
     setup = function() return nil end,
@@ -18,15 +20,26 @@ safe.find = function(child)
     if mode == "refused" then return nil end
     return 12
 end
-local path = {manyCap = 100}
-local env = setmetatable({ Safe = safe, Path = path, huge = math.huge,
-    Expansions = function() return expansions end, tick = function() end }, {__index = _G})
-local chunk = assert(loadstring(body, "@installed-polestar-safe-many"))
+local path = { manyCap = 100, manyShare = 2, manyShareMin = 60000 }
+local env = setmetatable({
+    Safe = safe,
+    Path = path,
+    huge = math.huge,
+    Expansions = function() return expansions end,
+    tick = function() end
+}, { __index = _G })
+local chunk = assert(loadstring(deadEnds .. "\n" .. body, "@installed-polestar-safe-many"))
 setfenv(chunk, env); chunk()
 local function run()
     expansions = 0
-    local job = {map = 1, from = {x = 0, y = 0, z = 100}, targets = {{x = 1, y = 0}, {x = 2, y = 0}},
-        costs = {}, yards = {}, revision = 0}
+    local job = {
+        map = 1,
+        from = { x = 0, y = 0, z = 100 },
+        targets = { { x = 1, y = 0 }, { x = 2, y = 0 } },
+        costs = {},
+        yards = {},
+        revision = 0
+    }
     local costs = safe.many(job)
     return costs, job
 end

@@ -94,8 +94,12 @@ r.Nav.arrow = { frame = { IsShown = function() return false end } }
 assert(loadfile(NativePath("forever", "Polestar/Nav/Journey.lua")))("Polestar", r)
 local routing = true
 NS.IsRoutingEnabled = function() return routing end
+local markerStates = {}
+fixture.settings["nav.gameMarker"] = true
+r.Nav.LightMarker = function() markerStates[#markerStates + 1] = r.Get("nav.gameMarker") end
 NS.RefreshPolestarNavigationOwnership()
 assert(provider.GetFollowerStatus() and r.Nav.FollowerPins() and r.Nav.FollowerShows())
+assert(markerStates[1] == false and provider.GetSavedNavigationOption("nav.gameMarker") == true)
 local ticker = assert(tickers[1], "Polestar follower did not start its ticker")
 assert(#tickers == 1 and not ticker.cancelled)
 ticker.callback()
@@ -121,6 +125,7 @@ assert(provider.GetFollowerStatus() and not ticker.cancelled, "Combat toggle inv
 inCombat = false
 NS.RefreshPolestarNavigationOwnership()
 assert(not provider.GetFollowerStatus() and not r.Nav.FollowerPins() and not r.Nav.FollowerShows() and ticker.cancelled)
+assert(markerStates[2] == true and fixture.settings["nav.gameMarker"] == true)
 assert(r.Get("nav.tomtom") == true and fixture.settings["nav.arrow"] == nil, "Native preferences changed")
 routing = true
 NS.RefreshPolestarNavigationOwnership()

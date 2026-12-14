@@ -55,6 +55,10 @@ local function ContentSignature(s, t)
         s.destinationReason or "" }
     for _, step in ipairs(s.steps) do
         parts[#parts + 1] = tostring(step.index) .. (step.sticky and "s" or "")
+        for _, item in ipairs(step.materialBagItems or EMPTY) do
+            parts[#parts + 1] = table.concat({ item.item or "", item.need or "", item.have or "", tostring(item.done) },
+                ":")
+        end
         for _, row in ipairs(step.rows) do
             parts[#parts + 1] = table.concat({ row.goalIndex or "", row.stepIndex or "",
                 row.hereSerial or "", row.wayChoice or "", row.usableItem or "", tostring(row.tickable), tostring(row
@@ -307,7 +311,20 @@ function API.RunRowAction(d)
         local result
         if d.action == "profession_spec" then
             result = P.Call(e, "ToggleGoal", d.step, d.goal)
-        elseif d.way == "vendor" then
+        elseif d.way == "vendor" or d.way == "bank" or d.way == "mail" then
+            if d.way ~= "vendor" then
+                local view = P.Call(e, "GetStepView", d.step, true)
+                local model = view and P.Call(e, "KindModel", "get", view, "profession")
+                local pickup
+                for _, item in ipairs(model and model.items or EMPTY) do
+                    local way = item.ways and item.ways[1]
+                    if item.item == d.item and not item.done and way and way.current
+                        and way.way == d.way and way.goalIndex == d.goal then
+                        pickup = true; break
+                    end
+                end
+                if not pickup then return false, "The material pickup changed." end
+            end
             result = P.Call(e, "AimGoal", d.step, d.goal)
             if result then API.Activate() end
         else
@@ -746,6 +763,8 @@ local serviceKinds = {
     bank = "npc_banker",
     mailbox = "npc_mailbox",
     auction = "npc_auctioneer",
+    ["auction-friendly"] = "npc_auctioneer",
+    ["auction-neutral"] = "npc_auctioneer",
     flight = "npc_flightmaster",
     flightmaster = "npc_flightmaster",
     stable = "npc_stable_master"
@@ -777,6 +796,8 @@ end
 local nearbyKinds = {
     battlemaster = "battlemaster",
     auctioneer = "auction",
+    ["auction-friendly"] = "auction-friendly",
+    ["auction-neutral"] = "auction-neutral",
     banker = "bank",
     flightmaster = "flight",
     innkeeper = "innkeeper",
@@ -996,8 +1017,23 @@ local suppressed = {
     ["nav.spfHandoff"] = true
 }
 local suppressionRuntime
+local readNativeOption
 local followerRuntime
 local followerOwned = false
+function API.GetSavedNavigationOption(path)
+    if readNativeOption then return readNativeOption(path) end
+end
+
+local function RefreshGameMarker(r, released)
+    if not r or not r.Nav then return end
+    P.Call(r.Nav, "LightMarker")
+    local bridge = r.Nav.bridges
+    if released and P.Call(r, "Get", "nav.gameMarker") and bridge and bridge.OnTarget then
+        pcall(bridge.OnTarget, bridge, P.Call(r.Nav, "GetTarget"))
+    end
+    local review = NS.Internal.OverlapReview
+    if review then review.Invalidate("polestarGameMarker") end
+end
 local FOLLOWER_OWNER = "AzerothWaypoint"
 local observed, observedWork = {}, {}
 local function ObserveFollower()
@@ -1025,10 +1061,12 @@ function NS.RefreshPolestarNavigationOwnership()
     local wanted = NS.IsRoutingEnabled()
     if InCombatLockdown() then return end
     if followerRuntime and (not wanted or followerRuntime ~= r) then
-        local api = followerRuntime.Nav.API
+        local previous = followerRuntime
+        local api = previous.Nav.API
         local ok = pcall(api.Unfollow, FOLLOWER_OWNER)
         if not ok then return end
         followerRuntime, followerOwned = nil, false
+        RefreshGameMarker(previous, true)
     end
     local api = r and r.Nav and r.Nav.API
     if not wanted or followerOwned or type(api) ~= "table" or type(api.Follow) ~= "function"
@@ -1036,7 +1074,10 @@ function NS.RefreshPolestarNavigationOwnership()
         return
     end
     local ok, followed = pcall(api.Follow, FOLLOWER_OWNER, ObserveFollower, { pin = true, shows = true })
-    if ok and followed == true then followerRuntime, followerOwned = r, true end
+    if ok and followed == true then
+        followerRuntime, followerOwned = r, true
+        RefreshGameMarker(r)
+    end
 end
 
 function API.GetFollowerStatus() return followerOwned end
@@ -1079,10 +1120,34 @@ local function Install()
                 end
             end)
         end
+        P.Call(r, "On", "AREA_CHANGED", function()
+            if P.Call(r.Engine, "GuideKind") == "profession" then
+                presentationRevision = presentationRevision + 1
+                API.Schedule("areas")
+            end
+        end)
+        local bagRefresh = NS.Internal.Scheduling.CreateCoalescer(function()
+            local step = snapshot.steps and snapshot.steps[1]
+            if not API.IsViewerVisible or not API.IsViewerVisible() or not step or not step.materialBagItems
+                or P.Call(r.Engine, "GetStepIndex") ~= step.index then
+                return
+            end
+            local warning = P.Call(r.KindCraft, "BagShortage", step.materialBagItems)
+            if step.bagSlotsNeeded ~= (warning and warning.need) or step.bagSlotsFree ~= (warning and warning.free) then
+                presentationRevision = presentationRevision + 1
+                API.Schedule("material_bag_space")
+            end
+        end)
+        P.Call(r, "RegisterEvent", "BAG_UPDATE_DELAYED", function()
+            local step = snapshot.steps and snapshot.steps[1]
+            if step and step.materialBagItems then bagRefresh:Request() end
+        end)
         P.Call(r, "On", "SETTING_CHANGED", function(path)
             -- Layout, sound and trail appearance do not change guide text.
             local cosmetic = type(path) == "string" and (path:match("^sounds?%.") or path:match("^nav%.worldTrail")
-                or path:match("^buttons%..+Size$") or path == "ui.scale" or path == "ui.locked")
+                or path:match("^buttons%..+Size$") or path == "ui.scale" or path == "ui.locked"
+                or path == "nav.arrowTheme" or path == "nav.arrowStyle" or path == "nav.arrowScheme"
+                or path:match("^nav%.arrowGlow") or path:match("^theme%.") or path == "theme")
             if not cosmetic then
                 presentationRevision = presentationRevision + 1
                 API.Schedule("settings")
@@ -1096,9 +1161,11 @@ local function Install()
     end
     if suppressionRuntime ~= r and type(r.Get) == "function" then
         local original = r.Get
+        readNativeOption = original
         if Native then Native.InstallPolestar(r, original) end
         r.Get = function(path)
             if suppressed[path] and NS.IsRoutingEnabled() then return false end
+            if path == "nav.gameMarker" and followerRuntime == r then return false end
             if path == "nav.mapPlan" and Native and Native.PolestarYields() then return false end
             return original(path)
         end
@@ -1297,5 +1364,7 @@ watcher:SetScript("OnEvent", function(_, event, addon)
         presentationRevision = presentationRevision + 1
         API.Schedule(event)
     end
-    NS.RefreshPolestarNavigationOwnership()
+    if event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_LOGIN" then
+        NS.RefreshPolestarNavigationOwnership()
+    end
 end)

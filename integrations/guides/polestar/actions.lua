@@ -161,8 +161,10 @@ local function GuideHearth(buttons)
     if not hearth or not hearth.itemID then return end
     local snapshot = API.GetSnapshot()
     local step = snapshot.steps and snapshot.steps[1]
-    if step and step.index == snapshot.rawCurrent and not step.sticky and P.Call(buttons, "WantsHearth", step) then return
-        hearth end
+    if step and step.index == snapshot.rawCurrent and not step.sticky and P.Call(buttons, "WantsHearth", step) then
+        return
+        hearth
+    end
 end
 
 local function ReadFrames(buttons)
@@ -242,6 +244,7 @@ A.Register("polestar", {
     identity = Identity,
     isActionCurrent = function(action)
         local r = API.GetRuntime()
+        if P.Call(r, "LiteMode") then return false end
         local buttons = Buttons(r)
         if itemSelection and buttons and itemSelection.runtime == r
             and itemSelection.item == action.payload and not A.IsNativeVisible(buttons.item) then
@@ -269,7 +272,7 @@ A.Register("polestar", {
         local guide, index = Identity()
         local builder = A.CreateBuilder("polestar", guide, index)
         local r = API.GetRuntime()
-        local buttons = Buttons(r)
+        local buttons = not P.Call(r, "LiteMode") and Buttons(r) or nil
         if buttons then
             local selected = CollectItem(builder, r, buttons, guide, index)
             CollectRowItems(builder, r, guide, index, selected)
@@ -331,6 +334,7 @@ A.Register("polestar", {
         itemSelection = nil
         P.Call(r, "On", "QUEST_BUTTONS_PLACED", PlacementChanged)
         P.Call(r, "On", "QOL_TARGET_MARK_CHANGED", PlacementChanged)
+        P.Call(r, "On", "MODE_CHANGED", RequestItemRefresh)
         P.Call(r.QoL, "OnStep", InvalidateItemSelection)
         P.Call(r, "On", "WHILE_HERE_CHANGED", InvalidateItemSelection)
         P.Call(r, "On", "QUESTDB_LOADED", InvalidateItemSelection)

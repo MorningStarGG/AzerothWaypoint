@@ -166,9 +166,15 @@ local function WatchGuideSettings(key, runtime)
         runtime.On("GUIDE_SHOWN", CastChanged)
         runtime.On("POLESTAR_HIDDEN", CastChanged)
         runtime.On("POLESTAR_PAUSED", CastChanged)
+        runtime.On("MODE_CHANGED", function()
+            Review.Invalidate("polestarFlight")
+            Review.Invalidate("polestarTrail")
+            Review.Invalidate("polestarCast")
+        end)
         runtime.On("SETTING_CHANGED", function(path)
             if path == "" or path == "qol" or path == "qol.flightAutoTake" then Review.Invalidate("polestarFlight") end
             if path == "" or path == "nav" or path == "nav.worldTrail" then Review.Invalidate("polestarTrail") end
+            if path == "" or path == "nav" or path == "nav.gameMarker" then Review.Invalidate("polestarGameMarker") end
             if path == "" or path == "nav" or path == "nav.castPrompt" or path == "nav.arrow" or path == "ui.shown" then
                 Review.Invalidate("polestarCast")
             end
@@ -279,12 +285,12 @@ local function FlightSetting(key, name, addons, read, set, detail, watch, yieldM
         title = name .. " automatic flights",
         addons = addons,
         read = function()
-            local owner, enabled, scope = read()
+            local owner, enabled, scope, pause = read()
             if owner and type(enabled) == "boolean" then
                 local settings = NS.GetFlightMapAssistSettings()
                 return owner, enabled, NS.IsRoutingEnabled() and settings.marker
                     and settings.autoTakeMode ~= NS.Constants.FLIGHT_MAP_AUTO_TAKE_DISABLED
-                    and not (yieldMethod and yieldMethod()), scope
+                    and not pause and not (yieldMethod and yieldMethod()), scope, nil, pause
             end
         end,
         set = set,
@@ -334,7 +340,8 @@ FlightSetting("polestar", "Polestar", { Polestar = true }, function()
         local db = rawget(_G, "PolestarDB")
         if r and db and r.Get and PolestarFlight() then
             return db.settings, r.Get("qol.flightAutoTake"),
-                r.Profiles and r.Profiles.Active and r.Profiles.Active()
+                r.Profiles and r.Profiles.Active and r.Profiles.Active(),
+                r.LiteMode and r.LiteMode() and "Paused in Lite Mode" or nil
         end
     end, function(_, enabled) NativeRuntime("PolestarProvider").Set("qol.flightAutoTake", enabled) end,
     "Polestar waits while AWP has a route. Its saved automatic flight setting applies again when AWP releases navigation. You can still open the flight map and use Polestar's step key.",
@@ -419,9 +426,9 @@ FlightSetting("wowpro", "WoWPro", { WoWPro = true }, function()
 
 function I.GuideFlightConflict()
     for _, selector in ipairs(flightSelectors) do
-        local ok, _, enabled = pcall(selector.read)
+        local ok, _, enabled, _, pause = pcall(selector.read)
         if not ok then return true end
-        if enabled and not (selector.yields and selector.yields()) then return true end
+        if enabled and not pause and not (selector.yields and selector.yields()) then return true end
     end
     return false
 end
@@ -466,17 +473,22 @@ local function PolestarDisplay(id, path, name, detail, available, overlaps, addo
             local db = rawget(_G, "PolestarDB")
             if not (r and db and db.settings and r.Get and r.Set and available(r)) then return end
             local enabled = r.Get(path)
+            local pause = r.LiteMode and r.LiteMode() and "Paused in Lite Mode" or nil
+            if id == "polestarGameMarker" then
+                enabled = I.PolestarProvider.GetSavedNavigationOption(path)
+                pause = I.PolestarProvider.GetFollowerStatus() and "Paused while AWP navigates" or nil
+            end
             if type(enabled) ~= "boolean" then return end
             local carrier = NS.State and NS.State.routing and NS.State.routing.carrierState
-            return db.settings, enabled, carrier and NS.IsRoutingEnabled() and overlaps(r, carrier),
-                r.Profiles and r.Profiles.Active and r.Profiles.Active()
+            return db.settings, enabled, not pause and carrier and NS.IsRoutingEnabled() and overlaps(r, carrier),
+                r.Profiles and r.Profiles.Active and r.Profiles.Active(), nil, pause
         end,
         set = function(_, enabled) I.PolestarProvider.GetRuntime().Set(path, enabled) end,
     })
 end
 
 PolestarDisplay("polestarTrail", "nav.worldTrail", "ground trail",
-    "Polestar draws a trail to its own target. You can keep it when following Polestar. With a different destination or travel planner, its trail can lead away from TomTom's route.",
+    "Polestar draws a trail to its own target. You can keep it when following the same route. The trail has limited calibration while AWP owns the game's pin, and can lead elsewhere when the planner or destination differs.",
     function(r)
         return r.WorldTrail and NS.IsAddonEnabledForCurrentCharacter("Polestar_GroundTrail")
     end, function(r, carrier)
@@ -493,6 +505,11 @@ PolestarDisplay("polestarCast", "nav.castPrompt", "travel button",
     function(r) return r.Nav and r.Nav.prompts end,
     function(r) return NS.State.routing.specialActionState ~= nil and r.Nav.prompts.Wanted() ~= nil end,
     { Polestar = true })
+
+PolestarDisplay("polestarGameMarker", "nav.gameMarker", "game waypoint marker",
+    "Polestar's Show the way with the game's marker setting is paused while AWP owns navigation. Your preference applies again when AWP releases navigation.",
+    function(r) return r.Nav and type(r.Nav.LightMarker) == "function" end,
+    function() return false end, { Polestar = true })
 
 local kalielAddon = "!KalielsTracker"
 

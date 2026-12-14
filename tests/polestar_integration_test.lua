@@ -94,6 +94,7 @@ _G.C_Item = {
     end
 }
 _G.Polestar = {
+    RegisterEvent = function(event, fn) listeners[event] = fn end,
     On = function(event, fn)
         local previous = listeners[event]
         listeners[event] = previous and function(...)
@@ -253,6 +254,18 @@ check(
 check(not NS.Internal.ServiceSearch.Request({ service = "workshop", label = "Workshop" }, "polestar")
     and searchCalls == 1, "Unsupported workshop ran another search")
 check(API.FindNearest("repair", nil, "Repair") and NS.manual.title == "repair", "Native menu search changed provider")
+for _, category in ipairs({ "auction", "auction-friendly", "auction-neutral" }) do
+    r.Nav.nearby.KINDS[#r.Nav.nearby.KINDS + 1] = { key = category }
+end
+local search = NS.Internal.ServiceSearch
+r.Codex = { IsLoaded = function() return true end }
+search.InvalidateCapabilities()
+for _, category in ipairs({ "auction-friendly", "auction-neutral" }) do
+    check(API.FindNearest(category, nil, category) and NS.manual.title == category
+        and NS.manual.metadata.searchKind == "npc_auctioneer", "Native Auction House search lost its filter")
+end
+r.Codex = nil
+search.InvalidateCapabilities()
 check(r.Get("nav.tomtom") == false and settings["nav.tomtom"], "Runtime override wrote saved preferences")
 enabled = false; check(r.Get("nav.tomtom") == true, "Native output not restored")
 enabled = true

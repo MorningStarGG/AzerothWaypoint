@@ -65,6 +65,7 @@ local function SettingText(row)
     end
     local state = row.enabled and "On" or "Off"
     if row.source.onLabel then state = row.enabled and row.source.onLabel or row.source.offLabel end
+    if row.enabled and row.pause then state = row.pause end
     if row.source.overlay then
         detail = detail ..
             (row.overlay and " AWP world overlay is on" or " AWP world overlay is off") .. " in your AWP profile."

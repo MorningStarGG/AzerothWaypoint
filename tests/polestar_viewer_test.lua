@@ -407,4 +407,18 @@ line = block.rows[1]; line._awpMoreMenu(line)
 assert(entries["Find players on this quest"] and viewedStep == 8, "An open preview quest lost its explicit search")
 entries["Find players on this quest"]()
 assert(opened == 3 and viewedStep == 8)
+local lite = false
+runtime.GroupFinder.RowWanted = function(g) return not lite and g.t == "accept" and g.escort end
+runtime.Engine.GetStepView = function()
+    return { goals = { [3] = { quest = 31, t = "accept", escort = true } } }
+end
+logged = false
+line.scripts.OnMouseUp(line, "RightButton")
+local escort = assert(entries["Find players on this quest"], "An unaccepted escort lost native Group Finder eligibility")
+escort()
+assert(opened == 4)
+lite = true
+escort()
+line._awpMoreMenu(line)
+assert(opened == 4 and not entries["Find players on this quest"], "Lite mode allowed an old Group Finder action")
 print("Polestar grouped viewer hover, exact goal click ownership and native menu choices passed")

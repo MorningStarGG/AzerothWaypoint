@@ -28,9 +28,9 @@ r.Nav.PlanRoute = function(value)
     for i, point in ipairs(origins) do value.places[i] = point end
     return { { kind = "walk", from = { c = 1, wx = 100, wy = 0, z = 100, map = 1 }, to = value.target } }
 end
-Polestar_NavEngine.FindMany = function(_, _, points, done)
+Polestar_NavEngine.FindMany = function(_, _, points, done, _, _, progress)
     requests = requests + 1
-    callbacks[#callbacks + 1] = { points = points, done = done }
+    callbacks[#callbacks + 1] = { points = points, done = done, progress = progress }
     return {}
 end
 local function plan(record, x)
@@ -186,6 +186,66 @@ do
     plan(owner, .82)
     assert(#callbacks[#callbacks].points > 1, "The old comparison bound survived a longer walk")
     origins[1].wx, r.Nav.danger.Table = 0, saved
+end
+
+-- Apply checked partials for the active flight, and finish a capped
+-- comparison with one targeted query if its landing is still unknown.
+do
+    local owner, refreshes = {}, 0
+    local nativePlan = r.Nav.PlanRoute
+    local adoptPlan = backend.AdoptPlan
+    backend.AdoptPlan = function(attempt, active, result)
+        -- Mirror the coordinator's release before replacing an itinerary.
+        if active == owner and result.mode ~= "retained" then backend.ReleasePlan(active, attempt) end
+        adoptPlan(attempt, active, result)
+    end
+    NS.ScheduleActiveRouteRefresh = function(reason)
+        assert(reason == "polestar_measurement_ready")
+        refreshes = refreshes + 1
+    end
+    r.Nav.PlanRoute = function(value)
+        context = value
+        for i, point in ipairs(origins) do value.places[i] = point end
+        local origin = { c = 1, wx = 0, wy = 0, z = 20, map = 1 }
+        local landing = { c = 1, wx = 100, wy = 0, z = 100, map = 1 }
+        if value.walkCost and value.walkCost(1, 100, 0, false, 100) == 76 then
+            return { { kind = "walk", from = origin, to = value.target } }
+        end
+        return { { kind = "fly", from = origin, to = landing }, { kind = "walk", from = landing, to = value.target } }
+    end
+    plan(owner, .93)
+    local initial = callbacks[#callbacks]
+    local landingIndex, otherIndex
+    for i, point in ipairs(initial.points) do
+        if point.x == 100 then landingIndex = i elseif point.x == 200 then otherIndex = i end
+    end
+    assert(initial.points[landingIndex].first)
+    initial.progress({ [otherIndex] = 10, [landingIndex] = 76 }, nil, {})
+    assert(refreshes == 0, "Unverified partial cost woke the planner")
+    initial.progress({ [otherIndex] = 10 }, nil, { walkChecked = true })
+    assert(refreshes == 0, "An unrelated landing woke the planner")
+    initial.progress({ [landingIndex] = 76 }, nil, { walkChecked = true })
+    initial.progress({ [landingIndex] = 76 }, nil, { walkChecked = true })
+    assert(refreshes == 1)
+    plan(owner, .93)
+    assert(owner.currentLeg.polestarKind == "walk" and callbacks[#callbacks] == initial,
+        "Applying a partial cost lost the active batch")
+    initial.done({ [landingIndex] = 76 }, nil, { walkChecked = true })
+    assert(refreshes == 2, "A replaced itinerary lost the final batch result")
+
+    plan(owner, .94)
+    local capped = callbacks[#callbacks]
+    capped.done({}, nil, { capped = true })
+    plan(owner, .94)
+    local followup = callbacks[#callbacks]
+    assert(followup ~= capped and #followup.points == 1 and followup.points[1].x == 100)
+    local beforeFollowup = refreshes
+    followup.done({}, nil, { capped = true })
+    for _ = 1, 3 do plan(owner, .94) end
+    assert(callbacks[#callbacks] == followup and refreshes == beforeFollowup, "A capped landing kept retrying")
+    assert(prices()(1, 100, 0, false, 100) == nil, "A cap became a refusal")
+    r.Nav.PlanRoute = nativePlan
+    backend.AdoptPlan = adoptPlan
 end
 
 -- Use the accepted terrain path as planner evidence and only once for

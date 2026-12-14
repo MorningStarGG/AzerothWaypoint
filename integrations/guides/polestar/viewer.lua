@@ -313,7 +313,8 @@ local function WireLine(line, row, snapshot)
                     local finder = r and r.GroupFinder
                     local questID = row.questID
                     if not finder or type(finder.FindFor) ~= "function"
-                        or not P.Call(finder, "RowWanted", entry) or not P.Call(finder, "QuestMenuWanted", questID)
+                        or not P.Call(finder, "RowWanted", entry)
+                        or (entry.t ~= "accept" and not P.Call(finder, "QuestMenuWanted", questID))
                         or P.Call(r.Compat, "IsQuestReadyForTurnIn", questID) or P.Call(r.Compat, "IsOnTaxi")
                         or IsInInstance and IsInInstance() then
                         return
@@ -457,6 +458,11 @@ API.Subscribe(function(s, changed)
         end
     end
 end)
+function API.IsViewerVisible()
+    return controller:IsAttached() and module and module:IsVisible()
+        and not (module.IsCollapsed and module:IsCollapsed())
+end
+
 NS.GetPolestarTrackerViewerStatus = function()
     return {
         enabled = Settings().enabled,

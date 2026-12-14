@@ -32,7 +32,9 @@ bag:SetScript("PostClick", function(_, _, down)
     elseif bag.junk then
         if armed then
             deleted = deleted + 1; bag.junk = nil; armed = false
-        else armed = true end
+        else
+            armed = true
+        end
     end
 end)
 function bag:Click(mouse, down) self:GetScript("PostClick")(self, mouse, down) end
@@ -123,15 +125,21 @@ providers.GetSnapshot = function()
         steps = { { index = index, rows = itemRows } }
     }
 end
-native.Compat = { GetItemCount = function(id)
-    assert(id == 501); return held
-end }
+native.Compat = {
+    GetItemCount = function(id)
+        assert(id == 501); return held
+    end
+}
 local _, current = Collect()
 local item, duplicates
 for _, entry in ipairs(current.actions) do
     if entry.payload == 501 then duplicates, item = (duplicates or 0) + 1, entry end
 end
 assert(duplicates == 1 and item.owner == itemRows[1].objectiveKey and A.IsCurrent("polestar", item))
+native.LiteMode = function() return true end
+assert(not A.IsCurrent("polestar", item) and #select(2, Collect()).actions == 0,
+    "Lite Mode kept the old item action or published a replacement")
+native.LiteMode = function() return false end
 held = 0
 assert(not A.IsCurrent("polestar", item))
 local _, empty = Collect()

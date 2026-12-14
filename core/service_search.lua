@@ -18,39 +18,41 @@ function Search.Generation() return generation end
 function Search.InvalidateCapabilities() generation = generation + 1 end
 
 local definitions = {
-    { "repair",         "Repair",               nil,           "repairs|repair vendor" },
-    { "innkeeper",      "Innkeeper",            nil,           "inn|innkeepers" },
-    { "flightmaster",   "Flight Master",        nil,           "flight master|flightmasters|fp" },
-    { "mailbox",        "Mailbox",              nil,           "mail|mailboxes" },
-    { "banker",         "Bank",                 nil,           "bank|bankers",                                       nil,        "mapzeroth" },
-    { "auctioneer",     "Auction House",        nil,           "auction|auction house|ah|auctioneers" },
-    { "stable",         "Stable Master",        nil,           "stable master|stablemaster|stable masters|stables" },
-    { "barber",         "Barber",               nil,           "barbers|barbershop" },
-    { "transmogrifier", "Transmogrifier",       nil,           "mog|tmog|transmog|transmogs|transmogrifiers" },
-    { "voidstorage",    "Void Storage",         nil,           "void storage|void" },
-    { "battlemaster",   "Battlemaster",         nil,           "battlemaster|battle master" },
-    { "vendor",         "Vendor",               "vendors",     "vendors|store" },
-    { "food",           "Food and Drink",       "vendors",     "drink|food and drink|food vendor|drink vendor|water" },
-    { "poisons",        "Poison Vendor",        "vendors",     "poison|poison vendor" },
-    { "reagents",       "Reagent Vendor",       "vendors",     "reagent|reagent vendor" },
-    { "general",        "General Goods",        "vendors",     "general goods|goods|supplies" },
-    { "arrows",         "Arrows",               "vendors",     "arrow" },
-    { "bullets",        "Bullets",              "vendors",     "bullet" },
-    { "ranged",         "Bows and Guns",        "vendors",     "bow|bows|gun|guns|bows and guns|crossbow|crossbows" },
-    { "trainer",        "Profession Trainer",   "professions", "trainers|profession trainer|profession trainers" },
-    { "next_rank",      "Next Profession Rank", "ranks",       "next rank|next profession rank",                     "mapzeroth" },
-    { "class",          "Class Trainer",        "classes",     "class trainer|class trainers" },
-    { "weapon",         "Weapon Master",        "weapons",     "weapon master|weapon masters|weapon trainer" },
-    { "workshop",       "Profession Workshop",  "workshops",   "workshops|profession workshop|profession workshops" },
-    { "riding",         "Riding Trainer",       "trainers",    "riding trainer|riding trainers" },
-    { "pettrainer",     "Hunter Pet Trainer",   "trainers",    "pet trainer|hunter pet trainer|hunter pets trainer" },
-    { "portaltrainer",  "Portal Trainer",       "trainers",    "portal trainer|mage portal trainer" },
-    { "training",       "Special Trainer",      "trainers" },
+    { "repair",           "Repair",                 nil,           "repairs|repair vendor" },
+    { "innkeeper",        "Innkeeper",              nil,           "inn|innkeepers" },
+    { "flightmaster",     "Flight Master",          nil,           "flight master|flightmasters|fp" },
+    { "mailbox",          "Mailbox",                nil,           "mail|mailboxes" },
+    { "banker",           "Bank",                   nil,           "bank|bankers",                                            nil,        "mapzeroth" },
+    { "auctioneer",       "Auction House",          nil,           "auction|auction house|ah|auctioneers" },
+    { "auction-friendly", "Friendly Auction House", "auction",     "friendly auction|friendly auction house|auction friendly" },
+    { "auction-neutral",  "Neutral Auction House",  "auction",     "neutral auction|neutral auction house|auction neutral" },
+    { "stable",           "Stable Master",          nil,           "stable master|stablemaster|stable masters|stables" },
+    { "barber",           "Barber",                 nil,           "barbers|barbershop" },
+    { "transmogrifier",   "Transmogrifier",         nil,           "mog|tmog|transmog|transmogs|transmogrifiers" },
+    { "voidstorage",      "Void Storage",           nil,           "void storage|void" },
+    { "battlemaster",     "Battlemaster",           nil,           "battlemaster|battle master" },
+    { "vendor",           "Vendor",                 "vendors",     "vendors|store" },
+    { "food",             "Food and Drink",         "vendors",     "drink|food and drink|food vendor|drink vendor|water" },
+    { "poisons",          "Poison Vendor",          "vendors",     "poison|poison vendor" },
+    { "reagents",         "Reagent Vendor",         "vendors",     "reagent|reagent vendor" },
+    { "general",          "General Goods",          "vendors",     "general goods|goods|supplies" },
+    { "arrows",           "Arrows",                 "vendors",     "arrow" },
+    { "bullets",          "Bullets",                "vendors",     "bullet" },
+    { "ranged",           "Bows and Guns",          "vendors",     "bow|bows|gun|guns|bows and guns|crossbow|crossbows" },
+    { "trainer",          "Profession Trainer",     "professions", "trainers|profession trainer|profession trainers" },
+    { "next_rank",        "Next Profession Rank",   "ranks",       "next rank|next profession rank",                          "mapzeroth" },
+    { "class",            "Class Trainer",          "classes",     "class trainer|class trainers" },
+    { "weapon",           "Weapon Master",          "weapons",     "weapon master|weapon masters|weapon trainer" },
+    { "workshop",         "Profession Workshop",    "workshops",   "workshops|profession workshop|profession workshops" },
+    { "riding",           "Riding Trainer",         "trainers",    "riding trainer|riding trainers" },
+    { "pettrainer",       "Hunter Pet Trainer",     "trainers",    "pet trainer|hunter pet trainer|hunter pets trainer" },
+    { "portaltrainer",    "Portal Trainer",         "trainers",    "portal trainer|mage portal trainer" },
+    { "training",         "Special Trainer",        "trainers" },
 }
 local groups = {
     { "vendors", "Vendors" }, { "professions", "Profession Trainers" }, { "classes", "Class Trainers" },
     { "weapons", "Weapon Masters" }, { "workshops", "Profession Workshops" }, { "trainers", "Other Trainers" },
-    { "ranks", "Next Profession Rank" },
+    { "ranks", "Next Profession Rank" }, { "auction", "Auction House" },
 }
 Search.Professions = {
     alchemy = "Alchemy",
@@ -303,6 +305,15 @@ function Search.GetCatalog()
             end
         end
     end
+    if pages.auction then
+        for index, entry in ipairs(entries) do
+            if entry.query.service == "auctioneer" then
+                table.remove(entries, index)
+                pages.auction[#pages.auction + 1] = { label = "Any Auction House", query = entry.query }
+                break
+            end
+        end
+    end
     table.sort(entries, function(a, b) return a.order < b.order end)
     for _, group in ipairs(groups) do
         local children = pages[group[1]]
@@ -404,6 +415,15 @@ function Search.Request(query, providerKey)
         end
         local provider = providers[key]
         if not provider then return advance() end
+        if query.service == "auction-friendly" or query.service == "auction-neutral" then
+            local supported
+            for _, entry in ipairs(Search.GetCapabilities(key) or {}) do
+                if entry.service == query.service then
+                    supported = true; break
+                end
+            end
+            if not supported then return advance() end
+        end
         local attempt = {}
         request.attempt = attempt
         local function complete(point, reason)

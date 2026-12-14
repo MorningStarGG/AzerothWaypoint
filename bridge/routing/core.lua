@@ -1442,6 +1442,7 @@ function NS.RouteViaBackend(mapID, x, y, title, meta, opts)
         record._preferredTripBackend = preferredTripBackend
         if NS.ClearPendingGuideSelection then NS.ClearPendingGuideSelection() end
         record._nativeMapWaypoint = opts and opts.nativeMapWaypoint
+        record._polestarMinimapClick = opts and opts.polestarMinimapClick
         record._automaticQuestRoute = opts and opts.automaticQuestRoute == true or nil
         if type(queueContext) == "table" then
             record.queueID = queueContext.queueID
@@ -2327,7 +2328,6 @@ local function ClearCarrierPresentation()
 end
 
 function NS.RecomputeCarrier()
-    if NS.RefreshPolestarNavigationOwnership then NS.RefreshPolestarNavigationOwnership() end
     local routing = state.routing
     -- A replacement can still be planning when its predecessor's pin goes away.
     -- If the replacement fails, release the old route before it can show again.
@@ -2488,10 +2488,12 @@ function NS.SetRoutingEnabled(enabled)
     if enabled and syncOwnership then syncOwnership() end
     if enabled and apr then apr.RefreshOwnership() end
     if enabled and beeline then beeline.RefreshOwnership() end
+    if enabled and NS.RefreshPolestarNavigationOwnership then NS.RefreshPolestarNavigationOwnership() end
     NS.RecomputeCarrier()
     if not enabled and syncOwnership then syncOwnership() end
     if not enabled and apr then apr.RefreshOwnership() end
     if not enabled and beeline then beeline.RefreshOwnership() end
+    if not enabled and NS.RefreshPolestarNavigationOwnership then NS.RefreshPolestarNavigationOwnership() end
 end
 
 -- ============================================================

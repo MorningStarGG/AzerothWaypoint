@@ -305,21 +305,54 @@ function P.ProfessionRows(runtime, view, step, guide, epoch)
         row(P.Text(choice.note), "passive")
     end
     local get = model("get")
+    local shortage = get and get.bagShort
+    if shortage then
+        local language = runtime.L or EMPTY
+        local key = "Needs %d bag slots (%d free)"
+        local warning = row((language[key] or key):format(shortage.need, shortage.free), "warning")
+        warning.kind, warning.role, warning.purpose = "info", "support", "warning"
+    end
+    step.bagSlotsNeeded, step.bagSlotsFree = shortage and shortage.need, shortage and shortage.free
+    if get then
+        step.materialBagItems = {}
+        for _, item in ipairs(get.items or EMPTY) do
+            step.materialBagItems[#step.materialBagItems + 1] = {
+                item = item.item, need = item.need, have = item.have, done = item.done,
+            }
+        end
+    end
+    local function addAreas(areas)
+        for _, area in ipairs(areas and areas.list or EMPTY) do
+            local kinds = area.kinds
+            local name = P.Text(area.name or area.place or area.zone)
+            if name then
+                row(name, "passive", nil, nil, P.Text(kinds and (kinds.all or kinds.words or kinds.short)))
+            end
+        end
+    end
     for _, item in ipairs(get and get.items or EMPTY) do
         local name = P.Text(item.name)
         if name then row(Common.WithProgress(name, item.have, item.need),
             item.done and "complete" or "incomplete", "item", item.item).role = "heading" end
         for _, way in ipairs(item.ways or EMPTY) do
-            local label = P.Text(way.verb) or (way.way == "buy" and "Buy at the Auction House"
+            local pickup = way.way == "bank" and "Take from your bank" or way.way == "mail" and "Take from your mail"
+            local label = pickup or P.Text(way.verb) or (way.way == "buy" and "Buy at the Auction House"
                 or way.way == "vendor" and "Buy from a vendor" or "Gather")
-            if way.npc and P.Text(way.npc) then label = label .. " ? " .. P.Text(way.npc) end
+            label = (runtime.L and runtime.L[label]) or label
+            if way.npc and P.Text(way.npc) then label = label .. " · " .. P.Text(way.npc) end
             if way.current and #item.ways > 1 then label = label .. " (selected)" end
             local entry = row(label, item.done and "complete" or "incomplete", "item", item.item)
             if not item.done then
                 entry.interaction = { provider = "polestar", action = "profession_material", guide = guide,
                     step = view.index, goal = way.goalIndex, epoch = epoch, item = item.item, way = way.way }
             end
+            if way.current and not item.done then addAreas(way.areas) end
         end
+    end
+    -- Gathering-only models add details to the existing goal rows.
+    if not get then
+        local areas = P.Call(engine, "KindModel", "areas", view, "profession")
+        if areas then addAreas(areas.areas) end
     end
     for _, original in ipairs(step.rows) do
         if not (original.goalIndex and covered[original.goalIndex]) then rows[#rows + 1] = original end

@@ -181,23 +181,35 @@ assert(not unloaded.owner and unloaded.enabled == nil and #unloaded.choices == 0
 -- destination than its native guide. The player owns both display switches.
 do
     local target = { map = 12, x = 40, y = 60 }
-    local cast
+    local cast, lite, follower
     I.PolestarPresentation = {
         Call = function(obj, key) return obj[key]() end,
         Coordinates = function(_, t) return t.map, t.x / 100, t.y / 100 end
     }
     runtime.polestar.Nav = {
         GetTarget = function() return target end,
+        LightMarker = function() end,
         prompts = { Wanted = function() return cast end }
     }
+    runtime.polestar.LiteMode = function() return lite end
+    I.PolestarProvider.GetSavedNavigationOption = function(path) return p[path] end
+    I.PolestarProvider.GetFollowerStatus = function() return follower end
     runtime.polestar.WorldTrail = {}
-    p["nav.worldTrail"], p["nav.castPrompt"] = true, true
+    p["nav.worldTrail"], p["nav.castPrompt"], p["nav.gameMarker"] = true, true, true
     local carrier = { finalMapID = 12, finalX = .4, finalY = .6, backend = "polestar" }
     NS.State = { routing = { carrierState = carrier } }
     assert(not find("polestarTrail").active and not find("polestarCast").active)
     carrier.finalX = .3
     local trail = assert(find("polestarTrail"))
     assert(trail.active and p["nav.worldTrail"])
+    lite = true
+    local paused = assert(find("polestarTrail"))
+    assert(paused.enabled and not paused.active and paused.pause == "Paused in Lite Mode")
+    lite, follower = false, true
+    local marker = assert(find("polestarGameMarker"))
+    assert(marker.enabled and not marker.active and marker.pause == "Paused while AWP navigates")
+    follower = false
+    assert(find("polestarGameMarker").enabled and not find("polestarGameMarker").pause)
     trail.choice = "keep"
     assert(review.Apply({ trail }) and p["nav.worldTrail"])
     carrier.finalX, carrier.backend = .4, "direct"

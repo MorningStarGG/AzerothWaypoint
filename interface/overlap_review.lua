@@ -26,9 +26,9 @@ function Review.Register(source)
 end
 
 local function Read(source)
-    local ok, owner, enabled, eligible, scope, running = pcall(source.read)
+    local ok, owner, enabled, eligible, scope, running, pause = pcall(source.read)
     if ok and owner and type(enabled) == "boolean" then
-        return owner, enabled, eligible == true, scope, running
+        return owner, enabled, eligible == true, scope, running, pause
     end
 end
 
@@ -65,7 +65,7 @@ local function UnavailableState(source)
 end
 
 local function Snapshot(source, profile)
-    local owner, enabled, eligible, scope, running = Read(source)
+    local owner, enabled, eligible, scope, running, pause = Read(source)
     local unavailable
     if not owner then
         unavailable = UnavailableState(source)
@@ -79,6 +79,7 @@ local function Snapshot(source, profile)
         eligible = eligible,
         scope = scope,
         running = running,
+        pause = pause,
         profile = profile,
         key = key,
         active = enabled and eligible or false,
@@ -92,7 +93,7 @@ end
 function Review.SameState(a, b)
     return a and b and a.key == b.key and a.owner == b.owner and a.enabled == b.enabled
         and a.eligible == b.eligible and a.running == b.running and a.overlay == b.overlay and a.reviewed == b.reviewed
-        and a.unavailable == b.unavailable
+        and a.unavailable == b.unavailable and a.pause == b.pause
 end
 
 -- Every option states what it changes. Overlay intent is shared across

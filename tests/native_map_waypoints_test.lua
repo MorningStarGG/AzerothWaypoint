@@ -8,17 +8,24 @@ local function Flush()
     while #jobs > 0 do table.remove(jobs, 1)() end
 end
 function IsAltKeyDown() return alt end
+
 function IsShiftKeyDown() return shift end
+
 function IsControlKeyDown() return ctrl end
+
 function InCombatLockdown() return combat end
+
 function CreateFrame()
     local scripts = {}
-    local frame = { RegisterEvent = function() end,
+    local frame = {
+        RegisterEvent = function() end,
         SetScript = function(_, event, fn) scripts[event] = fn end,
-        GetScript = function(_, event) return scripts[event] end }
+        GetScript = function(_, event) return scripts[event] end
+    }
     frames[#frames + 1] = frame
     return frame
 end
+
 function GetFramesRegisteredForEvent(event)
     assert(event == "GLOBAL_MOUSE_DOWN")
     scans = scans + 1
@@ -42,7 +49,9 @@ local state = { routing = {} }
 local zygor
 local db = {}
 local NS = {
-    State = state, Internal = {}, IsWoWForever = function() return true end,
+    State = state,
+    Internal = {},
+    IsWoWForever = function() return true end,
     GetZygorPointer = function() if zygor then return zygor, zygor.Pointer end end,
     IsRoutingEnabled = function() return routing end,
     GetActiveGuideProvider = function() return guide end,
@@ -65,12 +74,21 @@ function NS.CancelPendingManualRoute()
     native.Retire(record)
     return record ~= nil
 end
+
 function NS.RequestManualRoute(map, x, y, title, meta, opts)
     assert(opts.nativeMapWaypoint and opts.strictRouteSuccess)
     requests = requests + 1
     NS.CancelPendingManualRoute()
-    local record = { mapID = map, x = x, y = y, backend = backend, identity = "manual", title = title,
-        sourceAddon = meta.sourceAddon, _nativeMapWaypoint = opts.nativeMapWaypoint }
+    local record = {
+        mapID = map,
+        x = x,
+        y = y,
+        backend = backend,
+        identity = "manual",
+        title = title,
+        sourceAddon = meta.sourceAddon,
+        _nativeMapWaypoint = opts.nativeMapWaypoint
+    }
     if pendingPlan then state.routing.pendingManualAuthority = record else NS.CommitManualAuthority(record) end
     return true
 end
@@ -79,26 +97,37 @@ local qrFrames = {}
 local function QuestieRouter(withListener)
     local q = { ready = true, charDB = {}, HBD = {}, Waypoints = { hooked = true }, callbacks = {} }
     function q:On(event, cb) self.callbacks[event] = cb end
+
     local wp, list = q.Waypoints, {}
     function wp:All() return list end
+
     function wp:First() return list[1] end
+
     function wp:Target(p) return { name = "QR via " .. tostring(p.via) } end
+
     function wp:Remove(p)
-        for i, item in ipairs(list) do if p == item then table.remove(list, i); break end end
+        for i, item in ipairs(list) do if p == item then
+                table.remove(list, i); break
+            end end
         q.callbacks.WAYPOINTS_CHANGED()
     end
+
     function wp:Add(map, x, y, via)
         for i = #list, 1, -1 do if list[i].via == via then table.remove(list, i) end end
         table.insert(list, 1, { map = map, x = x, y = y, via = via })
         q.target = { kind = "travel", x = 0.1, y = 0.2 } -- Never adopt the route's first stop.
         q.callbacks.WAYPOINTS_CHANGED()
     end
+
     local listener = CreateFrame()
     function listener:GetSourceLocation() return "Interface/AddOns/QuestieRouter/Guide/Waypoints.lua:206" end
+
     listener:SetScript("OnEvent", function(_, event, button)
         if event ~= "GLOBAL_MOUSE_DOWN" or button ~= "LeftButton" or ctrl or alt == shift or not overMap then return end
         local map, x, y = WorldMapFrame:GetMapID(), WorldMapFrame:GetNormalizedCursorPosition()
-        if wp.hit then wp:Remove(wp.hit); wp.hit = nil else wp:Add(map, x, y, alt) end
+        if wp.hit then
+            wp:Remove(wp.hit); wp.hit = nil
+        else wp:Add(map, x, y, alt) end
     end)
     qrFrames[q] = listener
     registrations = withListener and { listener } or {}
@@ -117,11 +146,14 @@ local function ReleasePoint()
 end
 local p = { ready = true, Nav = { journey = {} } }
 function p.Nav.journey.OnMapClick(mapID, x, y, label)
-    if target and target.map == mapID and target.x == x and target.y == y then ReleasePoint(); return end
+    if target and target.map == mapID and target.x == x and target.y == y then
+        ReleasePoint(); return
+    end
     target = { map = mapID, x = x, y = y, label = label }
     if routing then native.Adopt("polestar", target, CurrentPoint, ReleasePoint, mapID, x / 100, y / 100, label) end
     native.Changed()
 end
+
 native.InstallPolestar(p, function() return p.ready end)
 
 local function Click(q, isAlt, isShift, isCtrl, overPin)
@@ -241,7 +273,8 @@ assert(target and #fallback.Waypoints:All() == 1 and not NS.GetManualAuthority()
 -- When the Barrens canvas shows Mulgore, QuestieRouter must receive the resolved
 -- coordinates before it creates and names the waypoint. Clear the same native object.
 local maps = assert(loadfile("tests/map_click_fixture.lua"))()
-function wp:Target(point) return {name=maps[point.map].name} end
+function wp:Target(point) return { name = maps[point.map].name } end
+
 routing, guide, backend = true, "questierouter", "zygor"
 displayedMap, cursorX, cursorY = 1413, .24276480065767, .65001007427801
 Click(q, false, true, false)
@@ -255,21 +288,26 @@ Flush()
 assert(not NS.GetManualAuthority() and not wp:First())
 
 -- A second Shift-click listener polls release even after the canvas handled it.
-local pointer = { OverlayProvider = {}, frame_worldmap_functions = {OnClick=function() end} }
+local pointer = { OverlayProvider = {}, frame_worldmap_functions = { OnClick = function() end } }
 zygor = { Pointer = pointer }
 local foci = {}
 GetMouseFoci = function() return foci end
 local zygorPin
 local function ReleaseShift()
-    if pointer.IgnoreThisButtonDown then pointer.IgnoreThisButtonDown = false
-    else zygorPin = {type="manual"} end
+    if pointer.IgnoreThisButtonDown then
+        pointer.IgnoreThisButtonDown = false
+    else
+        zygorPin = { type = "manual" }
+    end
 end
 local callbacks = {}
-TomTom = {RegisterCallback = function(_, event, fn) callbacks[event] = fn end}
-StaticPopupDialogs = {TOMTOM_REMOVE_ALL_CONFIRM = {OnAccept = function() callbacks.WaypointsReloaded() end}}
+TomTom = { RegisterCallback = function(_, event, fn) callbacks[event] = fn end }
+StaticPopupDialogs = { TOMTOM_REMOVE_ALL_CONFIRM = { OnAccept = function() callbacks.WaypointsReloaded() end } }
 hooksecurefunc = function(object, name, hook)
     local original = object[name]
-    object[name] = function(...) original(...); hook(...) end
+    object[name] = function(...)
+        original(...); hook(...)
+    end
 end
 NS.After = C_Timer.After
 assert(loadfile("bridge/routing/carrier_tomtom.lua"))()
@@ -290,9 +328,13 @@ ReleaseShift()
 assert(not zygorPin and not wp:First() and not NS.GetManualAuthority())
 
 -- A genuine Zygor pin owns its Shift-click, including the surrogate shown along a route.
-for _, waypoint in ipairs({{type="manual"}, {type="route", surrogate_for={type="manual"}}}) do
-    foci = {{IsObjectType=function(_, t) return t == "Button" end, IsForbidden=function() return false end,
-        GetScript=function() return pointer.frame_worldmap_functions.OnClick end, waypoint=waypoint}}
+for _, waypoint in ipairs({ { type = "manual" }, { type = "route", surrogate_for = { type = "manual" } } }) do
+    foci = { {
+        IsObjectType = function(_, t) return t == "Button" end,
+        IsForbidden = function() return false end,
+        GetScript = function() return pointer.frame_worldmap_functions.OnClick end,
+        waypoint = waypoint
+    } }
     Click(q, false, true, false, true)
     assert(not wp:First() and not NS.GetManualAuthority(), "Clearing a Zygor pin created a QuestieRouter pin")
 end
@@ -305,5 +347,48 @@ ReleaseShift()
 assert(zygorPin, "An earlier gesture suppressed an independent Zygor click")
 routing, shift, overMap = true, true, true
 assert(not native.APRClickAvailable(), "APR claimed a Shift-click that already belongs to QuestieRouter")
+
+-- Polestar's installed Ctrl-minimap path hands off before setting an override.
+do
+    local delegated, refreshes = 0, 0
+    local runtime = {
+        Nav = {
+            journey = {
+                OnMapClick = function() end,
+                OnMinimapClick = function()
+                    delegated = delegated + 1; return true
+                end,
+                ZonePoint = function(map, x, y) return map, x, y end,
+            }
+        },
+        Compat = {
+            GetPlayerWorldPosition = function() return 1, 10, 20 end,
+            GetPlayerMapPosition = function() return 1412 end,
+            WorldToMap = function(_, x, y) return x, y end,
+        },
+    }
+    NS.BuildManualIdentity = function() return "manual" end
+    NS.BuildRouteMeta = function(_, meta) return meta end
+    NS.RecomputeCarrier = function() refreshes = refreshes + 1 end
+    NS.RequestManualRoute = function(map, x, y, _, meta, opts)
+        assert(map == 1412 and x == .30 and y == .45 and opts.strictRouteSuccess)
+        assert(meta.queueSourceType == "transient_source" and meta.sourceAddon == "polestar")
+        state.routing.pendingManualAuthority = { _polestarMinimapClick = assert(opts.polestarMinimapClick) }
+        return true
+    end
+    native.InstallPolestar(runtime, function() return true end)
+    local click = runtime.Nav.journey.OnMinimapClick
+    assert(native.InstallPolestar(runtime, function() return true end) == nil and
+    click == runtime.Nav.journey.OnMinimapClick)
+    ctrl, shift, alt = true, false, false
+    assert(click(20, 25, 100) and delegated == 0 and state.routing.pendingManualAuthority)
+    assert(click(21, 25, 100) and not state.routing.pendingManualAuthority and refreshes == 1 and delegated == 0)
+    combat = true
+    assert(not click(20, 25, 100) and delegated == 0)
+    combat, routing = false, false
+    assert(click(20, 25, 100) and delegated == 1)
+    routing, shift = true, true
+    assert(click(20, 25, 100) and delegated == 2)
+end
 
 print("native world map waypoint ownership tests passed")

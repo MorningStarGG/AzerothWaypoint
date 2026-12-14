@@ -230,6 +230,50 @@ function Native.Adopt(source, target, current, remove, mapID, x, y, title, heigh
     return NS.RequestManualRoute(mapID, x, y, title, meta, { nativeMapWaypoint = token, strictRouteSuccess = true })
 end
 
+-- The Ctrl-minimap trip belongs to AWP from the start. Match only a trip
+-- created by this gesture when handling Polestar's repeat-click behavior.
+local function IsCoordinate(value)
+    return not (issecretvalue and issecretvalue(value)) and type(value) == "number"
+        and value == value and value > -math.huge and value < math.huge
+end
+
+local function RoutePolestarMinimap(r, north, west, radius)
+    local c, px, py = r.Compat.GetPlayerWorldPosition()
+    local map = r.Compat.GetPlayerMapPosition()
+    if not (IsCoordinate(c) and IsCoordinate(map) and IsCoordinate(px) and IsCoordinate(py)
+            and IsCoordinate(north) and IsCoordinate(west)) then
+        return false
+    end
+    local wx, wy = px + north, py + west
+    local routing = NS.State.routing
+    local pending, active = routing.pendingManualAuthority, routing.manualAuthority
+    local record = pending or active
+    local point = record and record._polestarMinimapClick
+    local nearby = IsCoordinate(radius) and math.max(0, radius) * 0.08 or 0
+    if point and point.c == c and (wx - point.x) ^ 2 + (wy - point.y) ^ 2 <= nearby ^ 2 then
+        if pending then
+            NS.CancelPendingManualRoute("polestar_minimap_removed")
+            NS.RecomputeCarrier()
+        else
+            NS.ClearManualRoute("explicit")
+        end
+        return true
+    end
+    local x, y = r.Compat.WorldToMap(c, wx, wy, map)
+    if not (IsCoordinate(x) and IsCoordinate(y)) then return false end
+    map, x, y = r.Nav.journey.ZonePoint(map, x, y)
+    if not (IsCoordinate(map) and IsCoordinate(x) and IsCoordinate(y)) or map <= 0
+        or not (x >= 0 and x <= 100 and y >= 0 and y <= 100) then
+        return false
+    end
+    x, y = x / 100, y / 100
+    local identity = NS.BuildManualIdentity(map, x, y)
+    local meta = NS.BuildRouteMeta(identity, { sourceAddon = "polestar", queueSourceType = "transient_source" })
+    local zone = r.Compat.GetMapName and r.Compat.GetMapName(map) or "Minimap"
+    return NS.RequestManualRoute(map, x, y, ("%s %.1f, %.1f"):format(zone or "Minimap", x * 100, y * 100), meta,
+        { polestarMinimapClick = { c = c, x = wx, y = wy }, strictRouteSuccess = true })
+end
+
 -- ============================================================
 -- Provider hooks
 -- ============================================================
@@ -238,6 +282,18 @@ function Native.InstallPolestar(r, getOption)
     if polestar and polestar.addon == r then return end
     if not (r.Nav and r.Nav.journey and type(r.Nav.journey.OnMapClick) == "function") then return end
     polestar = { addon = r, enabled = function() return getOption("nav.mapPlan") end }
+    local journey = r.Nav.journey
+    local minimap = journey.OnMinimapClick
+    if type(minimap) == "function" and type(journey.ZonePoint) == "function" and r.Compat then
+        journey.OnMinimapClick = function(north, west, radius)
+            if NS.IsRoutingEnabled() and getOption("nav.followBlizzard") and IsControlKeyDown()
+                and not IsShiftKeyDown() and not IsAltKeyDown() then
+                if CombatLocked() then return false end
+                return RoutePolestarMinimap(r, north, west, radius)
+            end
+            return minimap(north, west, radius)
+        end
+    end
     if type(r.Nav.RegisterModule) == "function" then r.Nav.RegisterModule({ OnTarget = Native.Changed }) end
 end
 
