@@ -21,6 +21,10 @@ local DEFAULT_GUIDE_TRACKER_VIEWER_TEXT_COLOR = CopyOverlayColor(C.WORLD_OVERLAY
     [C.WORLD_OVERLAY_COLOR_WHITE])
 local VIEWER_APPEARANCE_DEFAULTS = {
     CustomTextSizes = false,
+    HeaderBackground = "tracker",
+    TextFont = "default",
+    TextOutline = "default",
+    TextShadow = "default",
     TextColorMode = C.WORLD_OVERLAY_COLOR_AUTO,
     TextCustomColor = DEFAULT_GUIDE_TRACKER_VIEWER_TEXT_COLOR,
     ProgressStyle = "rounded",

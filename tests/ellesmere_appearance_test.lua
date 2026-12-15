@@ -308,7 +308,7 @@ ui.Widgets = {
         if text == "Open AWP Settings" then
             assert(not openSettings); openSettings = onClick
         else
-            assert(text:match("^Open .+ Viewer text settings$") and type(onClick) == "function")
+            assert(text:match("^Open .+ Viewer appearance settings$") and type(onClick) == "function")
         end
         return nil, 50
     end,

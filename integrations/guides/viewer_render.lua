@@ -348,10 +348,8 @@ function Render.AddObjective(block, lineIndex, row)
     end
     -- Heading fonts can differ in height. Measure after applying the role,
     -- including when a pooled heading becomes a normal objective again.
-    local reflowSize = NS.GetGuideTrackerViewerTextSize
-        and
-        NS.GetGuideTrackerViewerTextSize(key,
-            row.role == "heading" and "heading" or row.kind == "tip" and "tip" or "body") ~= nil
+    local appearance = NS.Internal.Appearance
+    local reflowSize = line and appearance and appearance.HasFontOverride and appearance.HasFontOverride(line.Text)
     if fullHeight or reflowRole or reflowSize then
         Render.ForceFullHeightWrap(line, block, row.text, reflowRole or reflowSize, fullHeight)
     end

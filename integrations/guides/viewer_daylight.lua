@@ -37,6 +37,30 @@ local function GetQuestsModule(dui)
     if dui and type(dui.GetModule) == "function" then return dui:GetModule("Quests") end
 end
 
+local fontSample, viewerStyleChanged
+function Host.ReadViewerStyle()
+    local dui = GetDaylight()
+    local mod = GetQuestsModule(dui)
+    local sizes = mod and mod.db and mod.db.sizes
+    local media = mod and mod.ns and mod.ns.MEDIA
+    local style = dui and dui.Style
+    if not sizes or not media or not style or not style.Text or not style.SetTextSize then return end
+    if not fontSample then
+        local root = CreateFrame("Frame")
+        root:Hide()
+        fontSample = style.Text(root, 12, nil, media.font)
+    end
+    local fonts = {}
+    for role, size in pairs({ toolbar = sizes.header, heading = sizes.title, body = sizes.objective,
+        tip = sizes.objective, progress = sizes.header }) do
+        style.SetTextSize(fontSample, size)
+        fonts[role] = Common.HeaderStyle.ReadFont(fontSample)
+    end
+    return { fonts = fonts }
+end
+
+function Host.WatchViewerStyle(changed) viewerStyleChanged = changed end
+
 function Host.BlocksBlizzardDocking()
     local dui = GetDaylight()
     return dui ~= nil and dui.questsOwnTracker == true
@@ -415,8 +439,16 @@ local function InstallReadyEvents()
         loginPending = nil
         RefreshHost()
     end)
-    api.On("StyleChanged", RefreshHost)
-    api.On("SettingChanged", function(scope) if scope == "Quests" then RefreshHost() end end)
+    api.On("StyleChanged", function()
+        RefreshHost()
+        if viewerStyleChanged then viewerStyleChanged() end
+    end)
+    api.On("SettingChanged", function(scope)
+        if scope == "Quests" then
+            RefreshHost()
+            if viewerStyleChanged then viewerStyleChanged() end
+        end
+    end)
 end
 
 if NS.IsWoWForever and NS.IsWoWForever() and CreateFrame then

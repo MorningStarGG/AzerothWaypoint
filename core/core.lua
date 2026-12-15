@@ -144,6 +144,10 @@ C.GUIDE_VIEWER_TEXT_SIZES = {
     { key = "tipSize",      suffix = "TipSize",      role = "tip",      label = "Notes / Context Text Size", default = 12, min = 8,  max = 22 },
     { key = "progressSize", suffix = "ProgressSize", role = "progress", label = "Progress Text Size",        default = 11, min = 8,  max = 14 },
 }
+C.GUIDE_VIEWER_HEADER_BACKGROUNDS = { tracker = true, transparent = true, framed = true }
+C.GUIDE_VIEWER_TEXT_STYLES = { tracker = true, default = true, custom = true }
+C.GUIDE_VIEWER_TEXT_OUTLINES = { default = true, none = true, thin = true, thick = true }
+C.GUIDE_VIEWER_TEXT_SHADOWS = { default = true, on = true, off = true }
 
 C.GUIDE_PROVIDERS = {
     { key = "zygor",         label = "Zygor",         title = "Zygor Guides",           suffix = "Zygor",         module = "AwpZygorTrackerModule",         order = 2 },

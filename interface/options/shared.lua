@@ -282,6 +282,31 @@ local function CreateGuideTrackerViewerProgressStyleOptions()
     return container:GetData()
 end
 
+local function ViewerChoices(...)
+    local options = CreateControlTextContainer()
+    for index = 1, select("#", ...), 2 do
+        local value, label = select(index, ...)
+        options:Add(value, label)
+    end
+    return options:GetData()
+end
+
+function M.CreateViewerHeaderOptions()
+    return ViewerChoices("tracker", "Match Tracker", "transparent", "Transparent", "framed", "Framed")
+end
+
+function M.CreateViewerTextStyleOptions()
+    return ViewerChoices("tracker", "Match Tracker", "default", "Default", "custom", "Custom")
+end
+
+function M.CreateViewerOutlineOptions()
+    return ViewerChoices("default", "Default outline", "none", "None", "thin", "Thin", "thick", "Thick")
+end
+
+function M.CreateViewerShadowOptions()
+    return ViewerChoices("default", "Default shadow", "on", "On", "off", "Off")
+end
+
 local function CreateGuideStepChatStickySummaryOptions()
     local container = CreateControlTextContainer()
     container:Add(C.ZYGOR_STEP_CHAT_STICKY_NONE, "Disabled")

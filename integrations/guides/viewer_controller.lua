@@ -108,6 +108,7 @@ function Common.CreateViewerController(config)
             return false
         end
         self.manager, self.container = manager, parent
+        if Common.HeaderStyle and Common.HeaderStyle.SetHost then Common.HeaderStyle.SetHost(frame, HostKey()) end
         frame:Show()
         local proxy = Common.CombatProxy
         if proxy then

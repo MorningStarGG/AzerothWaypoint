@@ -33,6 +33,64 @@ end
 
 function Host.GetRoot() return rawget(_G, "EUI_CustomQuestTracker") end
 
+local function StyleAPI()
+    local ui = rawget(_G, "EllesmereUI")
+    return ui, ui and ui._ModuleNS and ui._ModuleNS.EllesmereUIQuestTracker
+end
+
+function Host.ReadViewerStyle()
+    local ui, eqt = StyleAPI()
+    local style = { transparent = true }
+    if not eqt or not eqt.Cfg then return style end
+    if eqt.Cfg("showTopLine") ~= false and eqt.GetLineRGB and eqt.GetLineAlpha then
+        local r, g, b = eqt.GetLineRGB()
+        style.divider = {
+            r = r,
+            g = g,
+            b = b,
+            a = eqt.GetLineAlpha(),
+            edge = eqt.Cfg("topLinePos") == "below" and "BOTTOM" or "TOP"
+        }
+    end
+    if eqt.GetFont and ui.GetFontOutlineFlag and ui.GetFontUseShadow then
+        local file, flags = eqt.GetFont(), ui.GetFontOutlineFlag("questTracker")
+        local shadow = ui.GetFontUseShadow("questTracker") and 1 or 0
+        local function Font(size)
+            return {
+                active = true,
+                viewerShadow = true,
+                file = file,
+                size = size,
+                flags = flags or "",
+                sr = 0,
+                sg = 0,
+                sb = 0,
+                sa = shadow,
+                sx = shadow,
+                sy = -shadow
+            }
+        end
+        local objective = Font(eqt.Cfg("objectiveFontSize") or 10)
+        style.fonts = {
+            toolbar = Font(eqt.Cfg("headerFontSize") or 13),
+            heading = Font(eqt.Cfg("titleFontSize") or 12),
+            body = objective,
+            tip = objective,
+            progress = objective,
+        }
+    end
+    return style
+end
+
+function Host.WatchViewerStyle(changed)
+    local _, eqt = StyleAPI()
+    if not eqt or not hooksecurefunc then return end
+    for _, method in ipairs({ "RefreshFonts", "ApplyBackground" }) do
+        if type(eqt[method]) == "function" then hooksecurefunc(eqt, method, changed) end
+    end
+    if type(rawget(_G, "_EQT_RefreshAll")) == "function" then hooksecurefunc("_EQT_RefreshAll", changed) end
+end
+
 local function Config(s, key, default)
     local value = s.eqt.Cfg(key)
     if value == nil then return default end

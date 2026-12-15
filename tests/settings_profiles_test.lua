@@ -532,14 +532,22 @@ print(
     "Settings profiles preserve runtime data, restore assignments, and support full and selective imports across clients")
 for _, client in ipairs({ "retail", "forever" }) do
     local profiles, namespace = Boot(client, {}, {})
-    namespace.SetGuideTrackerViewerProviderSetting("zygor", "customTextSizes", true)
+    namespace.SetGuideTrackerViewerProviderSetting("zygor", "textStyle", "custom")
+    namespace.SetGuideTrackerViewerProviderSetting("zygor", "headerBackground", "transparent")
+    namespace.SetGuideTrackerViewerProviderSetting("zygor", "textFont", "stock:unit")
+    namespace.SetGuideTrackerViewerProviderSetting("zygor", "textOutline", "thick")
+    namespace.SetGuideTrackerViewerProviderSetting("zygor", "textShadow", "off")
     namespace.SetGuideTrackerViewerProviderSetting("zygor", "headingSize", 19)
     namespace.SetGuideTrackerViewerProviderSetting("zygor", "bodySize", 23)
     namespace.SetGuideTrackerViewerProviderSetting("zygor", "tipSize", 18)
     namespace.SetGuideTrackerViewerProviderSetting("zygor", "progressSize", 14)
     namespace.SetGuideTrackerViewerProviderSetting("zygor", "textColorMode", "theme")
     local decoded = assert(profiles.Decode(assert(profiles.Export("default"))))
-    assert(decoded.settings.guideTrackerViewerZygorCustomTextSizes and
+    assert(decoded.settings.guideTrackerViewerZygorTextStyle == "custom"
+        and decoded.settings.guideTrackerViewerZygorHeaderBackground == "transparent"
+        and decoded.settings.guideTrackerViewerZygorTextFont == "stock:unit"
+        and decoded.settings.guideTrackerViewerZygorTextOutline == "thick"
+        and decoded.settings.guideTrackerViewerZygorTextShadow == "off" and
         decoded.settings.guideTrackerViewerZygorBodySize == 23
         and decoded.settings.guideTrackerViewerZygorTextColorMode == "theme")
     local imported = assert(profiles.SaveImport(decoded, "Viewer typography", nil, { guides = true }))
@@ -547,6 +555,16 @@ for _, client in ipairs({ "retail", "forever" }) do
     local empty = assert(profiles.Decode(ImportString({})))
     assert(empty.settings.guideTrackerViewerZygorBodySize == 13 and
         not empty.settings.guideTrackerViewerZygorCustomTextSizes)
+    local _, previous = Boot(client, {
+        guideTrackerViewerZygorCustomTextSizes = true,
+        guideTrackerViewerZygorBodySize = 21
+    }, {})
+    local settings = previous.GetGuideTrackerViewerProviderSettings("zygor")
+    assert(settings.textStyle == "custom" and settings.bodySize == 21)
+    previous.SetGuideTrackerViewerProviderSetting("zygor", "textStyle", "tracker")
+    assert(not previous.GetGuideTrackerViewerTextSize("zygor", "body"))
+    previous.SetGuideTrackerViewerProviderSetting("zygor", "textStyle", "custom")
+    assert(previous.GetGuideTrackerViewerTextSize("zygor", "body") == 21)
 end
 print("Viewer sizes and Theme selection round-trip through selective guide imports on both clients")
 

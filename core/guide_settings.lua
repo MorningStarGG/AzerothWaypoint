@@ -94,6 +94,11 @@ local viewerSettingsFields = { "guideTrackerViewerDockMode", "guideTrackerViewer
 -- Each Viewer preference has one saved field used for reads, writes and cache checks.
 local providerSettingSuffixes = {
     customTextSizes = "CustomTextSizes",
+    headerBackground = "HeaderBackground",
+    textStyle = "TextStyle",
+    textFont = "TextFont",
+    textOutline = "TextOutline",
+    textShadow = "TextShadow",
     enabled = "Enabled",
     hideNative = "HideNative",
     showBanner = "ShowBanner",
@@ -116,6 +121,12 @@ local providerSettingSuffixes = {
 local fieldsByProvider = {}
 local viewerTextSizes = {}
 local viewerTextSizeRoles = {}
+local viewerStyleChoices = {
+    headerBackground = C.GUIDE_VIEWER_HEADER_BACKGROUNDS,
+    textStyle = C.GUIDE_VIEWER_TEXT_STYLES,
+    textOutline = C.GUIDE_VIEWER_TEXT_OUTLINES,
+    textShadow = C.GUIDE_VIEWER_TEXT_SHADOWS,
+}
 for _, size in ipairs(C.GUIDE_VIEWER_TEXT_SIZES) do
     providerSettingSuffixes[size.key] = size.suffix
     viewerTextSizes[size.key] = size
@@ -124,6 +135,15 @@ end
 local function NormalizeTextSize(value, definition)
     if type(value) ~= "number" or value ~= value then return definition.default end
     return math.max(definition.min, math.min(definition.max, math.floor(value + 0.5)))
+end
+
+local function StyleChoice(key, value, fallback)
+    return type(value) == "string" and viewerStyleChoices[key][value] and value or fallback
+end
+
+local function FontChoice(value)
+    return type(value) == "string" and #value > 0 and #value <= 120 and not value:find("[%c|]")
+        and value or "default"
 end
 local function NormalizeVisibleTasks(value)
     if type(value) ~= "number" or value ~= value or value == math.huge or value == -math.huge
@@ -392,13 +412,22 @@ function NS.GetGuideTrackerViewerProviderSettings(providerKey)
         db[keys.textCustomColor])
     db[keys.chatTextCustomColor] = NormalizeOverlayColor(GUIDE_TRACKER_VIEWER_TEXT_COLOR_DEF,
         db[keys.chatTextCustomColor])
+    -- Old profiles have the size flag but no text style. Preserve the four
+    -- values by selecting Custom only when that old flag was enabled.
+    local textStyle = StyleChoice("textStyle", db[keys.textStyle],
+        db[keys.customTextSizes] == true and "custom" or "tracker")
     local settings = {
         progressStyle = NormalizeGuideTrackerViewerProgressStyle(db[keys.progressStyle]),
         hideGuideTitle = db[keys.hideGuideTitle] == true,
         hideProviderName = db[keys.hideProviderName] == true,
         compactActiveIndicator = db[keys.compactActiveIndicator] ~= false,
         textColorMode = NormalizeGuideTrackerViewerTextColorMode(db[keys.textColorMode], true),
-        customTextSizes = db[keys.customTextSizes] == true,
+        headerBackground = StyleChoice("headerBackground", db[keys.headerBackground], "tracker"),
+        textStyle = textStyle,
+        textFont = FontChoice(db[keys.textFont]),
+        textOutline = StyleChoice("textOutline", db[keys.textOutline], "default"),
+        textShadow = StyleChoice("textShadow", db[keys.textShadow], "default"),
+        customTextSizes = textStyle == "custom",
         textCustomColor = db[keys.textCustomColor],
         ellesmereStyle = NS.Internal.Ellesmere and NS.Internal.Ellesmere.GetSettings(fields.surface) or nil,
         daylightStyle = NS.Internal.Daylight and NS.Internal.Daylight.GetSettings(fields.surface) or nil,
@@ -433,7 +462,7 @@ end
 -- ============================================================
 
 function NS.GetGuideTrackerViewerTextSize(providerKey, role)
-    local key = viewerTextSizeRoles[role]
+    local key = viewerTextSizeRoles[role == "toolbar" and "heading" or role]
     if not key then return end
     local settings = NS.GetGuideTrackerViewerProviderSettings(providerKey)
     if settings.customTextSizes then return settings[key] end
@@ -545,6 +574,15 @@ function NS.SetGuideTrackerViewerProviderSetting(providerKey, key, value)
         value = value == true
     elseif viewerTextSizes[key] then
         value = NormalizeTextSize(value, viewerTextSizes[key])
+    elseif viewerStyleChoices[key] then
+        value = StyleChoice(key, value)
+        if not value then return false end
+    elseif key == "textFont" then
+        value = FontChoice(value)
+    elseif key == "customTextSizes" then
+        local db = NS.GetDB()
+        db[fields.bySetting.textStyle] = value and "custom" or "tracker"
+        value = value == true
     elseif key == "textColorMode" or key == "chatTextColorMode" then
         value = NormalizeGuideTrackerViewerTextColorMode(value, key == "textColorMode")
     elseif key == "textCustomColor" or key == "chatTextCustomColor" then

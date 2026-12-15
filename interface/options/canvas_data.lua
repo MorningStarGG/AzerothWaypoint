@@ -269,7 +269,7 @@ local SettingDescription = {
     "Show coordinates on the Pinpoint plaque when no other destination details are available.",
     ["Hide Step Backgrounds Until Mouseover"] =
     "Hide step backgrounds, or both backgrounds and goal line colors, until you move the mouse over the compacted guide window.",
-    ["Viewer Text Size"] = "Adjust this part of the guide's text. Turn on Use custom Viewer text sizes to apply it.",
+    ["Viewer Text Size"] = "Adjust this part of the guide's text when Text Style is set to Custom.",
     ["Enable Guide Action Panel"] =
     "Show a movable panel for the current step's actions. Keep the guide addon's action features enabled. Prepared item and spell actions can remain usable in combat. Guide-specific helpers may need to wait until combat ends.",
     ["Show Actions Beside Steps"] =
@@ -392,7 +392,7 @@ Data.OPTION_PREVIEWS = {
         image = MEDIA_HELP .. "TrackerRoundedBorder.tga",
         desc = "Choose a square or rounded progress bar, or hide it.",
     },
-    ["Tracker Viewer Text"] = {
+    ["Text Colors"] = {
         image = MEDIA_HELP .. "TrackerAutoColor.tga",
         desc =
         "Auto uses consistent contextual colors across guides, even with UI text-color matching enabled. Choose UI colors to use your selected UI style's text colors when available, or a preset or Custom for one fixed color.",
@@ -533,7 +533,7 @@ Data.OPTION_VALUE_PREVIEWS = {
             desc = "Hides the progress bar.",
         },
     },
-    ["Tracker Viewer Text"] = {
+    ["Text Colors"] = {
         [C.WORLD_OVERLAY_COLOR_AUTO] = {
             image = MEDIA_HELP .. "TrackerAutoColor.tga",
             desc =
@@ -711,7 +711,7 @@ local sharedGuideOptions = {
     {
         id = "textColorMode",
         page = "viewer",
-        label = "Tracker Viewer Text",
+        label = "Text Colors",
         desc =
         "Auto uses consistent contextual colors across guides, even with UI text-color matching enabled. Choose UI colors to use your selected UI style's text colors when available, or a preset or Custom for one fixed color.",
         tags =
@@ -720,13 +720,43 @@ local sharedGuideOptions = {
         zygorUpdated = "5.0.0"
     },
     {
-        id = "customTextSizes",
+        id = "headerBackground",
         page = "viewer",
-        label = "Use custom Viewer text sizes",
+        label = "Header Background",
+        desc = "Match the docked tracker, use a transparent header, or show a framed background behind the controls.",
+        tags = "tracker toolbar header border background transparent frame divider"
+    },
+    {
+        id = "textStyle",
+        page = "viewer",
+        label = "Text Style",
         desc =
-        "Set heading, goal, notes/context and progress text sizes independently for this guide. Turn off to use inherited tracker or UI sizes. Font, outline and shadow stay the same.",
-        tags =
-        "font text size scale heading goal body notes context progress readability typography inherited override custom slider UI style"
+        "Match the docked tracker's font and sizes, use the selected UI Style's defaults, or customize the font, outline, shadow and sizes.",
+        tags = "font text size scale heading goal body notes context progress typography inherited custom outline shadow"
+    },
+    {
+        id = "textFont",
+        page = "viewer",
+        label = "Viewer Font",
+        desc = "Choose the font used by this guide in Custom text style.",
+        tags = "font family typography",
+        setting = "Text Style"
+    },
+    {
+        id = "textOutline",
+        page = "viewer",
+        label = "Viewer Text Outline",
+        desc = "Choose an outline for this guide in Custom text style.",
+        tags = "font outline typography",
+        setting = "Text Style"
+    },
+    {
+        id = "textShadow",
+        page = "viewer",
+        label = "Viewer Text Shadow",
+        desc = "Choose a shadow for this guide in Custom text style.",
+        tags = "font shadow typography",
+        setting = "Text Style"
     },
     {
         id = "ktHeaderTexture",
@@ -992,6 +1022,7 @@ function Data.GetOptions()
                     label = size.label,
                     desc =
                         SettingDescription["Viewer Text Size"],
+                    setting = "Text Style",
                     tags = definition.key .. " tracker viewer font text size heading goal body notes context progress"
                 }
             end
@@ -1002,6 +1033,7 @@ function Data.GetOptions()
                     page = option.page,
                     label = option.label,
                     desc = option.desc,
+                    setting = option.setting,
                     tags = definition.key .. " " .. option.tags,
                     requiresKaliel = option.requiresKaliel,
                     added = zygor and option.zygorAdded or "5.0.0",

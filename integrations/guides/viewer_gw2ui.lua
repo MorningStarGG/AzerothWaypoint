@@ -25,6 +25,61 @@ end
 
 function Host.GetRoot() return rawget(_G, "GwQuestTracker") end
 
+local fontSamples
+function Host.ReadViewerStyle()
+    local gw = GetGW()
+    local sizes = gw and gw.Enum and gw.Enum.TextSizeType
+    if not sizes or not gw.IsObjectivesTrackerCompactMode then return { transparent = true } end
+    if not fontSamples then
+        local root = CreateFrame("Frame")
+        root:Hide()
+        fontSamples = {}
+        for _, role in ipairs({ "toolbar", "heading", "body", "tip", "progress" }) do
+            fontSamples[role] = root:CreateFontString(nil, "OVERLAY")
+        end
+    end
+    if not fontSamples.toolbar.GwSetFontTemplate then return { transparent = true } end
+    local compact = gw.IsObjectivesTrackerCompactMode()
+    local normal, small = sizes.Normal, sizes.Small
+    local bodyFile, headingFile
+    if gw.GetFontFamilies then bodyFile, headingFile = gw.GetFontFamilies() end
+    if not bodyFile or bodyFile == "" then bodyFile = UNIT_NAME_FONT end
+    if not headingFile or headingFile == "" then headingFile = DAMAGE_TEXT_FONT end
+    local fonts = {}
+    for role, sample in pairs(fontSamples) do
+        local isHeading = role == "toolbar" or role == "heading"
+        local size = role == "toolbar" and (compact and normal or sizes.Header)
+            or (role == "heading" or role == "body") and (compact and small or normal) or small
+        sample:SetShadowColor(0, 0, 0, 0)
+        sample:SetShadowOffset(0, 0)
+        sample:GwSetFontTemplate(isHeading and headingFile or bodyFile, size,
+            role == "toolbar" and "SHADOW" or nil, nil, true)
+        fonts[role] = Common.HeaderStyle.ReadFont(sample)
+    end
+    return { fonts = fonts, transparent = true }
+end
+
+function Host.WatchViewerStyle(changed)
+    local gw = GetGW()
+    if not gw or not hooksecurefunc then return end
+    if type(gw.UpdateFontSettings) == "function" then hooksecurefunc(gw, "UpdateFontSettings", changed) end
+    if type(gw.RefreshObjectivesTrackerLayout) == "function" and gw.IsObjectivesTrackerCompactMode then
+        local compact = gw.IsObjectivesTrackerCompactMode()
+        hooksecurefunc(gw, "RefreshObjectivesTrackerLayout", function()
+            local nextCompact = gw.IsObjectivesTrackerCompactMode()
+            if compact == nextCompact then return end
+            compact = nextCompact
+            changed()
+        end)
+    end
+    local db = gw.globalSettings
+    if db and type(db.RegisterCallback) == "function" then
+        for _, event in ipairs({ "OnProfileChanged", "OnProfileCopied", "OnProfileReset" }) do
+            db.RegisterCallback(Host, event, changed)
+        end
+    end
+end
+
 function Host.IsSelected()
     local gw = GetGW()
     if not gw then return false end

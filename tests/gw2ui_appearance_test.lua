@@ -14,7 +14,18 @@ local gw = {
     settings = { fonts = { outline = "NONE", size = { normal = 14, header = 16, small = 12 } } },
     Enum = { TextSizeType = { Normal = 1, Header = 2, Small = 3, BigHeader = 4 } },
     texts = {},
-    globalSettings = { RegisterCallback = function(_, event, callback) profileCallbacks[event] = callback end },
+    globalSettings = {
+        RegisterCallback = function(_, event, callback)
+            local previous = profileCallbacks[event]
+            if previous then
+                profileCallbacks[event] = function()
+                    previous(); callback()
+                end
+            else
+                profileCallbacks[event] = callback
+            end
+        end
+    },
     BackdropTemplates = { DefaultWithSmallBorder = {}, OnlyBorder = {}, ColorableBorderOnly = {} },
     Colors = {
         Accent = Color(0.6, 0.4, 0.8),
@@ -45,6 +56,9 @@ local gw = {
 local head = "GWHeading.ttf"
 gw.GetFontFamilies = function() return "GWBody.ttf", head end
 gw.UpdateFontSettings = function() end
+local compact = false
+gw.IsObjectivesTrackerCompactMode = function() return compact end
+gw.RefreshObjectivesTrackerLayout = function() end
 _G.DAMAGE_TEXT_FONT, _G.UNIT_NAME_FONT, _G.GENERAL = head, "GWBody.ttf", "General"
 _G.GW2_ADDON = gw
 _G.hooksecurefunc = function(object, key, hook)
@@ -172,7 +186,7 @@ if gw.isModern then
     function Frame:SetFontObject(font)
         assert(not self.logical, "Native font objects must not be assigned to logical AWP controls")
         setFontObject(self, font)
-        if type(font) == "table" then
+        if type(font) == "table" and font.GetFontObjectForAlphabet then
             local roman = font:GetFontObjectForAlphabet("roman")
             self:SetFont(roman:GetFont())
             self:SetShadowColor(roman:GetShadowColor())
@@ -252,7 +266,7 @@ end
 assert(fontOptions and fontOptions.optionsList[1] == "general" and fontOptions.optionNames[2] == "Alternate")
 fontOptions.setter("Alternate"); f.Flush()
 assert(provider.GetSettings("guide.zygor").fontKey == "Alternate" and
-provider.GetSettings("guide.dugi").fontKey == "general")
+    provider.GetSettings("guide.dugi").fontKey == "general")
 fontOptions.setter(fontOptions.getDefault()); f.Flush()
 
 local root = f.Frame(UIParent)
@@ -359,13 +373,20 @@ queueUI.UpdateSectionAppearance(section, true, Toggle)
 assert(disclosure:IsShown() and headerArt.root:IsVisible() and #f.frames == frameCount)
 assert(headerRecord.currentState == headerArt)
 
+ns.Internal.GuideTrackerViewer.CustomHost = {}
+assert(loadfile("integrations/guides/viewer_gw2ui.lua"))()
 assert(loadfile("integrations/guides/viewer_header_style.lua"))()
 local headerStyle = ns.Internal.GuideTrackerViewer.HeaderStyle
 local module = f.Frame(UIParent)
 module._awpGuideProvider = "zygor"
+module.usedBlocks = {}
+local dirty = 0
+module.MarkDirty = function() dirty = dirty + 1 end
 module.IsCollapsed = function(self) return self.collapsed end
 module.Header = f.Frame(module)
 module.Header.Text = f.Frame(module.Header)
+module.Header.Background = f.Frame(module.Header)
+module.Header.Background:SetAlpha(.7)
 module.Header.MinimizeButton = f.Frame(module.Header)
 function module.Header:SetCollapsed(collapsed) module.collapsed = collapsed end
 
@@ -377,7 +398,94 @@ minimize:SetScript("OnClick", click)
 local settingsButton = f.Frame(module.Header)
 settingsButton:SetNormalTexture("Blizzard-settings")
 module._awpControls = { settingsBtn = settingsButton }
-headerStyle.ApplyAppearance(module)
+local viewerSettings = { headerBackground = "tracker", textStyle = "tracker", textColorMode = "auto" }
+local originalViewer = ns.GetGuideTrackerViewerProviderSettings
+ns.GetGuideTrackerViewerProviderSettings = function() return viewerSettings end
+headerStyle.SetHost(module, "gw2ui")
+local guideText = f.Frame(module)
+guideText:SetFont("Native.ttf", 15, "THICKOUTLINE")
+local nativeFontObject = {}
+guideText:SetFontObject(nativeFontObject)
+local createdShadowFonts = 0
+local originalCreateFont = CreateFont
+_G.CreateFont = function()
+    createdShadowFonts = createdShadowFonts + 1
+    return f.Frame()
+end
+local function BodyFont()
+    appearance.Text(guideText, "guide.zygor", nil, nil, "body")
+    return select(2, guideText:GetFont())
+end
+assert(module.Header.Background:GetAlpha() == 0 and not appearance.visuals[module.Header].holder)
+assert(select(2, module.Header.Text:GetFont()) == 16 and BodyFont() == 14)
+local beforeFrames = #f.frames
+for _ = 1, 20 do gw.RefreshObjectivesTrackerLayout() end
+f.Flush()
+assert(dirty == 0 and #f.frames == beforeFrames, "Unrelated tracker layouts woke typography")
+compact = true
+for _ = 1, 20 do gw.RefreshObjectivesTrackerLayout() end
+f.Flush()
+assert(dirty == 1 and #f.frames == beforeFrames and BodyFont() == 12)
+assert(select(2, module.Header.Text:GetFont()) == 14)
+viewerSettings.headerBackground = "framed"
+headerStyle.UpdateSettings(module)
+local guideShell = appearance.visuals[module.Header].holder
+assert(guideShell:IsShown())
+viewerSettings.headerBackground = "transparent"
+headerStyle.UpdateSettings(module)
+assert(not guideShell:IsShown() and module.Header.Background:GetAlpha() == 0)
+viewerSettings.headerBackground, viewerSettings.textStyle = "tracker", "default"
+headerStyle.UpdateSettings(module)
+assert(BodyFont() == 15 and module.Header.Background:GetAlpha() == 0)
+viewerSettings.textStyle, viewerSettings.textFont = "custom", "stock:damage"
+viewerSettings.textOutline, viewerSettings.textShadow = "thick", "off"
+ns.GetGuideTrackerViewerTextSize = function(_, role) if role == "body" then return 23 end end
+headerStyle.UpdateSettings(module)
+assert(BodyFont() == 23 and guideText:GetFont() == "GWHeading.ttf" and select(3, guideText:GetFont()) == "THICKOUTLINE")
+assert(guideText:GetFontObject() ~= nativeFontObject and guideText.shadowAlpha == 0)
+local savedSize = BodyFont()
+viewerSettings.textColorMode = "theme"
+headerStyle.UpdateSettings(module)
+assert(BodyFont() == savedSize)
+viewerSettings.textStyle = "tracker"
+ns.GetGuideTrackerViewerTextSize = nil
+headerStyle.UpdateSettings(module)
+assert(BodyFont() == 12)
+viewerSettings.textStyle = "default"
+headerStyle.UpdateSettings(module)
+assert(BodyFont() == 15 and guideText:GetFontObject() == nativeFontObject)
+assert(createdShadowFonts == 1, "Equivalent Viewer shadow styles allocated multiple font objects")
+viewerSettings.textStyle = "tracker"
+headerStyle.UpdateSettings(module)
+_G.CreateFont = originalCreateFont
+if f.flavor == "forever" then
+    local nativeOptions = { topLinePos = "below", lineAlpha = .45, objectiveFontSize = 11 }
+    local eqt = {
+        Cfg = function(key) return nativeOptions[key] end,
+        GetLineRGB = function() return .2, .4, .6 end,
+        GetLineAlpha = function() return nativeOptions.lineAlpha end,
+        GetFont = function() return "EllesmereQuest.ttf" end,
+        ApplyBackground = function() end,
+        RefreshFonts = function() end,
+    }
+    _G.EllesmereUI = {
+        _ModuleNS = { EllesmereUIQuestTracker = eqt },
+        GetFontOutlineFlag = function() return "OUTLINE" end,
+        GetFontUseShadow = function() return true end,
+    }
+    ns.Internal.GuideTrackerViewer.CustomHost.PrepareModule = function() end
+    assert(loadfile("integrations/guides/viewer_ellesmere.lua"))()
+    local adapter = ns.Internal.GuideTrackerViewer.EllesmereHost
+    local divider = adapter.ReadViewerStyle().divider
+    assert(divider.edge == "BOTTOM" and divider.g == .4 and divider.a == .45)
+    assert(adapter.ReadViewerStyle().fonts.body.size == 11)
+    nativeOptions.topLinePos = "above"
+    assert(adapter.ReadViewerStyle().divider.edge == "TOP")
+    nativeOptions.showTopLine = false
+    assert(not adapter.ReadViewerStyle().divider)
+    _G.EllesmereUI = nil
+end
+ns.GetGuideTrackerViewerProviderSettings = originalViewer
 local viewerArrow = appearance.visuals[minimize].currentState.disclosure
 assert(viewerArrow.rotation == 0 and minimize:GetNormalTexture():GetAlpha() == 0)
 assert(appearance.visuals[settingsButton].currentState.iconHover and buttonSkins == 1)
@@ -403,7 +511,7 @@ assert(not headerArt.root:IsVisible() and section.bg:GetAlpha() == 0.9 and selec
 appearance.Select("gw2ui"); f.Flush()
 assert(buttonSkins == 1 and checkSkins == 1 and sliderRecord.currentState.input == input)
 assert(disclosureRecord.currentState.disclosure == queueArrow and
-appearance.visuals[minimize].currentState.disclosure == viewerArrow)
+    appearance.visuals[minimize].currentState.disclosure == viewerArrow)
 assert(headerRecord.currentState == headerArt and headerArt.root:IsVisible())
 assert(not provider.lastError)
 
@@ -420,7 +528,7 @@ f.Flush()
 assert(button.label:GetFont() == "Alternate.ttf" and select(2, button.label:GetFont()) == 17 * 1.25)
 assert(select(3, button.label:GetFont()) == "THICKOUTLINE" and button.label.shadowAlpha == 1)
 assert(nativeDropdown.nativeText:GetFont() == "Alternate.ttf" and
-select(2, nativeDropdown.nativeText:GetFont()) == 17 * 1.25)
+    select(2, nativeDropdown.nativeText:GetFont()) == 17 * 1.25)
 assert(provider.GetSettings("guide.zygor").fontKey == "general")
 provider.SetSurfaceSettings("windows.options",
     { fontKey = "general", outline = "inherit", shadow = "inherit", customSizes = false, textScale = 1 })
@@ -491,7 +599,7 @@ gw.Colors.Accent = Color(0.2, 0.7, 0.9)
 gw.Colors.SkinColors.HeaderBorder = Color(0.3, 0.4, 0.5, 0.6)
 gw.UpdateFontSettings(); f.Flush()
 assert(select(2, nativeDropdown.nativeText:GetFont()) == 15 and
-select(3, nativeDropdown.nativeText:GetFont()) == "OUTLINE")
+    select(3, nativeDropdown.nativeText:GetFont()) == "OUTLINE")
 assert(progressRecord.currentState.bar.statusColor[1] == 0.2 and headerArt.root.borderColor[4] == 0.6)
 assert(provider.counters.applied == applied + 1 and #f.frames == framesBefore)
 applied = provider.counters.applied
@@ -540,5 +648,5 @@ Frame.GwHandleDropDownBox = helper
 provider.RequestRefresh(); f.Flush()
 assert(appearance.GetEffectiveID() == "gw2ui" and not provider.lastError)
 print("GW2_UI appearance (" ..
-f.flavor .. "): native typography/helpers, filter tint, sliders, live refresh, overrides and restoration passed")
+    f.flavor .. "): native typography/helpers, filter tint, sliders, live refresh, overrides and restoration passed")
 return { f = f, a = appearance }

@@ -1078,6 +1078,22 @@ end
 local function RenderGuideTrackerViewerAppearance(providerKey)
     local opts = GetOpts()
     local function RefreshAppearance() RefreshGuideTrackerViewers(providerKey) end
+    local function RefreshTypography()
+        local viewer = NS.Internal.GuideTrackerViewer
+        local provider = NS.GetGuideTrackerViewerProvider and NS.GetGuideTrackerViewerProvider(providerKey)
+        local module = provider and provider.moduleName and rawget(_G, provider.moduleName)
+        if viewer and viewer.HeaderStyle then viewer.HeaderStyle.UpdateSettings(module) end
+    end
+    local function AddViewerChoice(key, suffix, options, rebuild)
+        local option = GuideOption[key]
+        AddDropdown(option.label, option.desc, options,
+            function() return NS.GetGuideTrackerViewerSettings(providerKey)[key] end,
+            function(value)
+                NS.SetGuideTrackerViewerProviderSetting(providerKey, key, value)
+                RefreshTypography()
+            end, suffix and ViewerDefault(providerKey, suffix) or function() return "tracker" end,
+            rebuild and "section" or nil)
+    end
     AddText("Appearance settings below apply only to this guide provider's Tracker Viewer.",
         "GameFontNormalSmall", { 0.82, 0.82, 0.82, 1 }, 0, 10)
     do
@@ -1142,6 +1158,7 @@ local function RenderGuideTrackerViewerAppearance(providerKey)
             RefreshAppearance()
         end, ViewerDefault(providerKey, "CompactActiveIndicator"))
 
+    AddViewerChoice("headerBackground", "HeaderBackground", opts.CreateViewerHeaderOptions)
     AddDropdown(GuideOption.progressStyle.label, GuideOption.progressStyle.desc,
         opts.CreateGuideTrackerViewerProgressStyleOptions,
         function()
@@ -1184,22 +1201,21 @@ local function RenderGuideTrackerViewerAppearance(providerKey)
         end
     end
     Spacer()
-    SectionHeader("Viewer Text Sizes")
-    AddToggle(GuideOption.customTextSizes.label, GuideOption.customTextSizes.desc,
-        function() return NS.GetGuideTrackerViewerSettings(providerKey).customTextSizes end,
-        function(value)
-            NS.SetGuideTrackerViewerProviderSetting(providerKey, "customTextSizes", value); RefreshAppearance()
-        end,
-        ViewerDefault(providerKey, "CustomTextSizes"), "section")
-    for _, size in ipairs(C.GUIDE_VIEWER_TEXT_SIZES) do
-        AddSlider(size.label, SettingDescription["Viewer Text Size"],
-            size.min, size.max, 1, function(value) return string.format("%d px", value) end,
-            function() return NS.GetGuideTrackerViewerSettings(providerKey)[size.key] end,
-            function(value)
-                NS.SetGuideTrackerViewerProviderSetting(providerKey, size.key, value)
-                if NS.GetGuideTrackerViewerSettings(providerKey).customTextSizes then RefreshAppearance() end
-            end,
-            ViewerDefault(providerKey, size.suffix))
+    SectionHeader("Viewer Typography")
+    AddViewerChoice("textStyle", nil, opts.CreateViewerTextStyleOptions, true)
+    if NS.GetGuideTrackerViewerSettings(providerKey).textStyle == "custom" then
+        AddViewerChoice("textFont", "TextFont", appearance.GetViewerFontChoices)
+        AddViewerChoice("textOutline", "TextOutline", opts.CreateViewerOutlineOptions)
+        AddViewerChoice("textShadow", "TextShadow", opts.CreateViewerShadowOptions)
+        for _, size in ipairs(C.GUIDE_VIEWER_TEXT_SIZES) do
+            AddSlider(size.label, SettingDescription["Viewer Text Size"],
+                size.min, size.max, 1, function(value) return string.format("%d px", value) end,
+                function() return NS.GetGuideTrackerViewerSettings(providerKey)[size.key] end,
+                function(value)
+                    NS.SetGuideTrackerViewerProviderSetting(providerKey, size.key, value)
+                    RefreshTypography()
+                end, ViewerDefault(providerKey, size.suffix))
+        end
     end
 
     if Data.HasKalielHeaderSettings() then

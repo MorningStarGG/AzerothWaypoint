@@ -28,6 +28,19 @@ local baselines = setmetatable({}, { __mode = "k" })
 local hookedRegions = setmetatable({}, { __mode = "k" })
 local headerArtKeys = { "Background", "BG", "Top", "Bottom" }
 local controlKeys = { "settingsBtn", "guideBtn", "prevBtn", "nextBtn" }
+local hostAdapters = {
+    gw2ui = Common.GW2UIHost, ellesmere = Common.EllesmereHost, daylight = Common.DaylightHost, questie = Common
+.QuestieHost,
+}
+local hostStyles, watchedHosts = {}, {}
+local fontFields = { "file", "size", "flags", "sr", "sg", "sb", "sa", "sx", "sy" }
+local fontRoles = { "toolbar", "heading", "body", "tip", "progress" }
+local customOutline = { none = "", thin = "OUTLINE", thick = "THICKOUTLINE" }
+local dividerFields = { "edge", "r", "g", "b", "a" }
+local function SameFontMetrics(left, right)
+    return left == right or left and right and left.file == right.file
+        and left.size == right.size and left.flags == right.flags
+end
 
 local KT_MODULE_CANDIDATES = {
     "KT_QuestObjectiveTracker",
@@ -186,6 +199,26 @@ local function CaptureFont(fontString)
         if okOffset and IsNumber(x) and IsNumber(y) then snapshot.shadowOffset = { x, y } end
     end
     return snapshot
+end
+
+function Style.ReadFont(sample)
+    local font = CaptureFont(sample)
+    if not font then return end
+    local r, g, b, a = unpack(font.shadowColor or {})
+    local x, y = unpack(font.shadowOffset or {})
+    return {
+        active = true,
+        viewerShadow = true,
+        file = font.file,
+        size = font.size,
+        flags = font.flags,
+        sr = r,
+        sg = g,
+        sb = b,
+        sa = a,
+        sx = x,
+        sy = y
+    }
 end
 
 local function ApplyFontSnapshot(fontString, snapshot)
@@ -476,23 +509,160 @@ local function RefreshBaseline(module)
     return true
 end
 
+-- ============================================================
+-- Tracker Viewer background and typography
+-- ============================================================
+
+local fallbackStyle = {}
+local function SameFields(left, right, keys)
+    if left == right then return true end
+    if not left or not right then return false end
+    for _, key in ipairs(keys) do
+        if left[key] ~= right[key] then return false end
+    end
+    return true
+end
+
+local function SameTrackerFonts(left, right)
+    if left == right then return true end
+    for _, role in ipairs(fontRoles) do
+        if not SameFields(left and left[role], right and right[role], fontFields) then
+            return false
+        end
+    end
+    return true
+end
+
+local dirtyHosts = {}
+local trackerRefresh = NS.Internal.Scheduling.CreateCoalescer(function()
+    if InCombatLockdown and InCombatLockdown() then
+        Appearance.deferred = true
+        return
+    end
+    Style.RefreshTrackerStyles()
+end)
+
+local function ReadTrackerStyle(id)
+    local adapter = hostAdapters[id]
+    if not adapter or not adapter.ReadViewerStyle then return fallbackStyle end
+    if InCombatLockdown and InCombatLockdown() then return hostStyles[id] or fallbackStyle end
+    if not watchedHosts[id] then
+        watchedHosts[id] = true
+        adapter.WatchViewerStyle(function()
+            dirtyHosts[id] = true
+            trackerRefresh:Request()
+        end)
+    end
+    if not hostStyles[id] or dirtyHosts[id] then
+        dirtyHosts[id] = nil
+        local ok, nextStyle = pcall(adapter.ReadViewerStyle)
+        if not ok or not nextStyle then nextStyle = fallbackStyle end
+        local previous = hostStyles[id]
+        if previous and nextStyle ~= fallbackStyle then
+            if SameTrackerFonts(previous.fonts, nextStyle.fonts) then nextStyle.fonts = previous.fonts end
+            if SameFields(previous.divider, nextStyle.divider, dividerFields) then nextStyle.divider = previous.divider end
+        end
+        if not previous or previous.fonts ~= nextStyle.fonts or previous.divider ~= nextStyle.divider
+            or previous.transparent ~= nextStyle.transparent then
+            hostStyles[id] = nextStyle
+        end
+    end
+    return hostStyles[id]
+end
+
+local function RefreshViewerStyle(module, baseline)
+    local settings = NS.GetGuideTrackerViewerProviderSettings and
+    NS.GetGuideTrackerViewerProviderSettings(module._awpGuideProvider)
+    local tracker = ReadTrackerStyle(module._awpViewerStyleHost)
+    local mode = settings and settings.headerBackground or "tracker"
+    baseline.headerMode = mode == "tracker" and (tracker.transparent and "tracker" or "inherit") or mode
+    baseline.headerDivider = tracker.divider
+    local textStyle = settings and settings.textStyle or "tracker"
+    local matched = textStyle == "tracker" and tracker.fonts or nil
+    local family = textStyle == "custom" and settings.textFont or nil
+    local outline = textStyle == "custom" and settings.textOutline or nil
+    local shadowMode = textStyle == "custom" and settings.textShadow or nil
+    baseline.viewerTracker = tracker
+    if baseline.textStyle == textStyle and baseline.viewerFonts == matched and baseline.fontFamily == family
+        and baseline.fontOutline == outline and baseline.fontShadow == shadowMode then
+        return
+    end
+    baseline.textStyle = textStyle
+    baseline.viewerFonts, baseline.fontFamily, baseline.fontOutline, baseline.fontShadow = matched, family, outline,
+        shadowMode
+    baseline.customFont = nil
+    if textStyle == "custom" then
+        local shadow = shadowMode == "on" and 1 or shadowMode == "off" and 0 or nil
+        local font = {
+            viewerShadow = true,
+            file = Appearance.GetViewerFontFile(family),
+            flags = customOutline[outline],
+            sr = shadow and 0,
+            sg = shadow and 0,
+            sb = shadow and 0,
+            sa = shadow,
+            sx = shadow,
+            sy = shadow and -shadow
+        }
+        baseline.customFont = font
+    end
+end
+
+function Style.ResolveFont(module, role, fallback)
+    local baseline = baselines[module]
+    if not baseline then return fallback end
+    return baseline.viewerFonts and baseline.viewerFonts[role] or fallback
+end
+
+function Style.GetCustomFont(module)
+    local baseline = baselines[module]
+    return baseline and baseline.customFont
+end
+
+function Style.HasTrackerTypography(module)
+    local baseline = baselines[module]
+    return baseline and (baseline.textStyle == "custom" or baseline.viewerFonts ~= nil)
+end
+
+function Style.SetHost(module, id)
+    if module._awpViewerStyleHost == id then return end
+    module._awpViewerStyleHost = id
+    Style.Refresh(module)
+end
+
+function Style.UpdateSettings(module)
+    if not module then return end
+    if InCombatLockdown and InCombatLockdown() then
+        if not Appearance then return end
+        local baseline = Style.CaptureBaseline(module)
+        if baseline then
+            baseline.pendingSettings = true
+            Appearance.deferred = true
+        end
+        return
+    end
+    Style.ApplyAppearance(module)
+    if module.MarkDirty then module:MarkDirty() end
+end
+
 function Style.ApplyAppearance(module)
     if not Appearance or not module or not module._awpGuideProvider then return end
+    local baseline = Style.CaptureBaseline(module)
+    if not baseline then return end
+    RefreshViewerStyle(module, baseline)
     local surface = "guide." .. module._awpGuideProvider
     local header = module.Header
     if header then
         Appearance.Tag(header, surface)
-        Appearance.Text(header.Text or header.HeaderText, surface, "ACCENT", "header")
-        if not Appearance.shells[header] then
-            local textures = {}
+        Appearance.Text(header.Text or header.HeaderText, surface, "ACCENT", "enabled", "toolbar")
+        if not baseline.artwork then
+            baseline.artwork = {}
             for _, key in ipairs(headerArtKeys) do
                 local region = header[key]
-                if region and region.GetAlpha then textures[#textures + 1] = region end
+                if region and region.GetAlpha then baseline.artwork[#baseline.artwork + 1] = region end
             end
-            Appearance.Shell(header, surface, textures, "header", "header")
-        else
-            Appearance.UpdateVisual(header)
         end
+        Appearance.StyleGuideHeader(header, surface, baseline.artwork, baseline.headerMode, baseline.headerDivider)
         local collapse = header.MinimizeButton
         if collapse and type(module.IsCollapsed) == "function" then
             if Appearance.visuals[collapse] then
@@ -537,9 +707,39 @@ function Style.RefreshAll()
     return refreshed
 end
 
+function Style.RefreshTrackerStyles()
+    if not next(dirtyHosts) then return end
+    for module, baseline in pairs(baselines) do
+        local id = module._awpViewerStyleHost
+        local tracker = id and ReadTrackerStyle(id)
+        if tracker and tracker ~= baseline.viewerTracker then
+            local previousFonts = baseline.viewerFonts
+            Style.ApplyAppearance(module)
+            if previousFonts ~= baseline.viewerFonts then
+                local metricChanged = false
+                for _, role in ipairs(fontRoles) do
+                    local before = previousFonts and previousFonts[role]
+                    local after = baseline.viewerFonts and baseline.viewerFonts[role]
+                    if not SameFontMetrics(before, after) then
+                        metricChanged = true; break
+                    end
+                end
+                if metricChanged and module.MarkDirty then
+                    module:MarkDirty()
+                elseif Appearance.RefreshModuleText then
+                    Appearance.RefreshModuleText(module)
+                end
+            end
+        end
+    end
+end
+
 if Appearance then
     Appearance.RegisterRefreshCallback("beforeVisuals", function()
-        for module in pairs(baselines) do RefreshBaseline(module) end
+        for module, baseline in pairs(baselines) do
+            RefreshBaseline(module)
+            RefreshViewerStyle(module, baseline)
+        end
     end)
     Appearance.RegisterRefreshCallback("afterVisuals", function()
         local registry = Common.Registry
@@ -547,8 +747,17 @@ if Appearance then
         for _, provider in pairs(registry.providers) do
             local module = provider.moduleName and rawget(_G, provider.moduleName)
             if module then
-                if Common.Controls then Common.Controls.RefreshAppearance(module) end
+                Style.ApplyAppearance(module)
                 if module.MarkDirty then module:MarkDirty() end
+            end
+        end
+    end)
+    Appearance.RegisterRefreshCallback("afterRefresh", function()
+        Style.RefreshTrackerStyles()
+        for module, baseline in pairs(baselines) do
+            if baseline.pendingSettings then
+                baseline.pendingSettings = nil
+                Style.UpdateSettings(module)
             end
         end
     end)

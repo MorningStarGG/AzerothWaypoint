@@ -83,7 +83,8 @@ for surface, cards in pairs(bySurface) do
     end
     if surface:find("guide.", 1, true) == 1 then
         assert(cards.Header and cards["Buttons and progress"] and not cards.Panel)
-        assert(#cards.Header.items == 3 and cards.Header.items[1]._awpSetting == "header")
+        assert(#cards.Header.items == 2 and cards.Header.items[1]._awpSetting == "accentSource")
+        assert(cards["Tracker Viewer appearance"] and not seen.header)
     else
         assert(not cards.Header and not cards["Buttons and progress"])
     end

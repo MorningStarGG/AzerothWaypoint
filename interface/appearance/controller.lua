@@ -250,6 +250,7 @@ local function FlushProviderRefresh()
     if previous and previous ~= selected then previous.Apply(false) end
     Appearance.provider = selected
     if selected then selected.Apply(true) end
+    if previous and not selected then Appearance.Refresh() end
     if selected and selected.lastError then effectiveID, fallbackReason = "awp", selected.lastError end
     if Appearance.FlushDeferredVisuals then Appearance.FlushDeferredVisuals() end
     Appearance.RunRefreshCallbacks("afterRefresh")
@@ -279,6 +280,35 @@ function Appearance.IsEnabled(...) return Delegate("IsEnabled", ...) or false en
 function Appearance.GetRGB(...) return Delegate("GetRGB", ...) end
 
 function Appearance.GetFont(...) return Delegate("GetFont", ...) end
+
+local function SharedFontMedia()
+    return LibStub and LibStub("LibSharedMedia-3.0", true)
+end
+
+local stockViewerFonts = {
+    { value = "stock:standard", text = "Game standard",    font = "STANDARD_TEXT_FONT" },
+    { value = "stock:unit",     text = "Game unit names",  font = "UNIT_NAME_FONT" },
+    { value = "stock:damage",   text = "Game damage text", font = "DAMAGE_TEXT_FONT" },
+}
+
+function Appearance.GetViewerFontChoices()
+    local choices = { { value = "default", text = "Default font" } }
+    for _, choice in ipairs(stockViewerFonts) do choices[#choices + 1] = choice end
+    local media = SharedFontMedia()
+    local names = media and media.List and media:List("font")
+    for _, name in ipairs(names or {}) do
+        if name ~= "default" then choices[#choices + 1] = { value = name, text = name } end
+    end
+    return choices
+end
+
+function Appearance.GetViewerFontFile(name)
+    for _, choice in ipairs(stockViewerFonts) do
+        if name == choice.value then return rawget(_G, choice.font) end
+    end
+    local media = name ~= "default" and SharedFontMedia()
+    return media and media.Fetch and media:Fetch("font", name, true) or nil
+end
 
 function Appearance.GetProgressWidth(...) return Delegate("GetProgressWidth", ...) end
 
@@ -338,13 +368,41 @@ local function FindModule(frame)
 end
 
 local EMPTY_FONT = {}
+local viewerShadowFonts, viewerShadowFontCount = {}, 0
+local function ViewerShadowFont(alpha, x, y)
+    if not CreateFont then return end
+    local byAlpha = viewerShadowFonts[alpha]
+    local byX = byAlpha and byAlpha[x]
+    local font = byX and byX[y]
+    if not font then
+        if not byAlpha then
+            byAlpha = {}; viewerShadowFonts[alpha] = byAlpha
+        end
+        if not byX then
+            byX = {}; byAlpha[x] = byX
+        end
+        viewerShadowFontCount = viewerShadowFontCount + 1
+        font = CreateFont("AWPViewerShadowFont" .. viewerShadowFontCount)
+        byX[y] = font
+        font:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 12, "")
+        font:SetShadowColor(0, 0, 0, alpha)
+        font:SetShadowOffset(x, y)
+    end
+    return font
+end
+
 local function FontChanged(text, record)
     local file, size, flags = text:GetFont()
     return file ~= record.appliedFile or size ~= record.appliedSize or flags ~= record.appliedFlags
+        or record.appliedObject ~= nil and text:GetFontObject() ~= record.appliedObject
 end
 
 local function CaptureFont(text, record)
     record.file, record.size, record.flags = text:GetFont()
+    if record.owner and text.GetFontObject then
+        local current = text:GetFontObject()
+        if not record.appliedObject or current ~= record.appliedObject then record.fontObject = current end
+    end
     if text.GetShadowColor then record.sr, record.sg, record.sb, record.sa = text:GetShadowColor() end
     if text.GetShadowOffset then record.sx, record.sy = text:GetShadowOffset() end
 end
@@ -353,9 +411,11 @@ local function RestoreFont(text, record)
     if not record.fontApplied then return end
     local r, g, b, a
     if text.GetTextColor then r, g, b, a = text:GetTextColor() end
-    -- Styling changes resolved values only, never font-object inheritance.
-    -- Reassigning an EditBox's returned Font can create a native inheritance
-    -- cycle and overflow the client stack, restore just what we changed.
+    -- Viewer shadow templates are applied only to owned FontStrings.
+    if record.appliedObject and record.fontObject and text:GetFontObject() == record.appliedObject then
+        text:SetFontObject(record.fontObject)
+    end
+    record.appliedObject = nil
     if record.file then text:SetFont(record.file, record.size, record.flags) end
     if record.sr and text.SetShadowColor then text:SetShadowColor(record.sr, record.sg, record.sb, record.sa) end
     if record.sx and text.SetShadowOffset then text:SetShadowOffset(record.sx, record.sy) end
@@ -376,23 +436,48 @@ function Appearance.ApplyText(text, record)
         -- The owning renderer applied a new baseline (for example KT restyling).
         record.fontApplied = nil
         CaptureFont(text, record)
+        if record.appliedObject and text:GetFontObject() ~= record.appliedObject then record.appliedObject = nil end
     end
     if not record.fontApplied then CaptureFont(text, record) end
-    local font = provider and provider.GetFont(record.surface, record.kind)
+    local font = provider and provider.GetFont(record.surface, record.kind == "toolbar" and "heading" or record.kind)
     local viewerKey = record.surface and record.surface:match("^guide%.(.+)$")
+    local common = NS.Internal.GuideTrackerViewer
+    local styles = record.owner and viewerKey and common and common.HeaderStyle
+    if styles and styles.ResolveFont then
+        font = styles.ResolveFont(record.owner, record.kind, font)
+    end
+    local custom = styles and styles.GetCustomFont and styles.GetCustomFont(record.owner)
     local override = record.owner and viewerKey and NS.GetGuideTrackerViewerTextSize
         and NS.GetGuideTrackerViewerTextSize(viewerKey, record.kind)
     if (font and font.active or override) and record.size then
         font = font or EMPTY_FONT
         local size = override or
             math.max(6, (font.customSizes and font.sizes[record.kind] or font.size or record.size) * (font.scale or 1))
-        local file = record.kind == "heading" and font.headingFile or font.file
-        local fileName, currentSize, flags = text:GetFont()
-        if fileName ~= (file or record.file) or currentSize ~= size or flags ~= (font.flags or record.flags) then
-            text:SetFont(file or record.file, size, font.flags or record.flags)
+        local file = (record.kind == "heading" or record.kind == "toolbar") and font.headingFile or font.file
+        local outline = custom and custom.flags or font.flags
+        local shadow = custom and custom.sa ~= nil and custom or font
+        local shadowFont
+        if record.fontObject and shadow.viewerShadow and text.SetFontObject and type(shadow.sa) == "number" then
+            shadowFont = record.shadowSource == shadow and record.shadowObject
+                or ViewerShadowFont(shadow.sa, shadow.sx or 0, shadow.sy or 0)
+            record.shadowSource, record.shadowObject = shadow, shadowFont
         end
-        if font.sr and text.SetShadowColor then text:SetShadowColor(font.sr, font.sg, font.sb, font.sa) end
-        if font.sx and text.SetShadowOffset then text:SetShadowOffset(font.sx, font.sy) end
+        if record.appliedObject ~= shadowFont then
+            if text:GetFontObject() == record.appliedObject or shadowFont then
+                local r, g, b, a = text:GetTextColor()
+                text:SetFontObject(shadowFont or record.fontObject)
+                text:SetTextColor(r, g, b, a)
+            end
+            record.appliedObject = shadowFont
+        end
+        local fileName, currentSize, flags = text:GetFont()
+        file = custom and custom.file or file or record.file
+        outline = outline or record.flags
+        if fileName ~= file or currentSize ~= size or flags ~= outline then
+            text:SetFont(file, size, outline)
+        end
+        if shadow.sr and text.SetShadowColor then text:SetShadowColor(shadow.sr, shadow.sg, shadow.sb, shadow.sa) end
+        if shadow.sx and text.SetShadowOffset then text:SetShadowOffset(shadow.sx, shadow.sy) end
         record.appliedFile, record.appliedSize, record.appliedFlags = text:GetFont()
         record.fontApplied = true
     else
@@ -416,6 +501,18 @@ function Appearance.ApplyText(text, record)
             record.colorApplied = nil
         end
     end
+end
+
+function Appearance.HasFontOverride(text)
+    local record = Appearance.texts[text]
+    return record and record.fontApplied and (record.appliedSize ~= record.size
+        or record.appliedFile ~= record.file or record.appliedFlags ~= record.flags)
+end
+
+function Appearance.RefreshModuleText(module)
+    local index = Appearance.moduleTexts[module]
+    if not index then return end
+    for text, record in pairs(index) do Appearance.ApplyText(text, record) end
 end
 
 function Appearance.Text(text, surface, role, colorFacet, kind)

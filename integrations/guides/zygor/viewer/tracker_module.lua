@@ -50,7 +50,7 @@ end
 local headerFontNormalizeScheduled
 local function NormalizeHeaderFonts()
     headerFontNormalizeScheduled = false
-    if not module then return end
+    if not module or HeaderStyle and HeaderStyle.HasTrackerTypography and HeaderStyle.HasTrackerTypography(module) then return end
 
     local headers, best, bestScore = {}, nil, nil
     local function consider(blk)
@@ -83,7 +83,10 @@ local function NormalizeHeaderFonts()
 end
 
 local function ScheduleHeaderFontNormalize()
-    if headerFontNormalizeScheduled then return end
+    if headerFontNormalizeScheduled or HeaderStyle and HeaderStyle.HasTrackerTypography
+        and HeaderStyle.HasTrackerTypography(module) then
+        return
+    end
     if type(C_Timer) ~= "table" or type(C_Timer.After) ~= "function" then
         NormalizeHeaderFonts()
         return

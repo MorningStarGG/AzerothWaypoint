@@ -44,9 +44,17 @@ local function ForwardHover(frame, record, override)
     if handler then handler(widget) end
 end
 
+local function HideHeaderArt(record)
+    if record.headerArt then record.headerArt:Hide() end
+    if record.headerOutline then
+        for _, line in ipairs(record.headerOutline) do line:Hide() end
+    end
+end
+
 local function Restore(record)
     ForwardHover(record.frame, record, false)
     if record.holder then record.holder:Hide() end
+    HideHeaderArt(record)
     local current = record.currentState
     if current then
         if current.widget then current.widget:Hide() end
@@ -102,6 +110,68 @@ local function HideArtwork(regions, savedAlpha)
         if savedAlpha[region] == nil then savedAlpha[region] = alpha end
         if alpha ~= 0 then region:SetAlpha(0) end
     end
+end
+
+-- Header chrome is separate from the buttons and progress bar it surrounds.
+local function ApplyHeaderBackdrop(frame, record, mode)
+    if record.provider then
+        Restore(record)
+        record.provider, record.holder, record.currentState = nil, nil, nil
+    end
+    if mode == "native" then
+        Restore(record); return
+    end
+    HideArtwork(record.regions, record.alpha)
+    record.applied = true
+    local divider = mode == "tracker" and record.headerDivider
+    if not divider and mode ~= "framed" then
+        HideHeaderArt(record)
+        return
+    end
+    local art = record.headerArt
+    if not art then
+        art = frame:CreateTexture(nil, "BACKGROUND", nil, -2)
+        record.headerArt = art
+    end
+    local edge = divider and divider.edge or "fill"
+    if record.headerEdge ~= edge then
+        art:ClearAllPoints()
+        if divider then
+            art:SetPoint(edge .. "LEFT")
+            art:SetPoint(edge .. "RIGHT")
+            art:SetHeight(1)
+        else
+            art:SetAllPoints()
+        end
+        record.headerEdge = edge
+    end
+    if record.paintedDivider ~= divider or record.paintedHeader ~= mode then
+        if divider then
+            art:SetColorTexture(divider.r, divider.g, divider.b, divider.a)
+        else
+            art:SetColorTexture(0.08, 0.07, 0.05, 0.86)
+        end
+        record.paintedDivider, record.paintedHeader = divider, mode
+    end
+    local outline = record.headerOutline
+    if mode == "framed" and not outline then
+        outline = {}
+        for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+            local line = frame:CreateTexture(nil, "BACKGROUND", nil, -1)
+            if side == "TOP" or side == "BOTTOM" then
+                line:SetPoint(side .. "LEFT"); line:SetPoint(side .. "RIGHT"); line:SetHeight(1)
+            else
+                line:SetPoint("TOP" .. side); line:SetPoint("BOTTOM" .. side); line:SetWidth(1)
+            end
+            line:SetColorTexture(0.47, 0.36, 0.15, 0.8)
+            outline[#outline + 1] = line
+        end
+        record.headerOutline = outline
+    end
+    if outline then
+        for _, line in ipairs(outline) do line:SetShown(mode == "framed") end
+    end
+    art:Show()
 end
 
 local function SameSliderValue(record, left, right)
@@ -187,6 +257,19 @@ function Appearance.UpdateVisual(frame)
     deferredVisuals[frame] = nil
     record.updating = true
     local provider = Appearance.provider
+    if record.headerMode then
+        local mode = record.headerMode
+        local styled = provider and provider.IsEnabled(record.surface, record.facet)
+        if mode == "inherit" then
+            mode = styled and (provider.id == "elvui" and "tracker" or "framed") or "native"
+        end
+        if mode ~= "framed" or not styled then
+            ApplyHeaderBackdrop(frame, record, mode)
+            record.updating = false
+            return
+        end
+        HideHeaderArt(record)
+    end
     if record.useNativeArt or not provider or not provider.IsEnabled(record.surface, record.facet)
         or (record.requiresDisclosureSkin and not provider.stylesDisclosure)
         or (record.kind == "sectionHeader" and not provider.stylesSectionHeaders) then
@@ -446,6 +529,24 @@ function Appearance.Shell(frame, surface, regions, facet, kind)
     end
     return Appearance.RegisterVisual(frame,
         { kind = kind or "panel", surface = surface, regions = regions, facet = facet })
+end
+
+function Appearance.StyleGuideHeader(frame, surface, regions, mode, divider)
+    local record = visuals[frame]
+    if not record then
+        return Appearance.RegisterVisual(frame, {
+            kind = "header",
+            surface = surface,
+            regions = regions,
+            facet = "enabled",
+            headerMode = mode,
+            headerDivider = divider,
+        })
+    end
+    if record.headerMode ~= mode or record.headerDivider ~= divider then
+        record.headerMode, record.headerDivider = mode, divider
+        Appearance.UpdateVisual(frame)
+    end
 end
 
 function Appearance.RestoreVisuals()

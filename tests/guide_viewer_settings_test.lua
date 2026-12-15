@@ -122,6 +122,7 @@ NS.Internal.Appearance = {
     GetProviders = function() return {} end,
     IsEnabled = function() return false end,
     GetEffectiveID = function() return "awp" end,
+    GetViewerFontChoices = function() return { { value = "default", text = "Default font" } } end,
     StyleButton = function() end,
     Text = function() end,
     RegisterVisual = function() end
@@ -133,22 +134,26 @@ for _, provider in ipairs({ "zygor", "dugi", "rxp" }) do
     entries = {}
     renderers[provider .. ".viewer"]()
     assert(not entries["Chat Step Text"] and not entries["Enable Guide Action Panel"])
-    assert(entries["Use custom Viewer text sizes"] and not entries["Use custom Viewer text sizes"].get())
-    entries["Use custom Viewer text sizes"].set(true)
+    assert(entries["Text Style"].get() == "tracker" and entries["Header Background"].get() == "tracker")
+    assert(not entries["Heading Text Size"], "Custom sizes appeared before Custom was selected")
+    entries["Header Background"].set("transparent")
+    entries["Text Style"].set("custom")
+    renderers[provider .. ".viewer"]()
+    assert(entries["Viewer Font"] and entries["Viewer Text Outline"] and entries["Viewer Text Shadow"])
     for _, size in ipairs(NS.Constants.GUIDE_VIEWER_TEXT_SIZES) do
         assert(entries[size.label] and entries[size.label].default() == size.default)
         entries[size.label].set(size.max)
         assert(NS.GetGuideTrackerViewerSettings(provider)[size.key] == size.max)
         entries[size.label].set(size.default)
     end
-    entries["Use custom Viewer text sizes"].set(false)
+    entries["Text Style"].set("tracker")
     local options = NS.Internal.Interface.options.CreateGuideTrackerViewerColorModeOptions()
     assert(options[2].value == "theme" and options[2].text == "UI colors")
     for _, option in ipairs(NS.Internal.Interface.options.CreateWorldOverlayColorModeOptions()) do
         assert(option.value ~= "theme", "Viewer-only Theme choice leaked into overlay settings")
     end
     renderers[provider .. ".chat"]()
-    for _, label in ipairs({ "Tracker Viewer Text", "Tracker Viewer Progress Bar", "Hide Guide Title", "Hide Guide Addon Name", "Compact Active Indicator", "Show Native Docking Warning Popup",
+    for _, label in ipairs({ "Text Colors", "Text Style", "Header Background", "Tracker Viewer Progress Bar", "Hide Guide Title", "Hide Guide Addon Name", "Compact Active Indicator", "Show Native Docking Warning Popup",
         "Match Kaliel Header Texture", "Match Kaliel Header Background Color", "Match Kaliel Header Font",
         "Match Kaliel Header Text/Icon Color", "Match Kaliel Header Button Color", "Chat Step Text", "Chat Sticky Summary" }) do
         expect(entries[label], provider .. " omitted " .. label)
@@ -156,8 +161,8 @@ for _, provider in ipairs({ "zygor", "dugi", "rxp" }) do
             provider .. " omitted a real schema default for " .. label)
     end
     local before = { zygor = refresh.zygor, dugi = refresh.dugi, rxp = refresh.rxp }
-    entries["Tracker Viewer Text"].set("auto")
-    entries["Tracker Viewer Text"].apply()
+    entries["Text Colors"].set("auto")
+    entries["Text Colors"].apply()
     for key, count in pairs(before) do
         expect(refresh[key] == count + (key == provider and 1 or 0),
             "Color refreshed the wrong provider: " .. provider .. " -> " .. key)
@@ -178,7 +183,7 @@ ktLoaded = false
 _G.KT_ObjectiveTrackerFrame = nil
 renderers["dugi.viewer"]()
 renderers["dugi.chat"]()
-expect(entries["Tracker Viewer Text"] and entries["Chat Step Text"], "Dugi-only settings lost color options without KT")
+expect(entries["Text Colors"] and entries["Chat Step Text"], "Dugi-only settings lost color options without KT")
 expect(not entries["Match Kaliel Header Texture"], "Kaliel-specific controls appeared without KT")
 assert(loadfile("integrations/guides/viewer_styles.lua"))()
 local styles = NS.Internal.GuideTrackerViewer.Styles
@@ -238,7 +243,7 @@ local options, markers = data.GetOptions()
 local again, sameMarkers = data.GetOptions()
 assert(providerReads == 1 and options == again and markers == sameMarkers)
 assert(markers.general["UI Style"].added == "5.0.0")
-for _, label in ipairs({ "Tracker Viewer Text", "Match Kaliel Header Texture", "Match Kaliel Header Background Color",
+for _, label in ipairs({ "Text Colors", "Text Style", "Header Background", "Match Kaliel Header Texture", "Match Kaliel Header Background Color",
     "Match Kaliel Header Font", "Match Kaliel Header Text/Icon Color", "Match Kaliel Header Button Color",
     "Chat Step Text", "Chat Sticky Summary", "Hide Guide Title", "Hide Guide Addon Name", "Compact Active Indicator" }) do
     local found = false
@@ -247,7 +252,7 @@ for _, label in ipairs({ "Tracker Viewer Text", "Match Kaliel Header Texture", "
     end
     expect(found, "Dugi search metadata omitted " .. label)
 end
-expect(data.OPTION_PREVIEWS["Tracker Viewer Text"], "Shared Viewer text lost its existing preview")
+expect(data.OPTION_PREVIEWS["Text Colors"], "Shared Viewer text lost its existing preview")
 print("Dugi option search metadata and shared preview passed")
 
 for _, definition in ipairs(NS.Constants.GUIDE_PROVIDERS) do

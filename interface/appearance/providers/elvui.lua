@@ -286,9 +286,6 @@ local function Build(owner, record)
         state.hideText = true
     elseif kind == "decoration" or kind == "scrollbar" or kind == "menuRow" then
         state.fill = root:CreateTexture(nil, "BACKGROUND"); state.fill:SetAllPoints()
-    elseif kind == "header" then
-        -- ElvUI removes the decorative native header background, AWP must not
-        -- add a box or extra section lines to its transparent header treatment.
     else
         Template(root, "Transparent")
         state.borderOnly = kind == "border"

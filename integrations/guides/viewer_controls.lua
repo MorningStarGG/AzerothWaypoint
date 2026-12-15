@@ -290,7 +290,7 @@ function API.RefreshAppearance(frame)
         Common.Styles.ApplyText(controls.counter, frame._awpGuideProvider, "progress", "progress")
         local title = frame.Header and (frame.Header.Text or frame.Header.HeaderText)
         if title and NS.Internal.Appearance then
-            NS.Internal.Appearance.Text(title, "guide." .. frame._awpGuideProvider, nil, nil, "heading")
+            NS.Internal.Appearance.Text(title, "guide." .. frame._awpGuideProvider, "ACCENT", "enabled", "toolbar")
         end
     end
     local appearance = NS.Internal.Appearance
@@ -389,8 +389,11 @@ function API.LayoutHeader(frame)
         controls.prevBtn:SetPoint("RIGHT", controls.nextBtn, "LEFT", -CONTROL_GAP, 0)
     end
     local title = header.Text or header.HeaderText
-    if noNavigation and title then
-        title:ClearAllPoints(); title:SetPoint("LEFT", header, "LEFT", HEADER_EDGE_INSET, 0); title:SetWidth(nameWidth)
+    if title and type(title.ClearAllPoints) == "function" and type(title.SetWidth) == "function" then
+        title:ClearAllPoints()
+        title:SetPoint("LEFT", header, "LEFT", HEADER_EDGE_INSET, 0)
+        title:SetWidth(nameWidth)
+        if title.SetWordWrap then title:SetWordWrap(false) end
     end
     SetWidgetShown(title, nameWidth > 0)
     local tooltipName = hideName or nameWidth == 0
@@ -444,7 +447,6 @@ function API.Create(frame, config)
     }
     local buttonSize = BUTTON_SIZE
     local progressWidth = DEFAULT_PROGRESS_WIDTH
-    local headerTextGap = 7
     controls.settingsBtn = MakeIconButton(header, "questlog-icon-setting", nil,
         config.settingsTooltip or "Settings", config.onSettings)
     controls.settingsBtn:SetSize(buttonSize, buttonSize)
@@ -562,10 +564,6 @@ function API.Create(frame, config)
     controls.prevBtn:SetSize(buttonSize, buttonSize)
 
     ApplyProgressStyle(bar, frame._awpGuideProvider)
-    local titleText = header.Text or header.HeaderText
-    if titleText and type(titleText.SetPoint) == "function" then
-        titleText:SetPoint("RIGHT", controls.prevBtn, "LEFT", -headerTextGap, 0)
-    end
     frame._awpControls = controls
     if type(header.HookScript) == "function" then
         header:HookScript("OnSizeChanged", function() API.LayoutHeader(frame) end)

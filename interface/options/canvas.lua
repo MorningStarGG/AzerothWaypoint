@@ -404,7 +404,8 @@ local function GetSearchEntries()
     for _, entry in ipairs(options) do
         local page = entry.page and entry.key .. "." .. entry.page or entry.key
         if sectionsByKey[page] or page == "release" or page == "integrations" then
-            Add(entry.key, page, nil, entry.label, entry.desc, entry.tags, nil, entry.requiresKaliel, entry.scopes)
+            Add(entry.key, page, nil, entry.label, entry.desc, entry.tags, entry.setting, entry.requiresKaliel,
+            entry.scopes)
         end
     end
     for _, section in ipairs(sections) do

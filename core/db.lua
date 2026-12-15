@@ -425,8 +425,19 @@ ProfileField("routingBackend", { kind = "string", values = VALID_ROUTING_BACKEND
 ProfileField("guideTrackerViewerQuestieRouterVisibleTasks",
     { kind = "number", min = 1, max = C.QUESTIEROUTER_VIEWER_MAX_TASKS, integer = true })
 for _, provider in ipairs(C.GUIDE_PROVIDERS) do
+    local prefix = "guideTrackerViewer" .. provider.suffix
+    ProfileField(prefix .. "HeaderBackground", { kind = "string", values = C.GUIDE_VIEWER_HEADER_BACKGROUNDS })
+    ProfileField(prefix .. "TextStyle", { kind = "string", values = C.GUIDE_VIEWER_TEXT_STYLES })
+    ProfileField(prefix .. "TextFont", {
+        kind = "string",
+        validate = function(value)
+        return #value > 0 and #value <= 120 and not value:find("[%c|]")
+        end
+    })
+    ProfileField(prefix .. "TextOutline", { kind = "string", values = C.GUIDE_VIEWER_TEXT_OUTLINES })
+    ProfileField(prefix .. "TextShadow", { kind = "string", values = C.GUIDE_VIEWER_TEXT_SHADOWS })
     for _, size in ipairs(C.GUIDE_VIEWER_TEXT_SIZES) do
-        ProfileField("guideTrackerViewer" .. provider.suffix .. size.suffix,
+        ProfileField(prefix .. size.suffix,
             { kind = "number", min = size.min, max = size.max, integer = true })
     end
 end

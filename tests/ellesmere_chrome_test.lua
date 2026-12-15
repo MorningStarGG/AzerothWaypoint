@@ -77,7 +77,7 @@ for _, modern in ipairs({ false, true }) do
     divider:SetHeight(0.8); divider:SetAlpha(1); divider:Show()
     local hiddenLine = f.Frame(header)
     hiddenLine:SetHeight(1); hiddenLine:Hide()
-    local headerRecord = a.RegisterVisual(header, { kind = "header", facet = "header" })
+    local headerRecord = a.StyleGuideHeader(header, "guide.zygor", {}, "framed")
     local headerState = headerRecord.currentState
     assert(headerState.fill and not headerState.line and not headerState.border and not headerState.mask,
         "AWP added a separator or outline to the EUI section header")
@@ -98,7 +98,8 @@ for _, modern in ipairs({ false, true }) do
         "AWP changed the host divider or revealed a hidden template line")
     a.Select("awp"); f.Flush()
     assert(close.label:GetAlpha() == 1 and close.bg:GetAlpha() == 1 and close.border:GetAlpha() == 1)
-    assert(not record.applied and not window.applied and not headerRecord.applied)
+    assert(not record.applied and not window.applied and headerRecord.headerArt:IsShown(),
+        "Framed lost its stock background when the UI Style changed")
     assert(not record.holder:IsShown() and not window.holder:IsShown())
     assert(divider:IsShown() and divider:GetHeight() == 0.8 and not hiddenLine:IsShown())
     a.Select("ellesmere"); f.Flush()

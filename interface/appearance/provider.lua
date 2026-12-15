@@ -52,7 +52,6 @@ function Appearance.CreateStyleProvider(config)
         fonts = true,
         colors = false,
         shell = true,
-        header = true,
         controls = true,
         progress = true,
         actions = true
@@ -119,7 +118,6 @@ function Appearance.CreateStyleProvider(config)
         enabled = { label = "Use " .. styleName .. " style", desc = "Apply this area's settings when " .. styleName .. " is the active UI style." },
         fonts = { label = "Apply selected font", desc = "Enable the Font picker below. General follows " .. styleName .. "'s current font. Choose another font to use it in this area." },
         colors = { label = "Apply text colors", desc = "Apply the text-color source and colors below. Turning this off preserves AWP's normal text colors." },
-        header = { label = "Use " .. styleName .. " header", desc = "Use " .. styleName .. "'s header background, border, bevel and shadow. Turning this off restores the normal header." },
         controls = { label = "Use " .. styleName .. " buttons", desc = "Style this Viewer's navigation and menu buttons." },
         actions = { label = "Style guide action panels", desc = "Use " .. styleName .. "'s panel and buttons for this guide's movable action panel. Fonts and text colors follow this guide's choices above." },
         progress = { label = "Use " .. styleName .. " progress", desc = "Style this Viewer's progress bar. The selected progress visibility is preserved." },
@@ -134,7 +132,7 @@ function Appearance.CreateStyleProvider(config)
         },
         { label = "Text sizes",           sizing = true,                                                                                                                             rows = { "textScale", "customSizes", "headingSize", "bodySize", "tipSize", "progressSize" } },
         { label = "Text colors",          rows = { "colors", "colorSource", "textColor", "titleColor", "tipColor", "progressColor", "completeColor", "warningColor", "failedColor" } },
-        { label = "Header",               guide = true,                                                                                                                              rows = { "header", "accentSource", "accentColor" } },
+        { label = "Header",               guide = true,                                                                                                                              rows = { "accentSource", "accentColor" } },
         { label = "Buttons and progress", guide = true,                                                                                                                              rows = { "controls", "actions", "progress", "ownProgressWidth", "progressWidth" } },
         { label = "Panel",                panel = true,                                                                                                                              rows = { "shell" } },
     }
@@ -676,15 +674,15 @@ function Appearance.CreateStyleProvider(config)
             local key = surface.key
             if surface.guide then
                 groups[#groups + 1] = {
-                    label = "Viewer text",
+                    label = "Tracker Viewer appearance",
                     surface = key,
                     tab = surface.tab,
                     surfaceLabel = surface.label,
                     desc =
-                    "Auto colors and final text-size overrides are shared Viewer settings. UI sizes below are the inherited baseline.",
+                    "Set the header background, text style, and text colors in the guide's Tracker Viewer settings. Font and size settings below are used by the Default text style.",
                     items = { {
                         type = "action",
-                        label = "Open " .. surface.label .. " text settings",
+                        label = "Open " .. surface.label .. " appearance settings",
                         run = function()
                             NS.OpenOptionsPanel()
                             local canvas = NS.Internal.Interface and NS.Internal.Interface.canvas

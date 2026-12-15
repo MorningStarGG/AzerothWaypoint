@@ -546,6 +546,7 @@ NS.HELP_PAGES = {
                 "Open the guide's AWP settings > Tracker Viewer to customize its progress bar, text and header independently. Hide Guide Addon Name removes the addon name beside the controls. Hide Guide Title removes the current guide's title. Both names remain in the progress and guide-menu tooltips. Compact Active Indicator uses a green dot instead of the Active label. Narrow headers adapt to available space.",
                 "Under Inline Guidance, choose whether this guide shows short tips beside a step. Some guides also let you choose whether to show warnings or the reasons for a recommendation. These options start on.",
                 "Hover over an objective or focus it with your controller to read advice hidden from the tracker. Notes for the whole step appear on its heading, or on Step details when the heading is hidden. A tip count or (details) beside an objective means there is more to read.",
+                "Header Background follows the docked tracker by default. Choose Transparent to remove the strip behind the controls or Framed to add a visible background.",
             }),
             Row({
                 Capture("TrackerSquareBorder", 300, 25, "Square"),
@@ -554,7 +555,7 @@ NS.HELP_PAGES = {
             Capture("TrackerNoProgress", 300, 24, "None (no progress bar)"),
             Heading("Guide text colors", "text_colors"),
             Text({
-                "Tracker Viewer Text controls how this guide's instructions are colored:",
+                "Tracker Viewer Text Colors controls how this guide's instructions are colored:",
                 "- Auto: use consistent colors across guides for NPC headings, training and learning, warnings, completed objectives and skipped work. UI text-color settings do not override Auto.",
                 "- UI colors: use the text colors supplied by your selected appearance style.",
                 "- Fixed or Custom color: use a chosen color instead of contextual colors.",
@@ -563,15 +564,15 @@ NS.HELP_PAGES = {
                 Capture("TrackerAutoColor", 320, 122, "Auto: colors follow guide context."),
                 Capture("TrackerWhiteColor", 320, 122, "Example: fixed white text."),
             }, 12),
-            Heading("Guide text sizes", "text_sizes"),
+            Heading("Guide fonts and text sizes", "text_sizes"),
             Text({
-                "Open the guide's AWP settings > Tracker Viewer and enable Use custom Viewer text sizes to adjust these four sizes independently:",
+                "Open the guide's AWP settings > Tracker Viewer Text Style controls the font, outline, shadow and sizes. Match Tracker follows the tracker you docked to where supported. Default follows your selected UI Style. Choose Custom to pick a font, outline and shadow and adjust these four sizes independently:",
                 "- Heading: guide titles and headings.",
                 "- Goal: main instructions and objectives.",
                 "- Notes / context: supporting information and tips.",
                 "- Progress: progress text.",
                 "",
-                "Leave this option off to keep the existing tracker or UI sizes. Custom sizes keep the selected font, outline and shadow, and guide rows adjust to fit the text. Each guide's sizes are included when importing or exporting its guide settings.",
+                "Guide rows adjust to fit the text. Your custom values are saved when you switch styles.",
             }),
             Text({
                 "When Kaliel's Tracker is active, you can optionally match its header texture, background color, font, title/icon color and button color.",
@@ -1065,7 +1066,7 @@ NS.HELP_PAGES = {
             Heading("Guide colors or text sizes are not what I expected"),
             Text({
                 "Open the guide's Tracker Viewer settings. Auto keeps AWP's contextual colors, even with UI text-color matching on. Choose UI colors to use the selected style's text colors, or select a fixed color.",
-                "Enable Use custom Viewer text sizes to change this guide's heading, goal, notes and progress sizes. Disable it to return to the tracker or UI's sizing. Your selected font, outline and shadow remain in effect.",
+                "Set Text Style to Custom to choose the font, outline, shadow and sizes for this guide. Choose Match Tracker to follow the docked tracker's typography where supported, or Default to follow the selected UI Style.",
             }),
             Heading("The appearance is not what I selected"),
             Text({

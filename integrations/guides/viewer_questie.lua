@@ -37,6 +37,53 @@ end
 
 function Host.GetRoot() return rawget(_G, "Questie_BaseFrame") end
 
+local function TrackerFontSettings()
+    local questie = GetQuestie()
+    return questie and questie.db and questie.db.profile
+end
+
+function Host.ReadViewerStyle()
+    local profile = TrackerFontSettings()
+    local media = LibStub and LibStub("LibSharedMedia-3.0", true)
+    if not profile or not media then return end
+    local function Font(name, size)
+        local file = media:Fetch("font", name or "Friz Quadrata TT")
+        if not file or type(size) ~= "number" then return end
+        return { active = true, file = file, size = size, flags = profile.trackerFontOutline or "" }
+    end
+    local body = Font(profile.trackerFontObjective,
+        math.min(profile.trackerFontSizeObjective or 10, profile.trackerFontSizeQuest or 11))
+    return {
+        fonts = {
+            toolbar = Font(profile.trackerFontHeader, profile.trackerFontSizeHeader),
+            heading = Font(profile.trackerFontQuest, profile.trackerFontSizeQuest),
+            body = body,
+            tip = body,
+            progress = body,
+        }
+    }
+end
+
+function Host.WatchViewerStyle(changed)
+    local tracker = NS.Internal.QuestieData.GetLoadedModule("QuestieTracker")
+    if not tracker or type(tracker.Update) ~= "function" or not hooksecurefunc then return end
+    local fields = { "trackerFontHeader", "trackerFontSizeHeader", "trackerFontQuest", "trackerFontSizeQuest",
+        "trackerFontObjective", "trackerFontSizeObjective", "trackerFontOutline" }
+    local observed = {}
+    local function Check()
+        local profile = TrackerFontSettings()
+        if not profile then return end
+        local different = false
+        for _, key in ipairs(fields) do
+            local value = profile[key]
+            if observed[key] ~= value then observed[key], different = value, true end
+        end
+        return different
+    end
+    Check()
+    hooksecurefunc(tracker, "Update", function() if Check() then changed() end end)
+end
+
 function Host.IsLayoutLocked()
     if not Locked() then return false end
     waitingForCombat = true
