@@ -9,14 +9,17 @@ r.Nav.PlanRoute = function(value)
     context = value
     return { { kind = "walk", from = { map = 1, c = 1, wx = 0, wy = 0 }, to = value.target } }
 end
-local escort, timed, count = false, false, 0
+local escort, timed, count, itemReads, cooldownReads = false, false, 0, 0, 0
 r.Engine.EscortRunning = function() return escort end
 r.Compat.QuestTimerRunning = function() return timed end
 local taxiSeen = { [1] = true }
 r.Nav.GetTaxiSeen = function() return taxiSeen end
 r.Nav.TaxiMaybe = function(id) return id == 234 end
 r.Nav.BoundInn = function() return { c = 1, wx = 900, wy = 0, map = 1 } end
-r.Compat.GetItemCount = function() return count end
+r.Compat.GetItemCount = function()
+    itemReads = itemReads + 1
+    return count
+end
 r.Compat.GetItemBaseCooldown = function() return 3600 end
 r.Transit.Teleports = function() return { { spell = 556, bind = true, name = "Astral Recall", ready = 0, length = 900 } } end
 local function plan()
@@ -33,6 +36,29 @@ c = plan()
 assert(not c.noStone and c.hearthLength == 3600)
 local valid, normal = NS.validator()
 assert(valid)
+fixture.settings["nav.hearth"] = false
+local originalCooldown = C_Item.GetItemCooldown
+C_Item.GetItemCooldown = function(...)
+    cooldownReads = cooldownReads + 1
+    return originalCooldown(...)
+end
+local reads = itemReads
+c = plan()
+assert(c.noStone and c.hearth and c.teleports[1].bind and not c.noHearth)
+assert(select(2, NS.validator()) ~= normal and itemReads == reads and cooldownReads == 0)
+local invalidate = backend.OnPlanInvalidated
+local settingsInvalidations = 0
+backend.OnPlanInvalidated = function(reason)
+    assert(reason == "settings")
+    settingsInvalidations = settingsInvalidations + 1
+end
+fixture.fire("SETTING_CHANGED", "nav.hearth")
+assert(settingsInvalidations == 1, "Changing Hearthstone did not invalidate the accepted plan")
+backend.OnPlanInvalidated = invalidate
+fixture.settings["nav.hearth"] = true
+c = plan()
+assert(not c.noStone and itemReads > reads and cooldownReads > 0)
+C_Item.GetItemCooldown = originalCooldown
 escort = true
 c = plan()
 assert(c.walkOnly and not c.hearth and not c.teleports, "Escort allowed transport or teleport")
@@ -45,6 +71,79 @@ timed = false
 local _, beforeSeen = NS.validator()
 taxiSeen[2] = true
 assert(select(2, NS.validator()) ~= beforeSeen, "Flight observation missing from fingerprint")
+
+local wp = r.Engine.GetWaypoint()
+local originalMap = wp.map
+r.Nav.IsBattlegroundMap = function(map) return map == 1459 end
+wp.map = 1459
+fixture.fire("WAYPOINT_CHANGED"); fixture.drain()
+assert(provider.GetSnapshot().destinationReason == "battleground_queue")
+assert(#provider.GetSnapshot().steps[1].rows > 0 and not fixture.provider.extractTarget())
+assert(not provider.RoutePoint(wp, "Battleground"))
+wp.map = originalMap
+fixture.fire("WAYPOINT_CHANGED"); fixture.drain()
+assert(fixture.provider.extractTarget(), "Outdoor navigation did not resume")
+
+-- The same provider contract drives the shared dispatcher for every planner.
+do
+    local gameNS = AzerothWaypointNS
+    local selectedPlanner, publications, cleared = "direct", 0, 0
+    local routeNS = {
+        State = { routing = {} },
+        GetDB = function() return { activeGuideProvider = "polestar" } end,
+        IsRoutingEnabled = function() return true end,
+        GetRoutingBackend = function(id)
+            assert(id == selectedPlanner)
+            return { Clear = function() cleared = cleared + 1 end }
+        end,
+        RouteViaBackend = function()
+            publications = publications + 1; return true
+        end,
+    }
+    AzerothWaypointNS = routeNS
+    assert(loadfile("core/scheduling.lua"))()
+    assert(loadfile("bridge/routing/guide.lua"))()
+    routeNS.RegisterGuideTargetProvider("polestar", fixture.provider)
+    for _, planner in ipairs({ "direct", "polestar" }) do
+        selectedPlanner = planner
+        local target = fixture.provider.extractTarget()
+        routeNS.State.routing.guideRouteStates = { polestar = { backend = planner, target = target } }
+        wp.map = 1459
+        fixture.fire("WAYPOINT_CHANGED"); fixture.drain()
+        local gated, suppressed = fixture.provider.extractTarget()
+        assert(not routeNS.UpdateGuideTarget("polestar", gated, suppressed))
+        assert(not routeNS.State.routing.guideRouteStates.polestar)
+        wp.map = originalMap
+        fixture.fire("WAYPOINT_CHANGED"); fixture.drain()
+    end
+    assert(cleared == 2 and publications == 0)
+    AzerothWaypointNS = gameNS
+end
+
+local complete, activeTab = nil, 1
+local originalTabs = r.Engine.GetTabs
+r.Engine.GetTabs = function() return originalTabs(), activeTab end
+r.Engine.ProgressSoon = function(callback) complete = callback end
+local progressPaints = 0
+provider.SubscribeProgress(function() progressPaints = progressPaints + 1 end)
+fixture.fire("STEP_UPDATED"); fixture.drain()
+local snapshot = provider.GetSnapshot()
+local beforePaint = progressPaints
+complete(3, 20)
+assert(provider.GetSnapshot() == snapshot and snapshot.done == 3 and progressPaints == beforePaint + 1)
+fixture.fire("STEP_UPDATED"); fixture.drain()
+assert(snapshot.done == 3 and progressPaints == beforePaint + 1, "Pending count cleared the same tab")
+activeTab = 2
+local oldCount = complete
+oldCount(19, 20)
+assert(snapshot.done == 3, "A late count escaped its tab")
+fixture.fire("TABS_CHANGED"); fixture.drain()
+oldCount(19, 20)
+assert(provider.GetSnapshot().done == nil, "A new tab inherited the old count")
+complete(11, 25)
+assert(provider.GetSnapshot().done == 11 and progressPaints == beforePaint + 2)
+r.Engine.ProgressSoon, r.Engine.GetTabs = nil, originalTabs
+fixture.fire("TABS_CHANGED"); fixture.drain()
 
 -- Native localized material formatting consumes a copied, bounded structure.
 local ui = {

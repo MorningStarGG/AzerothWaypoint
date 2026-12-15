@@ -266,6 +266,41 @@ for _, category in ipairs({ "auction-friendly", "auction-neutral" }) do
 end
 r.Codex = nil
 search.InvalidateCapabilities()
+r.Nav.nearby.KINDS[#r.Nav.nearby.KINDS + 1] = { key = "anvil" }
+local function offers(service)
+    for _, query in ipairs(search.GetCapabilities("polestar")) do
+        if query.service == service then return true end
+    end
+end
+check(offers("anvil") and not offers("pettrainer"), "Anvil incorrectly required Codex")
+check(search.Request(search.ResolveQuery("anvil"), "polestar")
+    and NS.manual.metadata.searchKind == "npc_workshop_blacksmithing")
+local petNPCs = {
+    { subName = "Trainer" },
+    { subName = "Pet Trainer", faction = "H" },
+    { subName = "Pet Trainer", faction = "A" }
+}
+r.Compat.GetPlayerInfo = function() return { faction = "Alliance" } end
+r.Codex = { IsLoaded = function() return true end, Npc = function(id) return petNPCs[id] end }
+local petScans = 0
+r.GoTo = {
+    Search = function(query)
+        check(query == "pet trainer")
+        petScans = petScans + 1
+        return {
+            { kind = "npc", id = 1, map = 1, x = 10, y = 20, name = "Generic match" },
+            { kind = "npc", id = 2, map = 1, x = 20, y = 30, name = "Enemy trainer" },
+            { kind = "npc", id = 3, map = 1, x = 30, y = 40, name = "Friendly trainer" }
+        }
+    end
+}
+check(offers("pettrainer") and petScans == 0, "Opening the service catalog ran a trainer search")
+check(search.Request(search.ResolveQuery("pet trainer"), "polestar")
+    and NS.manual.title == "Friendly trainer" and petScans == 1)
+petNPCs[3] = nil
+check(not search.Request(search.ResolveQuery("pet trainer"), "polestar") and petScans == 2)
+r.Codex, r.GoTo = nil, nil
+search.InvalidateCapabilities()
 check(r.Get("nav.tomtom") == false and settings["nav.tomtom"], "Runtime override wrote saved preferences")
 enabled = false; check(r.Get("nav.tomtom") == true, "Native output not restored")
 enabled = true
@@ -449,5 +484,8 @@ return {
     backend = b,
     settings = settings,
     drain = drain,
+    advanceTime = function(elapsed)
+        time = time + elapsed; drain()
+    end,
     fire = function(event, ...) if listeners[event] then return listeners[event](...) end end
 }

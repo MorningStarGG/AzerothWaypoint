@@ -17,6 +17,7 @@ local target, explicit, routeSchedule, subscribed
 local epoch, presentationRevision = 0, 0
 local observation = Source.CreateObservation()
 local listeners, hooked = {}, setmetatable({}, { __mode = "k" })
+local progressListeners, pendingProgress = {}, nil
 local required = { "GetGuide", "GetStepIndex", "GetStepView", "GetWaypoint", "GetTabs", "Prev", "Next", "Skip", "AimGoal" }
 local workFields = { "map", "x", "y", "f", "z" }
 local waypointFields = { "stepIndex", "goalIndex", "map", "x", "y", "f", "z", "r", "spot", "area", "search", "via",
@@ -46,12 +47,30 @@ function API.GetSnapshot() return snapshot end
 
 function API.Subscribe(fn) listeners[#listeners + 1] = fn end
 
+function API.SubscribeProgress(fn) progressListeners[#progressListeners + 1] = fn end
+
 if not NS.IsWoWForever() then return end
 local Native = NS.Internal.NativeMapWaypoints
 
+local function PublishProgress(done, count)
+    if snapshot.done == done and snapshot.count == count then return end
+    snapshot.done, snapshot.count = done, count
+    for _, fn in ipairs(progressListeners) do fn(snapshot) end
+end
+
+local function ProgressReady(pending, done, count)
+    if pending ~= pendingProgress or pending.epoch ~= epoch or pending.runtime ~= API.GetRuntime()
+        or pending.guide ~= P.Call(pending.runtime.Engine, "GetGuide") then
+        return
+    end
+    local _, tab = P.Call(pending.runtime.Engine, "GetTabs")
+    if tab ~= pending.tab or snapshot.id ~= pending.guide.id or snapshot.activeTab ~= tab then return end
+    PublishProgress(done, count)
+end
+
 local function ContentSignature(s, t)
     s.target = t
-    local parts = { Source.Signature(s), s.rawCurrent, s.done or 0, s.count or 0, epoch, s.activeTab or 0,
+    local parts = { Source.Signature(s), s.rawCurrent, epoch, s.activeTab or 0,
         s.destinationReason or "" }
     for _, step in ipairs(s.steps) do
         parts[#parts + 1] = tostring(step.index) .. (step.sticky and "s" or "")
@@ -96,6 +115,10 @@ end
 local function PublicNumber(value)
     if type(issecretvalue) == "function" and issecretvalue(value) then return end
     if type(value) == "number" and value == value and math.abs(value) < math.huge then return value end
+end
+
+local function IsBattleground(runtime, map)
+    return PublicNumber(map) and P.Call(runtime.Nav, "IsBattlegroundMap", map) == true
 end
 
 local function NavigationArea(r, wp, map, x, y, guideID)
@@ -468,8 +491,25 @@ local function Refresh()
     local at = P.Call(e, "GetStepIndex") or 0
     local current = P.Call(e, "StepNumber", at) or at
     local total = P.Call(e, "StepTotal") or 0
-    local done, count = P.Call(e, "GetProgress")
     local tabs, activeTab = P.Call(e, "GetTabs")
+    local done, count
+    if g and type(e.ProgressSoon) == "function" then
+        local sameTab = pendingProgress and pendingProgress.epoch == epoch
+            and pendingProgress.runtime == r and pendingProgress.guide == g
+            and pendingProgress.tab == activeTab
+        if not sameTab then
+            local request = { runtime = r, guide = g, tab = activeTab, epoch = epoch }
+            request.callback = function(d, n) ProgressReady(request, d, n) end
+            pendingProgress = request
+        end
+        done, count = P.Call(e, "ProgressSoon", pendingProgress.callback)
+        if done == nil and sameTab then
+            done, count = snapshot.done, snapshot.count
+        end
+    else
+        pendingProgress = nil
+        done, count = P.Call(e, "GetProgress")
+    end
     local view = g and P.Call(e, "GetStepView", at, true)
     local along, nearby = P.Call(e, "GetAlong"), P.Call(e, "GetWhileHereList")
     local wp = P.Call(e, "GetWaypoint")
@@ -501,7 +541,7 @@ local function Refresh()
     observation:Push(r ~= nil); observation:Push(g and g.id); observation:Push(g and g.title)
     observation:Push(at); observation:Push(current); observation:Push(total)
     observation:Push(type(UnitLevel) == "function" and UnitLevel("player"))
-    observation:Push(done); observation:Push(count); observation:Push(epoch); observation:Push(presentationRevision)
+    observation:Push(epoch); observation:Push(presentationRevision)
     observation:Push(quest); observation:Push(questionTitle); observation:Push(escort); observation:Push(escortNote)
     observation:Push(caution); observation:Push(escortHint)
     observation:Push(sourceGoal and sourceGoal.class)
@@ -535,6 +575,7 @@ local function Refresh()
             entry.text)
     end
     if not observation:Finish() then
+        PublishProgress(done, count)
         API.counters.reused = API.counters.reused + 1; return false
     end
     local nextSnapshot = {
@@ -622,7 +663,9 @@ local function Refresh()
         nextSnapshot.destinationReason = "unavailable_native_owner"
         local goal = authoredGoal or nearbyOwner
         local map, x, y = P.Coordinates(r, work)
-        if map and goal and goal.status ~= "na" and goal.status ~= "skipped" and goal.status ~= "done" and not goal.unavailable then
+        if IsBattleground(r, map) or IsBattleground(r, work and work.map) then
+            nextSnapshot.destinationReason = "battleground_queue"
+        elseif map and goal and goal.status ~= "na" and goal.status ~= "skipped" and goal.status ~= "done" and not goal.unavailable then
             local _, fact = P.GoalFacts(r, owner or { goals = EMPTY }, goal)
             if fact then
                 local alternative = not nearbyOwner and owner and ResolveAlternative(r, g, wp, owner, goal, fact)
@@ -699,6 +742,7 @@ local function Refresh()
     end
     local sig = ContentSignature(nextSnapshot, nextTarget)
     if sig == snapshot.signature then
+        PublishProgress(done, count)
         API.counters.reused = API.counters.reused + 1; return false
     end
     API.counters.built = API.counters.built + 1
@@ -748,6 +792,8 @@ local function WireNativeTabs()
 end
 
 local serviceKinds = {
+    anvil = "npc_workshop_blacksmithing",
+    pettrainer = "gossip_hunter",
     trainer = "gossip_poi",
     class = "gossip_poi",
     weapon = "gossip_poi",
@@ -774,7 +820,7 @@ local function SearchPoint(point, label, searchKind)
     local r = API.GetRuntime()
     if not r or InCombatLockdown() then return false end
     local map, x, y = P.Coordinates(r, point)
-    if not map then return false end
+    if not map or IsBattleground(r, map) or IsBattleground(r, point.map) then return false end
     local service = searchKind or point.stop
     local metadata = {
         sourceAddon = "polestar",
@@ -794,6 +840,7 @@ function API.RoutePoint(point, label, searchKind)
 end
 
 local nearbyKinds = {
+    anvil = "anvil",
     battlemaster = "battlemaster",
     auctioneer = "auction",
     ["auction-friendly"] = "auction-friendly",
@@ -830,17 +877,23 @@ local function GetCapabilities()
     local nearby = r and r.Nav and r.Nav.nearby
     local skills = r and r.Compat and r.Compat.SKILL_LINES
     local info = r and r.Compat and type(r.Compat.GetPlayerInfo) == "function" and r.Compat.GetPlayerInfo() or EMPTY
-    local available = r and nearby and type(nearby.Find) == "function" and CodexAvailable(r) or false
+    local available = r and CodexAvailable(r) or false
+    local goTo = r and r.GoTo
     local cache = capabilityCache
-    if cache.runtime == r and cache.nearby == nearby and cache.skills == skills and cache.available == available
+    if cache.runtime == r and cache.nearby == nearby and cache.goTo == goTo
+        and cache.skills == skills and cache.available == available
         and cache.class == info.class and cache.level == info.level and cache.faction == info.faction
         and cache.generation == Search.Generation() then
         return cache.capabilities
     end
     cache.runtime, cache.nearby, cache.skills, cache.available = r, nearby, skills, available
+    cache.goTo = goTo
     cache.class, cache.level, cache.faction, cache.generation = info.class, info.level, info.faction, Search.Generation()
     local capabilities = {}
     cache.capabilities = capabilities
+    if available and goTo and type(goTo.Search) == "function" then
+        capabilities[#capabilities + 1] = Search.Query("pettrainer")
+    end
     if not r or not nearby or type(nearby.Find) ~= "function" then return capabilities end
     local kinds = {}
     for _, kind in ipairs(nearby.KINDS or EMPTY) do
@@ -850,9 +903,10 @@ local function GetCapabilities()
         local query = Search.Query("class", info.class)
         if query then capabilities[#capabilities + 1] = query end
     end
+    if kinds.anvil then capabilities[#capabilities + 1] = Search.Query("anvil") end
     if not available then return capabilities end
     for service, key in pairs(nearbyKinds) do
-        if kinds[key] and service ~= "class" and service ~= "weapon" then
+        if kinds[key] and service ~= "class" and service ~= "weapon" and service ~= "anvil" then
             if service == "trainer" then
                 capabilities[#capabilities + 1] = Search.Query("trainer")
                 for profession in pairs(Search.Professions) do
@@ -881,10 +935,35 @@ end
 -- Nearby service search
 -- ============================================================
 
+local petSearchRuntime, petSearchFaction
+local function FindPetTrainer(r)
+    if not CodexAvailable(r) then return end
+    local info = P.Call(r.Compat, "GetPlayerInfo")
+    local side = info and (info.faction == "Alliance" and "A" or info.faction == "Horde" and "H")
+    if petSearchRuntime == r and petSearchFaction ~= side then
+        P.Call(r.GoTo, "DropResultsCache")
+    end
+    petSearchRuntime, petSearchFaction = r, side
+    local results = P.Call(r.GoTo, "Search", "pet trainer")
+    for _, point in ipairs(results or EMPTY) do
+        local npc = point.kind == "npc" and PublicNumber(point.id) and P.Call(r.Codex, "Npc", point.id)
+        -- Go To can fall back to a generic NPC name match.
+        if type(npc) == "table" and not npc.instance and type(npc.subName) == "string"
+            and npc.subName:lower() == "pet trainer"
+            and (npc.faction == nil or npc.faction == "AH"
+                or side and type(npc.faction) == "string" and npc.faction:find(side, 1, true)) then
+            local result = SearchPoint(point, point.name, "pettrainer")
+            if result then return result end
+        end
+    end
+end
+
 local function FindNearby(query)
     local r = API.GetRuntime()
     local nearby = r and r.Nav and r.Nav.nearby
-    if not r or not nearby or InCombatLockdown() then return nil end
+    if not r or InCombatLockdown() then return nil end
+    if query.service == "pettrainer" then return FindPetTrainer(r) end
+    if not nearby or type(nearby.Find) ~= "function" then return nil end
     local key = nearbyKinds[query.service]
     if not key then return nil end
     local supported = false
@@ -979,6 +1058,7 @@ local function AimNearby(r, aim, index, entry, fromViewer)
     end
     local map = P.Coordinates(r, point)
     if not PublicNumber(map) or map <= 0 then return result, false end
+    if IsBattleground(r, map) or IsBattleground(r, point.map) then return result, false end
 
     if NS.IsRoutingEnabled() and not InCombatLockdown() and NS.SelectGuideProvider then
         -- The click takes precedence over any queued explicit refresh.
@@ -1154,7 +1234,7 @@ local function Install()
             end
             local b = NS.RoutingBackend_Polestar
             if b and (path == "" or path == "nav" or path == "nav.travel" or path == "nav.teleports"
-                    or path == "nav.navRouting" or path == "nav.routeStyle") then
+                    or path == "nav.navRouting" or path == "nav.routeStyle" or path == "nav.hearth") then
                 b.OnPlanInvalidated("settings")
             end
         end)
@@ -1188,7 +1268,7 @@ local function Install()
             return
         end
         local map, x, y = P.Coordinates(r, point)
-        if map then
+        if map and not IsBattleground(r, map) and not IsBattleground(r, point.map) then
             Native.Adopt("polestar", point, CurrentPoint, r.Nav.ReleaseTarget, map, x, y,
                 P.Text(point.label) or "Polestar waypoint")
         end

@@ -332,10 +332,27 @@ end
 
 NS.OpenPolestarViewerMenu = Menu
 
+local function Progress(s)
+    if not s.id then return end
+    local lines = {}
+    if s.current > 0 and s.total > 0 then
+        lines[#lines + 1] = string.format("Step %d of %d", s.current, s.total)
+    end
+    local percent = 0
+    if s.count and s.count > 0 then
+        local done = s.done or 0
+        percent = done * 100 / s.count
+        lines[#lines + 1] = string.format("%d of %d steps done", done, s.count)
+        lines[#lines + 1] = "Progress includes skipped steps and steps completed out of order."
+    end
+    return percent, { title = "Guide progress", lines = lines }
+end
+
 local function Layout(self)
     local s = API.GetSnapshot()
     Controls.SetModuleHeader(self, "polestar", "Polestar")
-    Controls.Update(self, s.current, s.total, s.count and s.count > 0 and (s.done or 0) * 100 / s.count or nil)
+    local percent, details = Progress(s)
+    Controls.Update(self, s.current, s.total, percent, s, details)
     if s.state ~= "ready" then
         local block = self:GetBlock("AwpPolestarStatus")
         if not block then
@@ -456,6 +473,12 @@ API.Subscribe(function(s, changed)
             lastChatGuide, lastChatStep = s.id, s.rawCurrent
             PrintChat(s)
         end
+    end
+end)
+API.SubscribeProgress(function(s)
+    if module and controller:IsAttached() then
+        local percent, details = Progress(s)
+        Controls.UpdateProgress(module, s.current, s.total, percent, details)
     end
 end)
 function API.IsViewerVisible()

@@ -44,6 +44,7 @@ local definitions = {
     { "class",            "Class Trainer",          "classes",     "class trainer|class trainers" },
     { "weapon",           "Weapon Master",          "weapons",     "weapon master|weapon masters|weapon trainer" },
     { "workshop",         "Profession Workshop",    "workshops",   "workshops|profession workshop|profession workshops" },
+    { "anvil",            "Anvil",                  "workshops",   "anvils" },
     { "riding",           "Riding Trainer",         "trainers",    "riding trainer|riding trainers" },
     { "pettrainer",       "Hunter Pet Trainer",     "trainers",    "pet trainer|hunter pet trainer|hunter pets trainer" },
     { "portaltrainer",    "Portal Trainer",         "trainers",    "portal trainer|mage portal trainer" },

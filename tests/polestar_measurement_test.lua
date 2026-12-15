@@ -82,22 +82,43 @@ for _ = 1, 20 do plan(record) end
 assert(requests == 1, "Completed unknown origins were searched repeatedly")
 assert(prices()(1, 0, 0, true, 20) == 12, "Native result mutation changed the cached answer")
 
+origins[#origins + 1] = { wx = 120, wy = 0, z = 0 }
+plan(record)
+assert(requests == 1, "A newly eligible secondary anchor bypassed the measurement window")
+f.advanceTime(30)
+plan(record)
+assert(requests == 2)
+local incremental = callbacks[#callbacks]
+local kept, unpriced
+for _, point in ipairs(incremental.points) do
+    if point.x == 300 then kept = point end
+    if point.x == 120 then unpriced = point end
+    assert(point.x ~= 100, "A verified refusal was searched again")
+end
+assert(kept and kept.known == 0 and kept.knownYards == 0 and unpriced and not unpriced.known,
+    "Incremental batch did not preserve a verified price")
+incremental.done({}, nil, { walkChecked = true })
+plan(record)
+assert(prices()(1, 300, 0, false, nil) == 0 and prices()(1, 100, 0, false, 100) == false)
+assert(requests == 2, "An unchanged incremental batch was repeated")
+origins[#origins] = nil
+
 -- Policy changes invalidate even when the destination and all origins match.
 policy = 3
 plan(record)
-assert(requests == 2 and current().walkCost == nil, "Changed danger policy reused old prices")
+assert(requests == 3 and current().walkCost == nil, "Changed danger policy reused old prices")
 callbacks[#callbacks].done({}, nil, { unjoined = true, walkChecked = true })
 plan(record)
-assert(requests == 2 and prices()(1, 100, 0, nil, 100) == nil,
+assert(requests == 3 and prices()(1, 100, 0, nil, 100) == nil,
     "Completed unjoined batch was retried or turned into refusal")
 
 origins[#origins + 1] = { wx = 150, wy = 0, z = 0 }
 plan(record)
-assert(requests == 3, "A newly requested origin was incorrectly covered")
+assert(requests == 4, "A newly requested origin was incorrectly covered")
 local late = callbacks[#callbacks]
 record.navigationHeight = 100
 plan(record)
-assert(requests == 4 and current().walkCost == nil, "Changed target floor reused old measurements")
+assert(requests == 5 and current().walkCost == nil, "Changed target floor reused old measurements")
 local stale = backend.counters.stale
 late.done({ 1 }, nil, { walkChecked = true })
 assert(backend.counters.stale == stale + 1, "Superseded measurement was accepted")
@@ -282,6 +303,37 @@ local detourCost = prices()(1, 0, 0, true, 20)
 assert(type(detourCost) == "number" and detourCost >= 1800 and trip.currentLeg.polestarKind == "fly")
 f.drain()
 assert(repriced == 1, "The same path continually requested replanning")
+
+local finalWalkPlanner = r.Nav.PlanRoute
+local hub = { c = 1, wx = 100, wy = 0, z = 20, map = 1 }
+local start = { c = 1, wx = 0, wy = 0, z = 20, map = 1 }
+local toHub = { kind = "walk", from = start, to = hub, seconds = 15 }
+replaceMethod(r.Nav, "PlanRoute", function(value)
+    context = value
+    if value.walkLegs then return { { kind = "walk", from = start, to = value.target, seconds = 150 } } end
+    return { toHub, { kind = "fly", from = hub, to = value.target } }
+end)
+local crossing = { navigationHeight = 20, navigationContinent = 1 }
+plan(crossing)
+backend.PollNavigationLeg(crossing)
+local hubPath = { { x = 0, y = 0, z = 20 }, { x = 0, y = 500, z = 20 },
+    { x = 100, y = 500, z = 20 }, { x = 100, y = 0, z = 20 } }
+detour(hubPath, nil, { reached = hubPath[3] })
+f.drain()
+assert(repriced == 1 and not context.walkLegs, "Partial route repriced a hub")
+local fullCrossing = { navigationHeight = 20, navigationContinent = 1 }
+plan(fullCrossing)
+backend.PollNavigationLeg(fullCrossing)
+detour(hubPath, nil, { walkChecked = true })
+f.drain()
+assert(repriced == 2)
+plan(fullCrossing)
+assert(context.walkLegs[1].start and context.walkLegs[1].tx == 100 and context.walkLegs[1].yards == 1100)
+plan(fullCrossing)
+assert(context.walkLegs and repriced == 2, "An itinerary refresh restored the expensive hub")
+plan(fullCrossing, .75)
+assert(not context.walkLegs, "Intermediate measurement escaped its route destination")
+r.Nav.PlanRoute = finalWalkPlanner
 
 -- Only a native unreachable result can rule out the direct walk from this origin.
 local refusals = 0

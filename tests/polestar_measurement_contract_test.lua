@@ -30,14 +30,15 @@ local env = setmetatable({
 }, { __index = _G })
 local chunk = assert(loadstring(deadEnds .. "\n" .. body, "@installed-polestar-safe-many"))
 setfenv(chunk, env); chunk()
-local function run()
+local function run(seed)
     expansions = 0
     local job = {
         map = 1,
         from = { x = 0, y = 0, z = 100 },
         targets = { { x = 1, y = 0 }, { x = 2, y = 0 } },
-        costs = {},
-        yards = {},
+        costs = seed and { [1] = 12 } or {},
+        yards = seed and { [1] = 84 } or {},
+        walkChecked = seed or nil,
         revision = 0
     }
     local costs = safe.many(job)
@@ -54,4 +55,8 @@ mode, path.manyCap = "refused", 100
 costs, job = run()
 assert(not job.unjoined and not job.capped and costs[1] == false and costs[2] == false and job.walkChecked,
     "Native explicit refusal contract changed")
+mode, path.manyCap = "priced", 100
+costs, job = run(true)
+assert(expansions == 1 and costs[1] == 12 and costs[2] == 12 and job.yards[1] == 84,
+    "The native batch searched a pre-priced origin again")
 print("Installed Polestar unjoined/capped/verified-refusal batch contract passed")

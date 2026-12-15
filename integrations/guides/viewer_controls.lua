@@ -455,7 +455,7 @@ end
 -- Tooltips and control creation
 -- ============================================================
 
-local function ShowControlTooltip(anchor, detail, position)
+local function ShowControlTooltip(anchor, detail, position, extra)
     local tooltip = _G.GameTooltip
     if not tooltip then return end
     tooltip:SetOwner(anchor, position)
@@ -466,6 +466,9 @@ local function ShowControlTooltip(anchor, detail, position)
     if provider and guide then tooltip:AddLine(guide, 0.85, 0.85, 0.85, true) end
     if subtitle then tooltip:AddLine(subtitle, 0.85, 0.85, 0.85, true) end
     if provider or guide then tooltip:AddLine(detail, 0.85, 0.85, 0.85) end
+    if extra then
+        for _, line in ipairs(extra) do tooltip:AddLine(line, 0.85, 0.85, 0.85, true) end
+    end
     tooltip:Show()
 end
 
@@ -601,7 +604,7 @@ function API.Create(frame, config)
     bar._awpCounter = counter
     bar:EnableMouse(true)
     bar:SetScript("OnEnter", function(self)
-        ShowControlTooltip(self, self._awpStepText or "No active guide", "ANCHOR_BOTTOM")
+        ShowControlTooltip(self, self._awpStepText or "No active guide", "ANCHOR_BOTTOM", self._awpProgressDetails)
     end)
     bar:SetScript("OnLeave", function()
         if _G.GameTooltip then _G.GameTooltip:Hide() end
@@ -662,7 +665,7 @@ function API.UpdateHeaderActions(frame, snapshot)
     if controls.nextEnabled then SetButtonEnabled(controls.nextBtn, controls.nextEnabled(snapshot) == true) end
 end
 
-function API.Update(frame, current, total, progressPercent, snapshot)
+function API.UpdateProgress(frame, current, total, progressPercent, details)
     local controls = frame and frame._awpControls
     if not controls then return end
     current = tonumber(current) or 0
@@ -670,21 +673,14 @@ function API.Update(frame, current, total, progressPercent, snapshot)
     local percent = tonumber(progressPercent) or (total > 0 and (current / total) * 100 or 0)
     if percent < 0 then percent = 0 elseif percent > 100 then percent = 100 end
     controls.counter:SetText(string.format("%d%%", math.floor(percent + 0.5)))
-
     local hasStep = current > 0 or controls.progressUnit and total > 0
-    if not controls.previousEnabled then SetButtonEnabled(controls.prevBtn, hasStep and current > 1) end
-    if not controls.nextEnabled then SetButtonEnabled(controls.nextBtn, hasStep and (total == 0 or current < total)) end
-    API.UpdateHeaderActions(frame, snapshot)
     if controls.progressBar then
-        if not hasStep then
-            SetGuideTooltip(controls, nil, false)
-        end
-        ApplyProgressStyle(controls.progressBar, frame._awpGuideProvider)
-        API.LayoutHeader(frame)
         controls.progressBar:SetValue(percent)
         local themed = controls.progressBar._awpAppearanceBar
         if themed and themed:IsShown() then themed:SetValue(percent) end
-        controls.progressBar._awpStepText = (total > 0 and string.format("%d / %d", current, total))
+        controls.progressBar._awpProgressDetails = details and details.lines
+        controls.progressBar._awpStepText = details and details.title
+            or (total > 0 and string.format("%d / %d", current, total))
             or (hasStep and string.format("Step %d", current))
             or "No active guide"
         if controls.progressUnit then
@@ -693,6 +689,22 @@ function API.Update(frame, current, total, progressPercent, snapshot)
             if total == 0 then controls.counter:SetText("—") end
         end
     end
+end
+
+function API.Update(frame, current, total, progressPercent, snapshot, details)
+    local controls = frame and frame._awpControls
+    if not controls then return end
+    current, total = tonumber(current) or 0, tonumber(total) or 0
+    local hasStep = current > 0 or controls.progressUnit and total > 0
+    if not controls.previousEnabled then SetButtonEnabled(controls.prevBtn, hasStep and current > 1) end
+    if not controls.nextEnabled then SetButtonEnabled(controls.nextBtn, hasStep and (total == 0 or current < total)) end
+    API.UpdateHeaderActions(frame, snapshot)
+    if controls.progressBar then
+        if not hasStep then SetGuideTooltip(controls, nil, false) end
+        ApplyProgressStyle(controls.progressBar, frame._awpGuideProvider)
+        API.LayoutHeader(frame)
+    end
+    API.UpdateProgress(frame, current, total, progressPercent, details)
 end
 
 API.ApplyProgressStyle = ApplyProgressStyle

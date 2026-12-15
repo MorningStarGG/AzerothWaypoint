@@ -76,14 +76,14 @@ local function ClearMarker(reason)
 end
 
 local function AnchorMarker(frame, match)
-    local pin = match and match.pin or nil
-    if type(pin) ~= "table" or not TaxiWindow.IsVisible(pin) then
+    local pin, openMap = TaxiWindow.GetAnchor(frame, match.slotIndex, match.nodeID)
+    if not pin then
         ClearMarker("pin_unavailable")
         return false
     end
 
     local marker = EnsureMarker()
-    local parent = type(pin.GetParent) == "function" and pin:GetParent() or nil
+    local parent = openMap and pin or type(pin.GetParent) == "function" and pin:GetParent() or nil
     local strata = type(pin.GetFrameStrata) == "function" and pin:GetFrameStrata() or nil
     local level = type(pin.GetFrameLevel) == "function" and pin:GetFrameLevel() or nil
     marker:SetParent(parent or frame or UIParent)
@@ -155,7 +155,7 @@ end
 -- Refreshing the marker and current offer
 -- ============================================================
 
-local function RefreshInternal(reason)
+local function RefreshInternal(reason, anchorsOnly)
     local settings = type(NS.GetFlightMapAssistSettings) == "function" and NS.GetFlightMapAssistSettings() or nil
     local frame = TaxiWindow.GetOpenFrame()
     if not settings or settings.marker ~= true or not frame then
@@ -170,7 +170,7 @@ local function RefreshInternal(reason)
     end
 
     local shown = AnchorMarker(frame, match)
-    MaybeAutoTake(frame, match, settings)
+    if not anchorsOnly then MaybeAutoTake(frame, match, settings) end
     return shown
 end
 
@@ -219,4 +219,5 @@ function NS.InitializeFlightMapAssist()
     TaxiWindow.Subscribe(function(frame)
         if frame then RefreshInternal("taximap_changed") else ClearMarker("map_hidden") end
     end)
+    TaxiWindow.SubscribeAnchors(function() RefreshInternal("anchors_changed", true) end)
 end

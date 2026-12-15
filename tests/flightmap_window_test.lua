@@ -505,4 +505,76 @@ do
     assert(#takes == before + 1 and takes[#takes] == 3, "The next refresh did not take the current offer once")
     event("TAXIMAP_CLOSED")
 end
-print("Taxi list, hover, route matching, InFlight and safe selection passed for both native windows")
+-- Replacing the displayed pins leaves the native offer, fare cache and boarding serial intact.
+do
+    local children, rebuild, view
+    local root
+    STBU_OpenMapFlightmap = {
+        TaxiMap = {
+            RebuildPins = function() if rebuild then rebuild() end end,
+            UpdateModeUI = noop,
+        },
+        MapEngine = { PinRoot = function() return root end },
+    }
+    for _, host in ipairs({ TaxiFrame, FlightMapFrame }) do
+        TaxiFrame:Hide()
+        FlightMapFrame:Hide()
+        local stock = host == TaxiFrame and TaxiButton2 or pin
+        view = newFrame(host)
+        STBU_OpenMapFlightContainer = view
+        root = newFrame(view)
+        root.GetChildren = function() return unpack(children) end
+        local displayedPin = newFrame(root)
+        displayedPin.node = { slot = 2, isTaxiSlot = true, state = "REACHABLE" }
+        children = { displayedPin }
+        stock:SetAlpha(0)
+        selection.legs, selection.currentLeg = {}, nil
+        event("TAXIMAP_OPENED")
+        host:Show()
+        flush()
+        local offer, serial = window.GetSnapshot(host), window.GetOpenSerial(host)
+        local initialScans, initialFares, initialTakes = scans, fareReads, #takes
+        selection.legs = { { kind = "taxi", taxi = { sourceNodeID = nodes[1].nodeID, nodeID = nodes[2].nodeID } } }
+        STBU_OpenMapFlightmap.TaxiMap.RebuildPins()
+        flush()
+        assert(marker.anchor == displayedPin and marker:GetParent() == displayedPin)
+        local hoverRow
+        for _, entry in ipairs(catalog.rows) do
+            if entry.node and entry.node.slotIndex == 2 and entry:IsVisible() then
+                hoverRow = entry; break
+            end
+        end
+        assert(hoverRow, "Missing live row for OpenMap taxi slot")
+        hoverRow.scripts.OnEnter(hoverRow)
+        assert(catalog.hoverMarker.anchor == displayedPin)
+        displayedPin.node.slot = 3
+        assert(not window.GetAnchor(host, 2, nodes[2].nodeID), "A recycled pin still matched its original slot")
+
+        local replacementPin = newFrame(root)
+        replacementPin.node = { slot = 2, isTaxiSlot = true, state = "REACHABLE" }
+        rebuild = function() children = { displayedPin, replacementPin } end
+        STBU_OpenMapFlightmap.TaxiMap.RebuildPins()
+        flush()
+        assert(marker.anchor == replacementPin and catalog.hoverMarker.anchor == replacementPin
+            and window.GetSnapshot(host) == offer)
+        view:Hide()
+        stock:Hide()
+        if host == TaxiFrame then
+            TaxiButton2 = newFrame(host)
+            stock = TaxiButton2
+        else
+            pin = newFrame(host)
+            pin.taxiNodeData = nodes[2]
+            stock = pin
+        end
+        STBU_OpenMapFlightmap.TaxiMap.UpdateModeUI()
+        flush()
+        assert(marker.anchor == stock and catalog.hoverMarker.anchor == stock
+            and window.GetOpenSerial(host) == serial)
+        assert(scans == initialScans and fareReads == initialFares and #takes == initialTakes,
+            "Pin-only refresh reread or boarded the flight offer")
+        event("TAXIMAP_CLOSED")
+        rebuild = nil
+    end
+end
+print("Taxi list, hover, route matching, OpenMap pins, InFlight and safe selection passed for both native windows")

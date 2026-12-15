@@ -12,9 +12,11 @@ NS.Internal.TaxiWindow = TaxiWindow
 TaxiWindow.FLIGHT_MASTER_RADIUS_YARDS = 35
 
 local PIN_TEMPLATE = "FlightMap_FlightPointPinTemplate"
-local listeners = {}
+local listeners, anchorListeners = {}, {}
 local hooked = setmetatable({}, { __mode = "k" })
+local openMapHooks = setmetatable({}, { __mode = "k" })
 local snapshot, activeFrame, events
+local openMapRoot, openMapPins, modernAnchors
 local openSerial = 0
 local pendingOpen, closed
 
@@ -199,9 +201,41 @@ local function ReadModernPins(frame, pins)
     end
 end
 
+local function OpenMapView(frame)
+    local view = rawget(_G, "STBU_OpenMapFlightContainer")
+    local addon = rawget(_G, "STBU_OpenMapFlightmap")
+    if not TaxiWindow.IsVisible(view) or type(view.GetParent) ~= "function" or view:GetParent() ~= frame then return end
+    return addon, view
+end
+
+local function IsOpenMapSlot(pin, root, slot)
+    local node = pin and type(pin.GetParent) == "function" and pin:GetParent() == root and pin.node
+    return type(node) == "table" and node.isTaxiSlot == true and node.slot == slot
+        and TaxiWindow.IsReachable(node.state)
+end
+
+local function OpenMapAnchor(addon, slot)
+    local engine = type(addon) == "table" and addon.MapEngine
+    if type(engine) ~= "table" or type(engine.PinRoot) ~= "function" then return end
+    local ok, root = pcall(engine.PinRoot)
+    if not ok or type(root) ~= "table" or type(root.GetChildren) ~= "function" then return end
+    if openMapRoot ~= root or not openMapPins then
+        local pins = {}
+        for _, pin in ipairs({ root:GetChildren() }) do
+            local node = pin.node
+            if type(node) == "table" and type(node.slot) == "number" and IsOpenMapSlot(pin, root, node.slot) then
+                if pins[node.slot] == nil then pins[node.slot] = pin else pins[node.slot] = false end
+            end
+        end
+        openMapRoot, openMapPins = root, pins
+    end
+    local pin = openMapPins[slot]
+    if IsOpenMapSlot(pin, root, slot) then return pin, true end
+end
+
 local function BuildSnapshot(frame, mapID)
     local classic = frame == TaxiFrame
-    local data = { frame = frame, mapID = mapID, bySlot = {}, reachable = {}, visible = {}, visibleByID = {}, reachableByID = {} }
+    local data = { frame = frame, mapID = mapID, bySlot = {}, reachable = {}, reachableByID = {} }
     local live, pins = {}, {}
     for _, node in ipairs(ReadLiveNodes(mapID) or {}) do
         if node.slotIndex then live[node.slotIndex] = node end
@@ -245,10 +279,6 @@ local function BuildSnapshot(frame, mapID)
                 if node.nodeID then
                     local prior = data.reachableByID[node.nodeID]
                     if prior == nil then data.reachableByID[node.nodeID] = node else data.reachableByID[node.nodeID] = false end
-                end
-                if node.pin then
-                    data.visible[#data.visible + 1] = node
-                    if node.nodeID then data.visibleByID[node.nodeID] = node end
                 end
             end
         end
@@ -296,8 +326,25 @@ end
 
 function TaxiWindow.GetAnchor(frame, slotIndex, nodeID)
     local data = TaxiWindow.GetSnapshot(frame)
-    local node = data and (data.bySlot[slotIndex] or data.visibleByID[nodeID])
-    if node and (not nodeID or node.nodeID == nodeID) and TaxiWindow.IsVisible(node.pin) then return node.pin end
+    local node = data and (data.bySlot[slotIndex] or data.reachableByID[nodeID])
+    if not node or nodeID and node.nodeID ~= nodeID or not TaxiWindow.IsReachable(node.state) then return end
+    local addon, view = OpenMapView(data.frame)
+    if view then return OpenMapAnchor(addon, node.slotIndex) end
+    local pin = node.pin
+    if data.frame == TaxiFrame then
+        pin = rawget(_G, "TaxiButton" .. node.slotIndex)
+    elseif modernAnchors then
+        pin = modernAnchors[node.slotIndex]
+    end
+    if data.frame ~= TaxiFrame and pin and node.nodeID
+        and (not pin.taxiNodeData or pin.taxiNodeData.nodeID ~= node.nodeID) then
+        return
+    end
+    if TaxiWindow.IsVisible(pin) then
+        local alpha = pin.GetEffectiveAlpha or pin.GetAlpha
+        local opacity = alpha and alpha(pin)
+        if type(opacity) ~= "number" or opacity > 0 then return pin end
+    end
 end
 
 -- Re-read the actual copper quote immediately before guide auto-selection.
@@ -338,6 +385,35 @@ local function Notify(frame)
     for _, listener in ipairs(listeners) do listener(frame, openSerial) end
 end
 
+local anchorRefresh = NS.Internal.Scheduling.CreateCoalescer(function()
+    local frame = TaxiWindow.GetOpenFrame()
+    if frame then
+        local _, view = OpenMapView(frame)
+        if not view and frame ~= TaxiFrame then
+            modernAnchors = {}
+            ReadModernPins(frame, modernAnchors)
+        end
+        for _, listener in ipairs(anchorListeners) do listener(frame) end
+    end
+end)
+
+local function InvalidateOpenMapAnchors()
+    openMapRoot, openMapPins, modernAnchors = nil, nil, nil
+    if TaxiWindow.GetOpenFrame() then anchorRefresh:Request() end
+end
+
+local function HookOpenMap()
+    local addon = rawget(_G, "STBU_OpenMapFlightmap")
+    local map = type(addon) == "table" and addon.TaxiMap
+    if type(map) ~= "table" or openMapHooks[map] or type(hooksecurefunc) ~= "function"
+        or type(map.RebuildPins) ~= "function" or type(map.UpdateModeUI) ~= "function" then
+        return
+    end
+    openMapHooks[map] = true
+    hooksecurefunc(map, "RebuildPins", InvalidateOpenMapAnchors)
+    hooksecurefunc(map, "UpdateModeUI", InvalidateOpenMapAnchors)
+end
+
 -- A map refresh installs hooks on newly created flight frames. Those hooks schedule the next refresh.
 local HookFrames
 local refresh = NS.Internal.Scheduling.CreateCoalescer(function()
@@ -352,6 +428,7 @@ end)
 
 local function Invalidate()
     snapshot = nil
+    openMapRoot, openMapPins, modernAnchors = nil, nil, nil
     refresh:Request()
 end
 
@@ -365,6 +442,8 @@ local function HookFrame(frame)
     frame:HookScript("OnHide", function()
         if frame == activeFrame then
             activeFrame, snapshot = nil, nil
+            anchorRefresh:Cancel()
+            openMapRoot, openMapPins, modernAnchors = nil, nil, nil
             Notify(nil)
             if TaxiWindow.GetOpenFrame() then refresh:Request() end
         end
@@ -380,6 +459,11 @@ end
 HookFrames = function()
     HookFrame(FlightMapFrame)
     HookFrame(TaxiFrame)
+    HookOpenMap()
+end
+
+function TaxiWindow.SubscribeAnchors(listener)
+    anchorListeners[#anchorListeners + 1] = listener
 end
 
 function TaxiWindow.Subscribe(listener)
@@ -400,6 +484,8 @@ function TaxiWindow.Subscribe(listener)
             if event == "TAXIMAP_CLOSED" then
                 closed, activeFrame, snapshot, pendingOpen = true, nil, nil, nil
                 refresh:Cancel()
+                anchorRefresh:Cancel()
+                openMapRoot, openMapPins, modernAnchors = nil, nil, nil
                 Notify(nil)
             elseif event == "TAXIMAP_OPENED" then
                 closed, pendingOpen = nil, true

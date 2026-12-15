@@ -680,14 +680,14 @@ function NS.ShowFlightMapCatalogHover(slotIndex, nodeID, rowKind)
         NS.HideFlightMapCatalogHover()
         return false
     end
-    local pin = TaxiWindow.GetAnchor(frame, tonumber(slotIndex), tonumber(nodeID))
+    local pin, openMap = TaxiWindow.GetAnchor(frame, tonumber(slotIndex), tonumber(nodeID))
     if not pin then
         NS.HideFlightMapCatalogHover()
         return false
     end
 
     local marker = EnsureHoverMarker()
-    local parent = type(pin.GetParent) == "function" and pin:GetParent() or frame
+    local parent = openMap and pin or type(pin.GetParent) == "function" and pin:GetParent() or frame
     local level = type(pin.GetFrameLevel) == "function" and pin:GetFrameLevel() or 10
     local color = HOVER_COLORS[rowKind] or HOVER_COLORS.normal
     marker:SetParent(parent or frame)
@@ -1293,6 +1293,10 @@ function NS.InitializeFlightMapCatalog()
         else
             HideCatalog()
         end
+    end)
+    TaxiWindow.SubscribeAnchors(function()
+        local row = catalog.hoveredRow
+        if row and row.node and row:IsVisible() then ShowRowHover(row, false) end
     end)
     frame:SetScript("OnUpdate", function(_, elapsed)
         catalog.layoutElapsed = (catalog.layoutElapsed or 0) + (tonumber(elapsed) or 0)

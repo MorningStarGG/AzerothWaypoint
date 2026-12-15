@@ -69,6 +69,7 @@ NS.Internal.PolestarProvider = {
         end
     end,
     Subscribe = function(fn) captured.listener = fn end,
+    SubscribeProgress = function(fn) captured.progress = fn end,
     Action = function(...)
         actions[#actions + 1] = { ... }; return true
     end,
@@ -94,7 +95,15 @@ Common.ModuleFactory = {
 Common.Controls = {
     Create = function(f, config) f.buttons = config end,
     SetModuleHeader = function(_, key) assert(key == "polestar") end,
-    Update = function(_, current, total, percent) assert(current == 5 and total == 20 and percent == 20) end,
+    Update = function(_, current, total, percent, _, details)
+        assert(current == 5 and total == 20 and percent == 20)
+        assert(details.lines[1] == "Step 5 of 20" and details.lines[2] == "4 of 20 steps done")
+    end,
+    UpdateProgress = function(_, current, total, percent, details)
+        assert(current == 5 and total == 20 and percent == 25)
+        assert(details.lines[2] == "5 of 20 steps done")
+        captured.paintedProgress = true
+    end,
     SetBlockHeaderText = function(block, text) block.text = text end,
     SetStepCheckbox = function(block, _, binding) block.checkbox = binding end,
 }
@@ -150,6 +159,10 @@ assert(block.rows[1].mouseEnabled, "Goal actions did not enable mouse input")
 module.buttons.onNext()
 assert(actions[1][1] == "next", "Next incorrectly completes or skips")
 local a, d = attaches, dirty
+snapshot.done = 5
+captured.progress(snapshot)
+assert(captured.paintedProgress and attaches == a and dirty == d, "Progress dirtied the Viewer")
+snapshot.done = 4
 listener(snapshot, false)
 assert(attaches == a and dirty == d, "Unchanged update dirtied or reattached Viewer")
 assert(NS.GetPolestarTrackerViewerStatus().host == "ellesmere")

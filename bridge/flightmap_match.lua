@@ -154,7 +154,6 @@ local function MatchLeg(displayedMapID, leg, reachable, reachableByID)
                 node = node,
                 nodeID = nodeID,
                 slotIndex = node.slotIndex,
-                pin = node.pin,
             }
         end
         return nil
@@ -185,7 +184,6 @@ local function MatchLeg(displayedMapID, leg, reachable, reachableByID)
         node = node,
         nodeID = node.nodeID,
         slotIndex = node.slotIndex,
-        pin = node.pin,
     }
 end
 
@@ -375,8 +373,7 @@ local function MatchGuideFlight(record, window, assist)
         intent = intent,
         node = node,
         nodeID = node.nodeID,
-        slotIndex = node.slotIndex,
-        pin = node.pin
+        slotIndex = node.slotIndex
     }
 end
 
