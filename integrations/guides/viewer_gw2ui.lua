@@ -219,11 +219,13 @@ local function Flush()
         state.reanchor = nil
         changed = PositionSection(state)
     end
-    local width = state.root:GetWidth()
+    local rootWidth = state.root:GetWidth()
+    local questWidth = state.quest and state.quest:GetWidth()
+    local width = questWidth and questWidth > 0 and math.min(rootWidth, questWidth) or rootWidth
     if width > 0 and (state.dirty or state.width ~= width) then
         state.width, state.dirty = width, nil
         local height = Custom.Layout(container, width)
-        if height > 0 then container:SetHeight(height) end
+        if height > 0 and container:GetHeight() ~= height then container:SetHeight(height) end
         changed = changed or state.height ~= height
         state.height = height
         Host.counters.layouts = Host.counters.layouts + 1
@@ -291,13 +293,24 @@ function Host:SetModuleContainer(module, target)
             end)
             hooked[gw] = true
         end
+        local quest = gw.ObjectiveTrackerContainer and gw.ObjectiveTrackerContainer.Quests
+        if quest and quest:GetParent() ~= child then quest = nil end
+        if quest and not hooked[quest] then
+            quest:HookScript("OnSizeChanged", function(self, width)
+                if active and active.quest == self and active.width ~= width then Schedule() end
+            end)
+            hooked[quest] = true
+        end
         if not hooked[root] then
             root:HookScript("OnSizeChanged", function(self, width)
-                if active and active.root == self and active.width ~= width then Schedule() end
+                if active and active.root == self and active.rootWidth ~= width then
+                    active.rootWidth = width
+                    Schedule()
+                end
             end)
             hooked[root] = true
         end
-        active = { root = root, child = child, sections = sections, reanchor = true }
+        active = { root = root, rootWidth = root:GetWidth(), child = child, quest = quest, sections = sections, reanchor = true }
         AttachScroll(active, gw)
         target:SetParent(child)
         target:Show()

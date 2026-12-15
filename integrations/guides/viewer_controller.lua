@@ -86,6 +86,16 @@ function Common.CreateViewerController(config)
         if Host.GetAttachmentAvailability then
             local ready, reason, waiting = Host.GetAttachmentAvailability()
             if not ready then
+                -- Honor the selected custom host while its native tracker is
+                -- unavailable, even if a previous host still has a module.
+                if self.manager then
+                    local manager = Host.GetManager()
+                    if (self.manager.DetachWhileUnavailable or manager and manager.DetachWhileUnavailable)
+                        and not InCombatLockdown() then
+                        if Common.CombatProxy then Common.CombatProxy.Uninstall(config.providerKey) end
+                        self:ReleaseRegistration()
+                    end
+                end
                 self:CancelRetry()
                 if not waiting then ReportHostFailure(reason) end
                 return false, waiting == true
@@ -98,6 +108,7 @@ function Common.CreateViewerController(config)
         local manager, parent = Host.GetManager(), Host.GetTrackerFrame()
         if not manager or not parent then return false end
         if self.manager and (self.manager ~= manager or self.container ~= parent) then self:ReleaseRegistration() end
+        if Host.ApplyNativeModuleWidth and Host.IsBlizzardHost() then Host.ApplyNativeModuleWidth(frame) end
         local registered, failure = Host.TryRegisterOnce(manager, frame, parent)
         if not registered then
             if failure then

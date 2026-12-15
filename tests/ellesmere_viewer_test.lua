@@ -3,7 +3,7 @@ local NativePath = dofile("tests/native_path.lua")
 -- Run from the addon root with Lua 5.1. Exercises the real host against the
 -- installed Ellesmere renderer, with only WoW frame/game services simulated.
 local function expect(value, message) if not value then error(message, 2) end end
-local pending, frames, config = {}, {}, { customMaxHeight = 160, customScrollbar = "always" }
+local pending, allFrames, config = {}, {}, { customMaxHeight = 160, customScrollbar = "always" }
 local function flush()
     local count = 0
     while #pending > 0 do
@@ -60,6 +60,10 @@ function Frame:SetScript(key, fn) self.scripts[key] = fn end
 
 function Frame:GetScript(key) return self.scripts[key] end
 
+function Frame:RegisterEvent(event) self.events[event] = true end
+
+function Frame:UnregisterEvent(event) self.events[event] = nil end
+
 function Frame:HookScript(key, fn)
     local original = self:GetScript(key)
     self:SetScript(key, function(...)
@@ -96,12 +100,15 @@ function Frame:GetEffectiveScale() return 1 end
 function Frame:SetMouseMotionEnabled() end
 
 local function create(kind, name, parent)
-    local frame = setmetatable({ kind = kind, children = {}, scripts = {}, points = {}, shown = true }, Frame)
+    local frame = setmetatable({ kind = kind, children = {}, scripts = {}, points = {}, events = {}, shown = true },
+        Frame)
+    allFrames[#allFrames + 1] = frame
     frame:SetParent(parent)
-    if name then
-        frames[name] = frame; _G[name] = frame
-    end
+    if name then _G[name] = frame end
     return frame
+end
+local function fire(event)
+    for _, frame in ipairs(allFrames) do if frame.events[event] then frame.scripts.OnEvent(frame, event) end end
 end
 _G.CreateFrame, _G.UIParent = create, create("Frame")
 _G.C_Timer = { After = function(_, callback) pending[#pending + 1] = callback end }
@@ -190,6 +197,7 @@ local originalBarShown, originalThumbPoint = bar.SetShown, thumb.SetPoint
 local nativeRefresh, lastQuestHeight = nil, 80
 _G.EllesmereUIQuestTracker = {
     Cfg = function(key) return config[key] end,
+    RefreshFonts = function() end,
     CustomListHeight = function(y) return EllesmereUI._unlockActive and 160 or math.min(24 + y + (y > 0 and 8 or 0), 160) end,
 }
 EllesmereUI.RefreshQuestTrackerRows = function() C_Timer.After(0, function() assert(nativeRefresh)(lastQuestHeight) end) end
@@ -240,6 +248,17 @@ expect(a:GetPoint(1) == "TOPLEFT" and b.points[1][5] == -76, "Provider order/pla
 expect(quest.points[1][5] == -132, "Quest rows were not offset below the guides")
 expect(bar:IsShown(), "Combined content did not get a scrollbar")
 expectThumb("Initial attachment did not paint the thumb")
+expect(math.abs(a.blockOffsetX - 27.4) < 0.001, "Guide text did not match the native quest title column")
+combat = true
+config.customQuestIcons = "none"
+EllesmereUIQuestTracker.RefreshFonts(); flush()
+expect(math.abs(a.blockOffsetX - 27.4) < 0.001, "Guide geometry changed in combat")
+combat = false
+fire("PLAYER_REGEN_ENABLED"); flush()
+expect(a.blockOffsetX == 20, "Removing native icons did not retain the guide checkbox gutter")
+config.customQuestIcons, config.titleFontSize = "dynamic", 16
+EllesmereUIQuestTracker.RefreshFonts(); flush()
+expect(math.abs(a.blockOffsetX - 32.6) < 0.001, "Guide text did not follow the resized native icon column")
 local oldRenders, oldUpdates = renders, a.updates + b.updates
 scroll:GetScript("OnMouseWheel")(scroll, -2)
 local custom = AzerothWaypointNS.Internal.GuideTrackerViewer.CustomHost
@@ -437,6 +456,27 @@ selected = false
 _G.ObjectiveTrackerFrame, _G.ObjectiveTrackerManager = create("Frame"), {}
 expect(sharedHost.IsBlizzardHost() and sharedHost.GetTrackerFrame() == ObjectiveTrackerFrame
     and sharedHost.GetManager() == ObjectiveTrackerManager, "Retail skin-only lost Blizzard docking")
+assert(loadfile("core/scheduling.lua"))()
+_G.QuestObjectiveTracker = create("Frame", nil, ObjectiveTrackerFrame)
+QuestObjectiveTracker:SetWidth(260)
+local nativeGuide = create("Frame", nil, ObjectiveTrackerFrame)
+nativeGuide.parentContainer = ObjectiveTrackerFrame
+nativeGuide.MarkDirty = function(self) self.updates = (self.updates or 0) + 1 end
+sharedHost.ApplyNativeModuleWidth(nativeGuide)
+expect(nativeGuide:GetWidth() == 260, "Retail Viewer missed the permanent native quest width")
+combat = true
+QuestObjectiveTracker:SetWidth(310)
+fire("EDIT_MODE_LAYOUTS_UPDATED"); flush()
+expect(nativeGuide:GetWidth() == 260, "Native Viewer resized in combat")
+combat = false
+fire("PLAYER_REGEN_ENABLED"); flush()
+expect(nativeGuide:GetWidth() == 310 and nativeGuide.updates == 1, "Native Viewer missed the deferred width")
+fire("EDIT_MODE_LAYOUTS_UPDATED"); flush()
+expect(nativeGuide.updates == 1, "Unchanged native width rebuilt the Viewer")
+_G.issecretvalue = function(value) return value == 310 end
+sharedHost.ApplyNativeModuleWidth(nativeGuide)
+expect(nativeGuide:GetWidth() == 240, "A restricted quest width did not use the fallback")
+_G.issecretvalue = nil
 selected = true
 local ready, reason, waiting = sharedHost.GetAttachmentAvailability()
 expect(not ready and not waiting and reason:find("Retail development tracker", 1, true),
@@ -563,7 +603,7 @@ if file then
     root.SetAlpha = function(self, value) self.alpha = value end
     environment.C_TradeSkillUI.GetRecipesTracked = function() return sourceHeight > 0 and { 42 } or {} end
     environment.UpdateVisibility = LoadNative("return function() " .. visibility .. " end",
-    "installed Ellesmere visibility")
+        "installed Ellesmere visibility")
     local render = LoadNative("return function()\n" .. body .. "\nend", "installed Ellesmere Render")
     local complete
     local function NativeFold(frame, _, height, done, snap)

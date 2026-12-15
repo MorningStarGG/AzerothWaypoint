@@ -219,6 +219,24 @@ assert(
     "Buttons on a narrow row did not move below the text and wrap")
 A.ReleaseRow(narrow)
 
+local hostRow = f.Frame(); hostRow:SetSize(160, 18)
+hostRow.Text = f.Frame(hostRow)
+hostRow.GetLeft = function() return 0 end
+hostRow.Text.GetLeft = function() return 8 end
+hostRow.Text:SetPoint("LEFT", hostRow, "LEFT", 8, 0)
+hostRow.Text:SetPoint("RIGHT", hostRow, "RIGHT", 0, 0)
+local hostModule = f.Frame(); hostModule:SetWidth(160)
+local hostBlock = { parentModule = hostModule, height = 18 }
+hostModule.blockOffsetX = 20
+A.BeginLayout(hostModule); A.BindRow(hostRow, "apr", 6, hostModule, hostBlock)
+assert(hostRow._awpInlineActions.buttons[1]:GetPoint() == "TOPRIGHT")
+A.ReleaseRow(hostRow)
+hostModule.blockOffsetX = 32
+A.BeginLayout(hostModule); A.BindRow(hostRow, "apr", 6, hostModule, hostBlock)
+assert(hostRow._awpInlineActions.buttons[1]:GetPoint() == "TOP",
+"Tracker icon gutter did not reduce the action row's usable width")
+A.ReleaseRow(hostRow)
+
 settings.polestar = { inline = true, types = {} }
 A.Register("polestar", { stepActions = true })
 A.models.polestar = A.models.apr

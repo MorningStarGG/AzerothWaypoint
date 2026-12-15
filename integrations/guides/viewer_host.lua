@@ -17,6 +17,7 @@ local Host                          = {}
 local Ellesmere                     = NS.Internal.GuideTrackerViewer.EllesmereHost
 local Questie                       = NS.Internal.GuideTrackerViewer.QuestieHost
 local GW2UI                         = NS.Internal.GuideTrackerViewer.GW2UIHost
+local Syling                        = NS.Internal.GuideTrackerViewer.SylingHost
 NS.Internal.GuideTrackerViewer.Host = Host
 
 Host.NATIVE_DOCK_WARNING            =
@@ -66,6 +67,7 @@ local function GetCustomHost()
     if GW2UI and GW2UI.IsSelected() then return GW2UI, "gw2ui" end
     -- Daylight's native suppression persists during the handoff to Questie.
     if Daylight and Daylight.BlocksBlizzardDocking and Daylight.BlocksBlizzardDocking() then return Daylight, "daylight" end
+    if Syling and Syling.IsSelected() then return Syling, "syling" end
     if unavailable then return nil, "ellesmere", unavailable end
 end
 
@@ -107,6 +109,13 @@ local function GetDockingSupportStatus()
     if id == "gw2ui" then
         local _, reason = GW2UI.GetAvailability()
         return "gw2ui", reason or "Guide Viewers share GW2 UI's scrolling tracker above its quests.", false
+    end
+    if id == "syling" then
+        local _, reason = Syling.GetAvailability()
+        return "syling",
+            reason or
+            "Guide Viewers share Syling Tracker's scrolling area. Use Contents Tracked in Syling Tracker to choose where the guides appear.",
+            false
     end
     return "blizzard", Host.NATIVE_DOCK_WARNING, true
 end
@@ -172,6 +181,7 @@ local hostLabels = {
     daylight = "DaylightUI Quest Tracker",
     questie = "Questie Tracker",
     gw2ui = "GW2 UI Quest Tracker",
+    syling = "Syling Tracker",
     blizzard = "Blizzard Objective Tracker",
 }
 local hostSupport = {
@@ -180,6 +190,7 @@ local hostSupport = {
     daylight = "custom tracker, shared scrolling on Forever",
     questie = "custom tracker, shared scrolling on Forever",
     gw2ui = "custom tracker, shared scrolling on Retail and Forever",
+    syling = "custom tracker, shared scrolling",
     blizzard = "experimental, known taint risk",
 }
 
@@ -188,6 +199,53 @@ local function ReadFrame(frame, key, expectedType)
     if type(method) ~= "function" then return end
     local ok, value = pcall(method, frame)
     if ok and type(value) == expectedType and not (issecretvalue and issecretvalue(value)) then return value end
+end
+
+function Host.GetNativeModuleWidth()
+    -- Permanent quest modules provide the section width even with an empty
+    -- log. The tracker root can include margins that do not belong to a row.
+    for _, name in ipairs({ "QuestObjectiveTracker", "CampaignQuestObjectiveTracker" }) do
+        local quest = rawget(_G, name)
+        if quest and not (quest.IsForbidden and quest:IsForbidden()) then
+            local width = ReadFrame(quest, "GetWidth", "number")
+            if width and width > 0 then return width end
+        end
+    end
+end
+
+local nativeWidths, nativeWidthEvents
+
+function Host.ApplyNativeModuleWidth(module)
+    if not nativeWidths then nativeWidths = setmetatable({}, { __mode = "k" }) end
+    nativeWidths[module] = true
+    if not nativeWidthEvents then
+        nativeWidthEvents = CreateFrame("Frame")
+        local refresh = NS.Internal.Scheduling.CreateCoalescer(function()
+            if InCombatLockdown() then
+                nativeWidthEvents:RegisterEvent("PLAYER_REGEN_ENABLED"); return
+            end
+            if not IsBlizzardHost() then return end
+            local width = Host.GetNativeModuleWidth() or 240
+            local tracker = GetTrackerFrame()
+            for viewer in pairs(nativeWidths) do
+                if viewer.parentContainer == tracker and viewer:IsShown() and viewer:GetWidth() ~= width then
+                    viewer:SetWidth(width)
+                    viewer:MarkDirty()
+                end
+            end
+        end)
+        nativeWidthEvents:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
+        nativeWidthEvents:SetScript("OnEvent", function(self, event)
+            if event == "PLAYER_REGEN_ENABLED" then self:UnregisterEvent(event) end
+            refresh:Request()
+        end)
+    end
+    if not InCombatLockdown() then
+        local width = Host.GetNativeModuleWidth() or 240
+        if module:GetWidth() ~= width then module:SetWidth(width) end
+    else
+        nativeWidthEvents:RegisterEvent("PLAYER_REGEN_ENABLED")
+    end
 end
 
 function NS.GetObjectiveTrackerVisibilityStatus()
@@ -204,6 +262,10 @@ function NS.GetObjectiveTrackerVisibilityStatus()
     elseif host == "gw2ui" then
         frame = GW2UI.GetRoot()
         local _, reason = GW2UI.GetAvailability()
+        support = reason
+    elseif host == "syling" then
+        frame = Syling.GetRoot()
+        local _, reason = Syling.GetAvailability()
         support = reason
     else
         frame = GetTrackerFrame()
@@ -389,7 +451,7 @@ local function TryRegisterOnce(mgr, frame, container)
     ApplyGuideRank(frame, mgr)
     local ok, result, reason = pcall(mgr.SetModuleContainer, mgr, frame, container)
     if not ok then
-        if mgr == Ellesmere or mgr == Daylight or mgr == Questie or mgr == GW2UI then mgr.NoteAttachmentFailure(result) end
+        if type(mgr.NoteAttachmentFailure) == "function" then mgr.NoteAttachmentFailure(result) end
         return false, tostring(result)
     end
     if result == false and reason then return false, reason end
@@ -446,6 +508,7 @@ function Host.GetAttachmentAvailability()
     end
     if id == "questie" then return Questie.GetAvailability() end
     if id == "gw2ui" then return GW2UI.GetAvailability() end
+    if id == "syling" then return Syling.GetAvailability() end
     return true
 end
 
@@ -453,6 +516,7 @@ function Host.RegisterReadyCallback(callback)
     if Daylight then Daylight.RegisterReadyCallback(callback) end
     if Questie and Questie.RegisterReadyCallback then Questie.RegisterReadyCallback(callback) end
     if GW2UI then GW2UI.RegisterReadyCallback(callback) end
+    if Syling then Syling.RegisterReadyCallback(callback) end
     return RegisterKTReadyCallback(callback)
 end
 

@@ -123,17 +123,38 @@ end
 
 local function Order(a, b) return (a.uiOrder or 0) < (b.uiOrder or 0) end
 local MODULE_GAP = 6
+local CHECKBOX_GUTTER = 20 -- 15-unit checkbox, 3-unit gap and 2 units of clearance.
 
-function Custom.Layout(container, width)
-    local changed = container._awpLayoutWidth ~= width
-    container._awpLayoutWidth = width
-    container:SetWidth(width)
+local function ApplyModuleGeometry(module, width, textInset)
+    local changed = module:GetWidth() ~= width
+    if changed then module:SetWidth(width) end
+    if textInset ~= nil then
+        local inset = math.max(CHECKBOX_GUTTER, textInset)
+        if not module._awpTextInset then module._awpBaseBlockOffsetX = module.blockOffsetX end
+        if module.blockOffsetX ~= inset then
+            module.blockOffsetX = inset
+            changed = true
+        end
+        module._awpTextInset = inset
+    elseif module._awpTextInset then
+        module.blockOffsetX = module._awpBaseBlockOffsetX
+        module._awpBaseBlockOffsetX, module._awpTextInset = nil, nil
+        changed = true
+    end
+    return changed
+end
+
+function Custom.Layout(container, width, textInset)
+    if container._awpLayoutWidth ~= width then
+        container._awpLayoutWidth = width
+        container:SetWidth(width)
+    end
     table.sort(container.modules, Order)
     local actions = Common.GuideActions
     local y, gap = 0, 0
     for index = 1, #container.modules do
         local module = container.modules[index]
-        module:SetWidth(width)
+        local changed = ApplyModuleGeometry(module, width, textInset)
         if changed or module.isDirty or module._awpCustomHostHeight == nil then
             local height = module:Update(1000000, false)
             module._awpCustomHostHeight = math.max(0, tonumber(height) or module:GetHeight())
@@ -141,14 +162,21 @@ function Custom.Layout(container, width)
         local height = module._awpCustomHostHeight
         if height > 0 and module:IsShown() then
             y = y + gap
-            module:ClearAllPoints()
-            module:SetPoint("TOPLEFT", container, "TOPLEFT", 0, -y)
+            if module._awpCustomHostY ~= y then
+                module:ClearAllPoints()
+                module:SetPoint("TOPLEFT", container, "TOPLEFT", 0, -y)
+                module._awpCustomHostY = y
+            end
             y = y + height
             local trailingPadding = actions and actions.GetTrailingPadding(module) or 0
             gap = math.max(0, MODULE_GAP - trailingPadding)
         end
     end
-    container:SetHeight(math.max(y, 1))
+    local height = math.max(y, 1)
+    if container._awpLayoutHeight ~= height then
+        container._awpLayoutHeight = height
+        container:SetHeight(height)
+    end
     return y + gap
 end
 
@@ -178,7 +206,8 @@ function Custom.Remove(host, container, module)
         if container.modules[index] == module then table.remove(container.modules, index) end
     end
     host.moduleToContainerMap[module] = nil
-    module.parentContainer, module._awpCustomHostHeight = nil, nil
+    module.parentContainer, module._awpCustomHostHeight, module._awpCustomHostY = nil, nil, nil
+    if module._awpTextInset then ApplyModuleGeometry(module, module:GetWidth()) end
     module:Hide()
     local original = module._awpCustomHostMethods
     if original then

@@ -7,7 +7,7 @@
 ## SavedVariables: AzerothWaypointDB
 ## SavedVariablesPerCharacter: AzerothWaypointCharDB
 ## RequiredDeps: TomTom
-## OptionalDeps: ZygorGuidesViewer, ZygorGuidesViewerForever, DugisGuideViewerZ, RXPGuides, Polestar, APR, WoWPro, BtWQuests, QuestieDB, Questie, QuestieRouter, Beeline, AuroraGuide, Mapzeroth, FarstriderLib, FarstriderLibData, !KalielsTracker, EllesmereUI, EllesmereUIBlizzardSkin, EllesmereUIQuestTracker, ElvUI, DaylightUI, DaylightUI_Quests, GW2_UI, WorldQuestTab, HandyNotes, HandyNotes_MapNotes, SilverDragon, RareScanner, InFlight
+## OptionalDeps: ZygorGuidesViewer, ZygorGuidesViewerForever, DugisGuideViewerZ, RXPGuides, Polestar, APR, WoWPro, BtWQuests, QuestieDB, Questie, QuestieRouter, Beeline, AuroraGuide, Mapzeroth, FarstriderLib, FarstriderLibData, !KalielsTracker, EllesmereUI, EllesmereUIBlizzardSkin, EllesmereUIQuestTracker, ElvUI, DaylightUI, DaylightUI_Quests, GW2_UI, SylingTracker, WorldQuestTab, HandyNotes, HandyNotes_MapNotes, SilverDragon, RareScanner, InFlight
 ## AddonCompartmentFunc: AzerothWaypoint_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: AzerothWaypoint_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: AzerothWaypoint_OnAddonCompartmentLeave
@@ -165,6 +165,7 @@ integrations/guides/viewer_ellesmere.lua
 integrations/guides/viewer_daylight.lua
 integrations/guides/viewer_questie.lua
 integrations/guides/viewer_gw2ui.lua
+integrations/guides/viewer_syling.lua
 integrations/guides/viewer_host.lua
 integrations/guides/viewer_quest_details.lua
 integrations/guides/viewer_module.lua

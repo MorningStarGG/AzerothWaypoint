@@ -23,6 +23,8 @@ local CONTROL_GAP = 3
 local STATUS_GAP = 2
 local DEFAULT_PROGRESS_WIDTH = 58
 local MIN_PROGRESS_WIDTH = 28
+local PROVIDER_NAME_GAP = 7
+local MIN_TRUNCATED_NAME_WIDTH = 16
 
 local STYLE_LAYOUT = {
     square = { counterYOffset = 0 },
@@ -247,8 +249,15 @@ function API.SetModuleHeader(frame, providerKey, label)
         and NS.GetGuideTrackerViewerSettings(providerKey) or nil
     local hideName = settings and settings.hideProviderName == true
     local name = label or providerKey or "Guide"
-    text:SetText(hideName and "" or name)
+    local shownName = hideName and "" or name
     local controls = frame._awpControls
+    if not controls or controls.providerNameText ~= shownName then
+        text:SetText(shownName)
+        if controls then
+            controls.providerNameText = shownName
+            controls.providerNameWidth = nil
+        end
+    end
     if controls then
         controls.progressBar._awpProviderLabel, controls.guideBtn._awpProviderLabel = name, name
     end
@@ -282,6 +291,27 @@ local function ApplyProgressStyle(bar, providerKey)
     end
 end
 
+local function InvalidateProviderNameFont(controls, title)
+    if not title or type(title.GetFont) ~= "function" then return false end
+    local file, size, flags = title:GetFont()
+    if file == controls.providerNameFile and size == controls.providerNameSize
+        and flags == controls.providerNameFlags then
+        return false
+    end
+    controls.providerNameFile, controls.providerNameSize, controls.providerNameFlags = file, size, flags
+    controls.providerNameWidth = nil
+    return true
+end
+
+local function GetProviderNameWidth(controls, title)
+    if controls.providerNameWidth == nil then
+        if not title or type(title.GetUnboundedStringWidth) ~= "function" then return 0 end
+        local width = title:GetUnboundedStringWidth()
+        controls.providerNameWidth = type(width) == "number" and math.ceil(width) or 0
+    end
+    return controls.providerNameWidth
+end
+
 function API.RefreshAppearance(frame)
     local controls = frame._awpControls
     local bar = controls and controls.progressBar
@@ -292,6 +322,8 @@ function API.RefreshAppearance(frame)
         if title and NS.Internal.Appearance then
             NS.Internal.Appearance.Text(title, "guide." .. frame._awpGuideProvider, "ACCENT", "enabled", "toolbar")
         end
+        -- Also picks up a change to the font object inherited by the label.
+        InvalidateProviderNameFont(controls, title)
     end
     local appearance = NS.Internal.Appearance
     bar._awpRequestedWidth = appearance and appearance.GetProgressWidth
@@ -321,6 +353,8 @@ function API.LayoutHeader(frame)
     local settings = type(NS.GetGuideTrackerViewerSettings) == "function"
         and NS.GetGuideTrackerViewerSettings(frame._awpGuideProvider) or nil
     local hideName = settings and settings.hideProviderName == true or false
+    local title = header.Text or header.HeaderText
+    local fullNameWidth = not hideName and GetProviderNameWidth(controls, title) or 0
     local active, compact = controls.indicatorActive == true, controls.compactIndicator ~= false
     local collapse = header.MinimizeButton
     local hasCollapse = collapse and collapse:IsShown() or false
@@ -329,13 +363,14 @@ function API.LayoutHeader(frame)
         and controls.layoutThemedControls == themedControls
         and controls.layoutHideName == hideName and controls.layoutActive == active
         and controls.layoutCompact == compact and controls.layoutCollapse == hasCollapse
-        and controls.layoutRequested == requested then
+        and controls.layoutRequested == requested and controls.layoutFullNameWidth == fullNameWidth then
         return
     end
     controls.layoutWidth, controls.layoutStyle, controls.layoutThemed = width, style, themed
     controls.layoutThemedControls = themedControls
     controls.layoutHideName, controls.layoutActive, controls.layoutCompact = hideName, active, compact
-    controls.layoutCollapse, controls.layoutRequested = hasCollapse, requested
+    controls.layoutCollapse, controls.layoutRequested, controls.layoutFullNameWidth = hasCollapse, requested,
+        fullNameWidth
 
     local showBar = not layout.hideBar
     local barGap = style == "rounded" and not themed and 6 or CONTROL_GAP
@@ -352,17 +387,43 @@ function API.LayoutHeader(frame)
         indicatorWidth = 12
     end
     local statusSpace = collapseSpace + (active and (indicatorWidth + CONTROL_GAP) or 0)
-    local nameWidth = not hideName and math.min(48,
-        math.max(0, available - statusSpace - coreFixed - (showBar and MIN_PROGRESS_WIDTH or 0) - 7)) or 0
-    if nameWidth < 16 then nameWidth = 0 end
-    local left = HEADER_EDGE_INSET + (nameWidth > 0 and nameWidth + 7 or 0)
-    local right = width - HEADER_EDGE_INSET - statusSpace
-    local barWidth = showBar and math.min(requested, math.max(1, right - left - coreFixed)) or 0
-    local coreWidth = coreFixed + barWidth
-    -- Center the visible strip, making room for status only on its active guide.
-    -- A hidden provider name reserves no space on the left.
-    local stripWidth = coreWidth + statusSpace
-    local stripRight = left + (width - HEADER_EDGE_INSET - left + stripWidth) / 2
+    local fixedWidth = coreFixed + statusSpace
+    local nameSpace = available - fixedWidth - (showBar and MIN_PROGRESS_WIDTH or 0) - PROVIDER_NAME_GAP
+    local nameWidth = math.min(fullNameWidth, math.max(0, nameSpace))
+    if nameWidth < MIN_TRUNCATED_NAME_WIDTH and nameWidth < fullNameWidth then nameWidth = 0 end
+    local nameSpaceUsed = nameWidth > 0 and nameWidth + PROVIDER_NAME_GAP or 0
+    local barWidth = showBar and math.min(requested, math.max(1, available - nameSpaceUsed - fixedWidth)) or 0
+    -- Center the entire row, including the name when it is visible.
+    local rowWidth = nameSpaceUsed + fixedWidth + barWidth
+    local rowLeft = (width - rowWidth) / 2
+    local stripRight = rowLeft + rowWidth
+
+    if title then
+        if nameWidth > 0 and controls.layoutNameLeft ~= rowLeft and type(title.ClearAllPoints) == "function" then
+            title:ClearAllPoints()
+            title:SetPoint("LEFT", header, "LEFT", rowLeft, 0)
+            controls.layoutNameLeft = rowLeft
+        end
+        if controls.layoutNameWidth ~= nameWidth then
+            if type(title.SetWidth) == "function" then title:SetWidth(nameWidth) end
+            if title.SetWordWrap then title:SetWordWrap(false) end
+            SetWidgetShown(title, nameWidth > 0)
+            controls.layoutNameWidth = nameWidth
+        end
+    end
+    local showProviderInTooltip = nameWidth == 0 or nameWidth < fullNameWidth
+    bar._awpShowProviderLabel, controls.guideBtn._awpShowProviderLabel = showProviderInTooltip, showProviderInTooltip
+
+    if controls.stripHeaderWidth == width and controls.stripRight == stripRight
+        and controls.stripStatusSpace == statusSpace and controls.stripCollapseSpace == collapseSpace
+        and controls.stripIndicatorWidth == indicatorWidth and controls.stripBarWidth == barWidth
+        and controls.stripBarGap == barGap and controls.stripShowsBar == showBar then
+        return
+    end
+    controls.stripHeaderWidth, controls.stripRight = width, stripRight
+    controls.stripStatusSpace, controls.stripCollapseSpace = statusSpace, collapseSpace
+    controls.stripIndicatorWidth, controls.stripBarWidth = indicatorWidth, barWidth
+    controls.stripBarGap, controls.stripShowsBar = barGap, showBar
 
     if collapse then
         collapse:ClearAllPoints()
@@ -388,16 +449,6 @@ function API.LayoutHeader(frame)
     else
         controls.prevBtn:SetPoint("RIGHT", controls.nextBtn, "LEFT", -CONTROL_GAP, 0)
     end
-    local title = header.Text or header.HeaderText
-    if title and type(title.ClearAllPoints) == "function" and type(title.SetWidth) == "function" then
-        title:ClearAllPoints()
-        title:SetPoint("LEFT", header, "LEFT", HEADER_EDGE_INSET, 0)
-        title:SetWidth(nameWidth)
-        if title.SetWordWrap then title:SetWordWrap(false) end
-    end
-    SetWidgetShown(title, nameWidth > 0)
-    local tooltipName = hideName or nameWidth == 0
-    bar._awpHideProviderName, controls.guideBtn._awpHideProviderName = tooltipName, tooltipName
 end
 
 -- ============================================================
@@ -408,7 +459,7 @@ local function ShowControlTooltip(anchor, detail, position)
     local tooltip = _G.GameTooltip
     if not tooltip then return end
     tooltip:SetOwner(anchor, position)
-    local provider = anchor._awpHideProviderName and anchor._awpProviderLabel
+    local provider = anchor._awpShowProviderLabel and anchor._awpProviderLabel
     local subtitle = anchor._awpGuideSubtitle
     local guide = (anchor._awpShowGuideTitle or subtitle) and anchor._awpGuideTitle
     tooltip:SetText(provider or guide or detail, 1, 1, 1)
@@ -567,6 +618,19 @@ function API.Create(frame, config)
     frame._awpControls = controls
     if type(header.HookScript) == "function" then
         header:HookScript("OnSizeChanged", function() API.LayoutHeader(frame) end)
+    end
+    local title = header.Text or header.HeaderText
+    InvalidateProviderNameFont(controls, title)
+    local scheduling = NS.Internal.Scheduling
+    if title and hooksecurefunc and scheduling then
+        -- Tracker skins can set the font directly. Reflow after their styling
+        -- pass, without touching anchors from inside their font setters.
+        local reflow = scheduling.CreateCoalescer(function() API.LayoutHeader(frame) end)
+        local function OnFontChanged()
+            if InvalidateProviderNameFont(controls, title) then reflow:Request() end
+        end
+        if type(title.SetFont) == "function" then hooksecurefunc(title, "SetFont", OnFontChanged) end
+        if type(title.SetFontObject) == "function" then hooksecurefunc(title, "SetFontObject", OnFontChanged) end
     end
     if controls.hideNavigation then
         controls.prevBtn:Hide(); controls.nextBtn:Hide()

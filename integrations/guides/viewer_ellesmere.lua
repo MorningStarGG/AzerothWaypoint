@@ -14,8 +14,9 @@ NS.Internal.GuideTrackerViewer = NS.Internal.GuideTrackerViewer or {}
 local Custom = NS.Internal.GuideTrackerViewer.CustomHost
 local Host = { moduleToContainerMap = {} }
 NS.Internal.GuideTrackerViewer.EllesmereHost = Host
-local container, state, attachmentFailure
+local container, state, attachmentFailure, geometryEvents
 local motionSetters, motionAPI
+local observedSettings = setmetatable({}, { __mode = "k" })
 
 function Host.IsSelected()
     local eui = rawget(_G, "EllesmereUI")
@@ -178,9 +179,14 @@ local function Layout(s)
     if state ~= s then return end
     s.scheduled = false
     local width = s.quest:GetWidth()
+    if InCombatLockdown() and (s.width ~= width or s.appliedTextInset ~= s.textInset) then
+        geometryEvents:RegisterEvent("PLAYER_REGEN_ENABLED")
+        return
+    end
     s.width = width
-    s.content:SetWidth(width)
-    local height = Custom.Layout(container, width)
+    s.appliedTextInset = s.textInset
+    if s.content:GetWidth() ~= width then s.content:SetWidth(width) end
+    local height = Custom.Layout(container, width, s.textInset)
     if s.questInset == nil or height ~= s.guideHeight then
         s.guideHeight = height
         PositionContent(s)
@@ -193,6 +199,16 @@ local function ScheduleLayout()
     if not s or s.scheduled then return end
     s.scheduled = true
     C_Timer.After(0, function() Layout(s) end)
+end
+
+local function UpdateTextInset(s)
+    -- EQT's custom quest title starts after the focus icon and its overhang.
+    local titleSize = Config(s, "titleFontSize", 12)
+    local inset = Config(s, "customQuestIcons", "blizzard") ~= "none" and (titleSize + 6) * 1.3 - 2 + 6 or 0
+    if s.textInset ~= inset then
+        s.textInset = inset
+        ScheduleLayout()
+    end
 end
 
 function Host.GetContainer()
@@ -328,6 +344,13 @@ local function Start()
         return false, "Ellesmere's tracker or quest viewport is protected."
     end
     local container = Host.GetContainer()
+    if not geometryEvents then
+        geometryEvents = CreateFrame("Frame")
+        geometryEvents:SetScript("OnEvent", function(self, event)
+            self:UnregisterEvent(event)
+            ScheduleLayout()
+        end)
+    end
     local content = container._awpCombinedContent
     if not content then
         content = CreateFrame("Frame", nil, scroll)
@@ -449,7 +472,16 @@ local function Start()
         root:HookScript("OnLeave", RefreshHover)
     end
     ObserveMotion(s, ui)
-    ScheduleLayout()
+    if not observedSettings[eqt] then
+        observedSettings[eqt] = true
+        local function RefreshInset()
+            if state and state.eqt == eqt then UpdateTextInset(state) end
+        end
+        for _, method in ipairs({ "RefreshCustom", "RefreshFonts" }) do
+            if type(eqt[method]) == "function" then hooksecurefunc(eqt, method, RefreshInset) end
+        end
+    end
+    UpdateTextInset(s)
     return true
 end
 
@@ -461,6 +493,7 @@ local function Stop()
     local s = state
     if not s then return end
     state = nil
+    geometryEvents:UnregisterEvent("PLAYER_REGEN_ENABLED")
     SetTrackerMotion(s, nil)
     s.releaseScroll()
     RestoreMethod(s.eqt, "CustomListHeight", s.heightWrapper, s.listHeight)

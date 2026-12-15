@@ -548,6 +548,30 @@ Review.Register({
     end,
 })
 
+local sylingAddon = "SylingTracker"
+
+Review.Register({
+    id = "sylingTomTom",
+    title = "Syling Tracker TomTom integration",
+    settingsAddon = sylingAddon,
+    addons = { [sylingAddon] = true, TomTom = true },
+    action = "Turn off Syling Tracker's TomTom integration",
+    restore = "Turn on Syling Tracker's TomTom integration",
+    keep = "Keep Syling Tracker's TomTom integration",
+    reload = true,
+    detail =
+    "Syling Tracker can set the TomTom arrow when a tracked quest changes. Turning this off lets AWP control the arrow and keeps the tracker available. Reloading clears any arrow waypoint Syling Tracker already added.",
+    read = function()
+        local addon, syling = rawget(_G, sylingAddon), rawget(_G, "Syling")
+        local api = addon and addon.API
+        if not api or not api.GetSetting or not api.SetSetting or not syling then return end
+        local settings = syling(sylingAddon).SavedVariables
+        if not settings or not settings.GetCurrentProfile then return end
+        return api, api.GetSetting("enableTomTom"), NS.IsRoutingEnabled(), settings.GetCurrentProfile()
+    end,
+    set = function(api, enabled) api.SetSetting("enableTomTom", enabled) end,
+})
+
 -- These account settings also apply when AuroraGuide is used without AWP.
 local function AuroraSetting(key, title, label, detail, default, tracker)
     local function Owner()

@@ -10,7 +10,8 @@ local Common = NS.Internal.GuideTrackerViewer
 local Frame = {}
 Frame.__index = Frame
 local function frame(parent)
-    local f = setmetatable({ parent = parent, points = {}, scripts = {}, width = 260, height = 26, shown = true, children = {} },
+    local f = setmetatable(
+        { parent = parent, points = {}, scripts = {}, width = 260, height = 26, shown = true, children = {} },
         Frame)
     if parent then parent.children[#parent.children + 1] = f end
     return f
@@ -28,8 +29,10 @@ function Frame:SetWidth(w)
     self.width = w
     if self.scripts.OnSizeChanged then self.scripts.OnSizeChanged(self) end
     for _, child in ipairs(self.children) do
-        if child.points.TOPLEFT and child.points.TOPRIGHT and child.scripts.OnSizeChanged then child.scripts
-                .OnSizeChanged(child) end
+        if child.points.TOPLEFT and child.points.TOPRIGHT and child.scripts.OnSizeChanged then
+            child.scripts
+                .OnSizeChanged(child)
+        end
     end
 end
 
@@ -111,6 +114,17 @@ function Frame:IsEnabled() return self.enabled ~= false end
 
 function Frame:SetText(text) self.text = text end
 
+function Frame:GetFont() return self.file or "Native.ttf", self.fontSize or 12, self.fontFlags or "" end
+
+function Frame:SetFont(file, size, flags) self.file, self.fontSize, self.fontFlags = file, size, flags end
+
+function Frame:SetFontObject(font) self.file, self.fontSize, self.fontFlags = unpack(font) end
+
+function Frame:GetUnboundedStringWidth()
+    self.widthReads = (self.widthReads or 0) + 1
+    return #(self.text or "") * (self.fontSize or 12) / 2
+end
+
 function Frame:GetStringHeight() return self.text == "" and 0 or 16 end
 
 function Frame:Show() self.shown = true end
@@ -122,7 +136,7 @@ function Frame:SetChecked(v) self.checked = v end
 for _, key in ipairs({ "EnableMouse", "SetNormalAtlas", "SetPushedAtlas", "SetDisabledAtlas",
     "SetHighlightTexture", "SetStatusBarTexture", "SetStatusBarColor", "SetMinMaxValues", "SetValue",
     "SetDrawLayer", "SetColorTexture", "SetTexture", "SetTexCoord", "SetVertexColor",
-    "SetTextColor", "SetJustifyH", "SetJustifyV", "Enable", "Disable", "SetFontObject" }) do Frame[key] = function() end end
+    "SetTextColor", "SetJustifyH", "SetJustifyV", "Enable", "Disable" }) do Frame[key] = function() end end
 _G.CreateFrame = function(kind, _, parent, template)
     local f = frame(parent)
     if kind == "Button" then
@@ -146,9 +160,11 @@ _G.UIParent = frame()
 local container = frame(UIParent)
 container.modules = {}
 local kt = false
-local mixin = { Update = function(self)
-    self.isDirty = false; return 40
-end }
+local mixin = {
+    Update = function(self)
+        self.isDirty = false; return 40
+    end
+}
 local host = {
     GetTrackerFrame = function() return container end,
     IsKTLoaded = function() return kt end,
@@ -159,6 +175,16 @@ local host = {
 }
 assert(loadfile("integrations/guides/viewer_styles.lua"))()
 assert(loadfile("interface/framework/panels.lua"))()
+local deferred = {}
+_G.C_Timer = { After = function(_, callback) deferred[#deferred + 1] = callback end }
+_G.hooksecurefunc = function(target, method, callback)
+    local original = assert(target[method])
+    target[method] = function(...)
+        original(...)
+        callback(...)
+    end
+end
+assert(loadfile("core/scheduling.lua"))()
 assert(loadfile("integrations/guides/viewer_controls.lua"))()
 Common.Host = host
 assert(loadfile("integrations/guides/viewer_render.lua"))()
@@ -189,7 +215,8 @@ for _, key in ipairs({ "zygor", "dugi", "rxp", "polestar", "apr", "wowpro" }) do
         for _, width in ipairs({ 226, 400, 160, 300, 180, 226 }) do
             Common.CustomHost.Layout(container, width)
             assert(module.Header:GetWidth() == width, "Template header overflowed resized module")
-            assert(module._awpControls.prevBtn:GetLeft() >= 4 and module._awpControls.settingsBtn:GetRight() <= width - 4,
+            assert(
+                module._awpControls.prevBtn:GetLeft() >= 4 and module._awpControls.settingsBtn:GetRight() <= width - 4,
                 "Navigation controls escaped the resized header")
         end
         controls.SetModuleHeader(module, key, key)
@@ -288,8 +315,10 @@ for _, key in ipairs({ "zygor", "dugi", "rxp", "polestar", "apr", "wowpro" }) do
             assert(progress.points.RIGHT[3] == px and progress.points.RIGHT[4] == py
                 and progress:GetWidth() == pw and progress:GetHeight() == ph,
                 "Guide title changed header/progress geometry")
-            for _, texture in ipairs(progress._awpRoundedBorder) do assert(not texture.shown,
-                    "Native rounded border is drawn over Daylight progress") end
+            for _, texture in ipairs(progress._awpRoundedBorder) do
+                assert(not texture.shown,
+                    "Native rounded border is drawn over Daylight progress")
+            end
         end
         NS.Internal.Appearance = nil
         controls.Update(module, 22, 450)
@@ -299,6 +328,7 @@ for _, key in ipairs({ "zygor", "dugi", "rxp", "polestar", "apr", "wowpro" }) do
         assert(module.Header.Text.text == "", "Provider-name setting did not hide the label")
         c.progressBar.scripts.OnEnter(c.progressBar)
         assert(tooltip.title == "Provider " .. key and tooltip.lines[2] == "22 / 450")
+        Common.CustomHost.Layout(container, 300)
         NS.SetGuideTrackerViewerProviderSetting(key, "hideProviderName", false)
         controls.SetModuleHeader(module, key, "Provider " .. key)
         assert(module.Header.Text.text == "Provider " .. key)
@@ -328,10 +358,10 @@ for _, key in ipairs({ "zygor", "dugi", "rxp", "polestar", "apr", "wowpro" }) do
             assert(block.height == titleHeight and block.HeaderText.text == "Restored guide")
             c.progressBar.scripts.OnEnter(c.progressBar)
             assert(tooltip.title == "Restored guide" and tooltip.lines[1] == "Guide collection" and
-            tooltip.lines[2] == "23 / 450")
+                tooltip.lines[2] == "23 / 450")
             c.guideBtn.scripts.OnEnter(c.guideBtn)
             assert(tooltip.title == "Restored guide" and tooltip.lines[1] == "Guide collection" and
-            tooltip.lines[2] == "Guide actions")
+                tooltip.lines[2] == "Guide actions")
             controls.SetBlockHeaderText(block, "Restored guide", true)
             c.progressBar.scripts.OnEnter(c.progressBar)
             assert(tooltip.title == "23 / 450" and #tooltip.lines == 0,
@@ -366,16 +396,19 @@ for _, key in ipairs({ "zygor", "dugi", "rxp", "polestar", "apr", "wowpro" }) do
                         checkIndicatorSpacing()
                         local last = module.Header.MinimizeButton:IsShown() and module.Header.MinimizeButton
                             or c.activeIndicator:IsShown() and c.activeIndicator or c.settingsBtn
-                        local center = (c.prevBtn:GetLeft() + last:GetRight()) / 2
-                        if hidden then
-                            assert(math.abs(center - width / 2) < 0.001,
-                                "Hidden provider name leaves an uneven outer gap")
-                        else
-                            assert(center >= width / 2 - 0.001, "Visible provider name overlaps the control strip")
+                        local name = module.Header.Text
+                        local first = name:IsShown() and name or c.prevBtn
+                        assert(math.abs((first:GetLeft() + last:GetRight()) / 2 - width / 2) < 0.001,
+                            "Toolbar row leaves an uneven outer gap")
+                        if name:IsShown() then
+                            assert(name:GetRight() + 7 <= c.prevBtn:GetLeft() + 0.001,
+                                "Provider name overlaps the controls")
                         end
                         if width == 400 then
-                            if style ~= "none" then assert(c.progressBar:GetWidth() == 100,
-                                    "Requested bar width was lost after fitting") end
+                            if style ~= "none" then
+                                assert(c.progressBar:GetWidth() == 100,
+                                    "Requested bar width was lost after fitting")
+                            end
                             assert(c.activeText.shown == not compact,
                                 "Requested active label did not return after widening")
                         end
@@ -443,6 +476,79 @@ local last = module.Header.MinimizeButton:IsShown() and module.Header.MinimizeBu
 assert(math.abs((c.prevBtn:GetLeft() + last:GetRight()) / 2 - module.Header:GetWidth() / 2) < 0.001,
     "Single-provider controls are not centered")
 print("Viewer resizing, six-provider title/tooltip settings, checkbox preservation and active-dot reuse passed")
+
+-- Provider labels respond to the space they actually have, including when
+-- a tracker skin changes font metrics without resizing the header.
+do
+    local key = "zygor"
+    kt = false
+    NS.SetGuideTrackerViewerProviderSetting(key, "hideProviderName", false)
+    NS.SetGuideTrackerViewerProviderSetting(key, "progressStyle", "square")
+    local viewer = Common.ModuleFactory.Create({ host = host, providerKey = key, name = "name-fit" })
+    local c = controls.Create(viewer, {})
+    local name = viewer.Header.Text
+    local collapse = viewer.Header.MinimizeButton
+    viewer:SetWidth(330)
+    controls.SetModuleHeader(viewer, key, "Zygor Guides")
+    assert(name:IsShown() and name:GetWidth() == 72, "Wide Viewer still truncates Zygor Guides")
+    assert((name:GetLeft() + collapse:GetRight()) / 2 == 165, "Name and controls do not share a centered row")
+    local reads = name.widthReads
+    viewer:SetWidth(300)
+    assert(name:GetWidth() == 72 and name:GetRight() + 7 <= c.prevBtn:GetLeft(),
+        "The full label did not fit in Syling's 300-unit header")
+    assert((name:GetLeft() + collapse:GetRight()) / 2 == 150, "Resize missed the new label position")
+
+    viewer:SetWidth(180)
+    assert(name:IsShown() and name:GetWidth() == 43 and c.progressBar:GetWidth() == 28,
+        ("Narrow header gave the label %s and meter %s units"):format(name:GetWidth(), c.progressBar:GetWidth()))
+    assert(name:GetRight() + 7 <= c.prevBtn:GetLeft() and collapse:GetRight() <= 176)
+    c.progressBar.scripts.OnEnter(c.progressBar)
+    assert(tooltip.title == "Zygor Guides", "Truncated provider name was missing from the progress tooltip")
+    viewer:SetWidth(145)
+    assert(not name:IsShown() and c.progressBar:GetWidth() >= 28)
+    c.guideBtn.scripts.OnEnter(c.guideBtn)
+    assert(tooltip.title == "Zygor Guides", "Hidden provider name was missing from the actions tooltip")
+    viewer:SetWidth(330)
+    assert(name:GetWidth() == 72 and c.progressBar:GetWidth() == 58 and name.widthReads == reads,
+        "Resizing did not reuse the measured name or restore the meter")
+
+    name:SetFont("Skin.ttf", 20, "")
+    name:SetFontObject({ "Skin.ttf", 24, "OUTLINE" })
+    name:SetFont("Skin.ttf", 24, "OUTLINE")
+    assert(#deferred == 1 and name.widthReads == reads, "A styling pass scheduled multiple or immediate measurements")
+    deferred[1]()
+    deferred = {}
+    assert(name:GetWidth() == 144 and name.widthReads == reads + 1, "Skin font changes did not resize the label")
+    assert(name:GetRight() + 7 <= c.prevBtn:GetLeft() and (name:GetLeft() + collapse:GetRight()) / 2 == 165,
+        "A wider font uncentered the toolbar")
+    reads = name.widthReads
+    local titleAnchors, controlAnchors = name.anchorWrites, c.prevBtn.anchorWrites
+    for step = 1, 100 do
+        controls.SetModuleHeader(viewer, key, "Zygor Guides")
+        controls.Update(viewer, step, 100)
+    end
+    assert(name.widthReads == reads and name.anchorWrites == titleAnchors and c.prevBtn.anchorWrites == controlAnchors,
+        "Stepping through a guide remeasured or reanchored the label")
+    name:SetFont("Skin.ttf", 24, "OUTLINE")
+    assert(#deferred == 0, "Applying the same font queued another reflow")
+    name.fontSize = 25 -- Inherited font settings can change without calling the label's font setters.
+    controls.RefreshAppearance(viewer)
+    assert(name:GetWidth() == 150 and name.widthReads == reads + 1, "Appearance refresh missed the inherited font change")
+
+    viewer:SetWidth(480)
+    controls.SetModuleHeader(viewer, key, "Zygor")
+    assert(name:GetWidth() == 63 and (name:GetLeft() + collapse:GetRight()) / 2 == 240,
+        "Renaming a label failed to recenter the row")
+    NS.SetGuideTrackerViewerProviderSetting(key, "progressStyle", "none")
+    viewer:SetWidth(195)
+    controls.Update(viewer, 1, 100)
+    assert(name:GetWidth() == 63 and not c.progressBar:IsShown() and name:GetRight() + 7 <= c.prevBtn:GetLeft())
+    assert((name:GetLeft() + collapse:GetRight()) / 2 == 97.5, "Removing the progress meter uncentered the row")
+    NS.SetGuideTrackerViewerProviderSetting(key, "hideProviderName", true)
+    controls.SetModuleHeader(viewer, key, "Zygor")
+    assert(not name:IsShown() and name.text == "")
+end
+print("Provider name fitting, tooltip fallback, font changes and cached measurements passed")
 
 -- Provider-defined actions reuse the same strip on every host, around progress.
 function Frame:Enable()
@@ -523,4 +629,33 @@ for _, hostID in ipairs({ "blizzard", "kaliel", "ellesmere", "daylight" }) do
     assert(block.offsetX == 20 and module.blockOffsetX == 20, "Releasing a decoration changed pooled block offsets")
 end
 print(
-"Full-width decorations: four hosts, symmetric header bounds, preserved quest indentation and cached anchors passed")
+    "Full-width decorations: four hosts, symmetric header bounds, preserved quest indentation and cached anchors passed")
+
+do
+    local custom = Common.CustomHost
+    local viewer = Common.ModuleFactory.Create({ host = host, providerKey = "rxp", name = "questColumn" })
+    local group = controls.Create(viewer, {})
+    controls.SetModuleHeader(viewer, "rxp", "RXP")
+    viewer.blockOffsetX = 17
+    local updates = 0
+    viewer.Update = function(self)
+        updates = updates + 1
+        self.isDirty = false
+        return 42
+    end
+    container.modules = { viewer }
+    for _, width in ipairs({ 300, 160 }) do
+        custom.Layout(container, width, 26)
+        assert(viewer.blockOffsetX == 26 and viewer.Header:GetWidth() == width)
+        local last = viewer.Header.MinimizeButton:IsShown() and viewer.Header.MinimizeButton or group.settingsBtn
+        assert(math.abs((group.prevBtn:GetLeft() + last:GetRight()) / 2 - width / 2) < 0.001)
+        local anchors, layouts = viewer.anchorWrites, updates
+        custom.Layout(container, width, 26)
+        assert(viewer.anchorWrites == anchors and updates == layouts,
+            "Stable host geometry rewrote anchors or reflowed rows")
+    end
+    custom.Layout(container, 160, 0)
+    assert(viewer.blockOffsetX == 20, "A zero native inset must leave space for the checkbox")
+    custom.Layout(container, 160)
+    assert(viewer.blockOffsetX == 17, "Unspecified host geometry must restore the original block inset")
+end

@@ -4,20 +4,24 @@ local function Run(flavor)
     local ns = AzerothWaypointNS
     local common = ns.Internal.GuideTrackerViewer
     local frameMethods = getmetatable(UIParent)
-    frameMethods.GetPoint = function(self) if self.point then return self.point[1], self.point[2], self.point[3], self.point[4] or 0, self.point[5] or 0 end end
+    frameMethods.GetPoint = function(self) if self.point then return self.point[1], self.point[2], self.point[3],
+                self.point[4] or 0, self.point[5] or 0 end end
     _G.GwQuestTracker, _G.KT_ObjectiveTrackerFrame = nil, nil
     _G.hooksecurefunc = function(object, key, hook)
         local original = object[key]
-        object[key] = function(...) original(...); hook(...) end
+        object[key] = function(...)
+            original(...); hook(...)
+        end
     end
 
     local root = fixture.Frame(UIParent)
-    root:SetWidth(268)
+    root:SetWidth(400)
     local child = fixture.Frame(root)
     root.ScrollFrame = fixture.Frame(root)
     root.ScrollFrame.Child = child
     root.ScrollFrame.gwScroll, root.ScrollFrame.gwStickyInset, root.ScrollFrame.maxScroll = 0, 0, 0
     local first, second = fixture.Frame(child), fixture.Frame(child)
+    first:SetWidth(300)
     first:SetHeight(75); second:SetHeight(65)
     local native = { first, second }
     local total, layoutCalls, adjustCalls = 0, 0, 0
@@ -27,10 +31,19 @@ local function Run(flavor)
         total = 0
         for _, section in ipairs(native) do total = total + section:GetHeight() end
     end
-    function root:AdjustItemButtonPositions() assert(not fixture.combat); adjustCalls = adjustCalls + 1 end
-    local gw = { QuestTrackerScrollableContainer = native, settings = { objectives = { enabled = true } },
-        LoadObjectivesTracker = function() end, ScrollObjectivesTrackerToContainer = function() end,
-        GetObjectivesScrollViewport = function() return 0, root:GetHeight() end }
+
+    function root:AdjustItemButtonPositions()
+        assert(not fixture.combat); adjustCalls = adjustCalls + 1
+    end
+
+    local gw = {
+        QuestTrackerScrollableContainer = native,
+        settings = { objectives = { enabled = true } },
+        ObjectiveTrackerContainer = { Quests = first },
+        LoadObjectivesTracker = function() end,
+        ScrollObjectivesTrackerToContainer = function() end,
+        GetObjectivesScrollViewport = function() return 0, root:GetHeight() end
+    }
     function gw.ApplyObjectivesTrackerModuleOrder()
         table.sort(native, function(a, b)
             local function Rank(section) return section == second and 1 or section == first and 2 or 3 end
@@ -42,6 +55,7 @@ local function Run(flavor)
         end
         root:LayoutChanged()
     end
+
     _G.GW2_ADDON = gw
     assert(loadfile("core/scheduling.lua"))()
     assert(loadfile("integrations/guides/viewer_custom_host.lua"))()
@@ -83,7 +97,9 @@ local function Run(flavor)
     for _ = 1, 100 do container:MarkDirty() end
     fixture.Flush()
     assert(native[1] == container and native[2] == first and native[3] == second)
-    assert(container:GetWidth() == 268 and total == 312)
+    assert(container:GetWidth() == 300 and total == 312)
+    assert(select(1, container:GetPoint()) == "TOPRIGHT" and select(2, container:GetPoint()) == child,
+        "The guide column must share the native quest column's right edge")
     assert(container.modules[1] == guide and container.modules[2] == secondGuide)
     assert(manager.counters.layouts == 1 and adjustCalls == 1)
     container:SetCollapsed(true, "autoCollapse")
@@ -97,13 +113,13 @@ local function Run(flavor)
 
     fixture.combat = true
     guide:ToggleCollapsed()
-    root:SetWidth(310)
-    root:GetScript("OnSizeChanged")(root, 310)
+    first:SetWidth(280)
+    first:GetScript("OnSizeChanged")(first, 280)
     fixture.Flush()
-    assert(not guide.collapsed and container:GetWidth() == 268 and total == 312)
+    assert(not guide.collapsed and container:GetWidth() == 300 and total == 312)
     fixture.combat = false
     fixture.Fire("PLAYER_REGEN_ENABLED"); fixture.Flush()
-    assert(guide.collapsed and not secondGuide.collapsed and container:GetWidth() == 310 and total == 236)
+    assert(guide.collapsed and not secondGuide.collapsed and container:GetWidth() == 280 and total == 236)
     assert(manager.counters.layouts == 2)
     local before = layoutCalls
     fixture.Fire("PLAYER_REGEN_ENABLED"); fixture.Flush()
@@ -121,7 +137,8 @@ local function Run(flavor)
     _G.GwQuestTracker = nil
     assert(host.GetHostID() == "blizzard", "A disabled GW2_UI tracker blocked Blizzard")
     _G.GwQuestTracker = fixture.Frame(UIParent)
-    assert(host.GetHostID() == "gw2ui" and not host.GetAttachmentAvailability(), "An incompatible active GW2_UI tracker fell through to Blizzard")
+    assert(host.GetHostID() == "gw2ui" and not host.GetAttachmentAvailability(),
+        "An incompatible active GW2_UI tracker fell through to Blizzard")
 end
 
 Run("retail")
