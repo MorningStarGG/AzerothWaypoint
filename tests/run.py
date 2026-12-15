@@ -22,6 +22,7 @@ def main():
     cases.append(("tests/gw2ui_appearance_test.lua", "retail"))
     cases.append(("tests/addon_load_order_test.lua", "forever"))
     cases.append(("tests/syling_viewer_host_test.lua", "retail"))
+    cases.append(("tests/ellesmere_viewer_test.lua", "retail"))
     passed = skipped = 0
     for case in cases:
         show_coverage = case[0] == "tests/guide_presentation_parity_test.lua"

@@ -18,6 +18,7 @@ local QUEST_PIN_WIDTH = 26 -- QuestView reserves this for its point-of-interest 
 local OBJECTIVE_TEXT_INSET = 5 + 2 + 8 + 5
 local callbacks, watched = {}, setmetatable({}, { __mode = "k" })
 local api, content, container, eventModule
+local viewerStyleChanged
 local rawUI
 local tracker, trackerID, scroll, scrollContent, scrollBar, mount, mountedTracker
 local failure, unavailable, blizzardShown, combatPending, needsLayout, textInset, rightInset, appliedTextInset
@@ -29,6 +30,45 @@ local function NativeAPI()
     local addon = rawget(_G, ADDON)
     return addon and addon.API
 end
+
+-- Syling resolves the section and objective settings through their parent
+-- settings. Read the same font descriptors used by its native quest rows.
+local sectionFont = "quests.header.label.mediaFont"
+local questFont = "quest.name.mediaFont"
+local objectiveFont = "objective.progress.text.mediaFont"
+local viewerFontSettings = {
+    [sectionFont] = true,
+    [questFont] = true,
+    [objectiveFont] = true,
+    ["content.header.label.mediaFont"] = true,
+    ["objective.text.mediaFont"] = true,
+}
+
+local function ReadFont(setting)
+    local font = api.GetUISetting(setting)
+    if not font or not font.font then return end
+    local file = api.GetMedia("font", font.font)
+    if not file or file == "" then return end
+    local flags = font.outline == "THICK" and "THICKOUTLINE" or font.outline == "NORMAL" and "OUTLINE" or ""
+    if font.monochrome then flags = flags == "" and "MONOCHROME" or flags .. ",MONOCHROME" end
+    return { active = true, file = file, size = font.height or 10, flags = flags }
+end
+
+function Host.ReadViewerStyle()
+    if not api or not api.GetUISetting or not api.GetMedia then return end
+    local body = ReadFont(objectiveFont)
+    return {
+        fonts = {
+            toolbar = ReadFont(sectionFont),
+            heading = ReadFont(questFont),
+            body = body,
+            tip = body,
+            progress = body
+        }
+    }
+end
+
+function Host.WatchViewerStyle(changed) viewerStyleChanged = changed end
 
 local function InvalidateTomTom()
     if NS.Internal.OverlapReview then NS.Internal.OverlapReview.Invalidate("sylingTomTom") end
@@ -290,8 +330,10 @@ local function Initialize()
     end)
     eventModule:RegisterEvent("SylingTracker_UI_SETTING_CHANGED", function(setting)
         if setting == "quest.enablePOI" or setting == "quest.poiLocation" then UpdateTextInset() end
+        if viewerStyleChanged and viewerFontSettings[setting] then viewerStyleChanged() end
     end)
     eventModule:RegisterEvent("SLT_PROFILE_CHANGED", function()
+        if viewerStyleChanged then viewerStyleChanged() end
         placement:Request()
         InvalidateTomTom()
     end)

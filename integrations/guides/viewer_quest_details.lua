@@ -105,7 +105,7 @@ local function Opener()
         if native and type(native.OpenService_Open) == "function" then return "kaliel", native end
         return nil, "Kaliel's quest details are unavailable."
     end
-    -- Ellesmere on Retail skins Blizzard, it has no replacement details window.
+    -- When the Blizzard tracker is in use, open the game's quest details.
     if InCombatLockdown() then return nil, "Quest details are unavailable during combat." end
     if QuestUtil and type(QuestUtil.OpenQuestDetails) == "function" then return "blizzard", QuestUtil end
     return nil, "Blizzard's quest details are unavailable."

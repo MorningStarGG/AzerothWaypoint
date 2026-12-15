@@ -48,7 +48,7 @@ Run `python tests/check_addon.py` for the addon-wide LuaLS warning and error che
 
 From the addon directory, run `python tests/run.py --suite standalone` with Python 3 and Lua 5.1 on PATH. Each fixture runs in a fresh Lua process. A fixture that requests installed addon source counts as skipped in this suite.
 
-For the full suite, run `python tests/run.py`. A checkout outside the game needs `AWP_RETAIL_ADDONS` and `AWP_FOREVER_ADDONS` set to the two clients' Interface/AddOns directories. The full suite also runs the GW2_UI appearance fixture with the Retail argument in addition to its default Forever run.
+For the full suite, run `python tests/run.py`. A checkout outside the game needs `AWP_RETAIL_ADDONS` and `AWP_FOREVER_ADDONS` set to the two clients' Interface/AddOns directories. The runner checks the GW2_UI appearance and Ellesmere tracker fixtures against both client installations.
 
 Walking endpoint regressions cover the Polestar conversion-rounding failure with quest presentation from all seven guide providers, Dugi and Mapzeroth final approaches, QuestieRouter world-goal identity, Zygor end nodes on both clients, and Farstrider's exact destination after map projection. The shared endpoint comparison recognizes numerical identity in world coordinates rather than player proximity. Different maps, known floors, real approach points, stairs, terrain corners and transport steps retain their navigation requirements. These checks run with the normal suite, `walking_endpoint_test.lua` also runs without installed addons.
 

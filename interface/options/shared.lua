@@ -296,7 +296,7 @@ function M.CreateViewerHeaderOptions()
 end
 
 function M.CreateViewerTextStyleOptions()
-    return ViewerChoices("tracker", "Match Tracker", "default", "Default", "custom", "Custom")
+    return ViewerChoices("tracker", "Match Tracker", "default", "Use UI Style", "custom", "Custom")
 end
 
 function M.CreateViewerOutlineOptions()

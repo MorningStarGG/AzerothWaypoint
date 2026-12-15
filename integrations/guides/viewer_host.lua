@@ -56,25 +56,19 @@ local function IsKTLoaded()
 end
 
 local function GetCustomHost()
-    local unavailable
-    if Ellesmere then
-        local selected, reason = Ellesmere.IsSelected()
-        if selected then return Ellesmere, "ellesmere" end
-        unavailable = reason
-    end
+    if Ellesmere and Ellesmere.IsSelected() then return Ellesmere, "ellesmere" end
     if Daylight and Daylight.IsSelected() then return Daylight, "daylight" end
     if Questie and Questie.IsSelected() then return Questie, "questie" end
     if GW2UI and GW2UI.IsSelected() then return GW2UI, "gw2ui" end
     -- Daylight's native suppression persists during the handoff to Questie.
     if Daylight and Daylight.BlocksBlizzardDocking and Daylight.BlocksBlizzardDocking() then return Daylight, "daylight" end
     if Syling and Syling.IsSelected() then return Syling, "syling" end
-    if unavailable then return nil, "ellesmere", unavailable end
 end
 
 local function GetHostID()
     if IsKTLoaded() then return "kaliel" end
-    local _, id, unavailable = GetCustomHost()
-    return id or "blizzard", unavailable
+    local _, id = GetCustomHost()
+    return id or "blizzard"
 end
 
 local function IsBlizzardHost()
@@ -82,14 +76,15 @@ local function IsBlizzardHost()
 end
 
 local function GetDockingSupportStatus()
-    local id, unavailable = GetHostID()
-    if unavailable then return id, unavailable, false end
+    local id = GetHostID()
     if id == "kaliel" then
         return "kaliel", Host.KALIEL_DOCK_STATUS, false
     end
     if id == "ellesmere" then
-        return "ellesmere",
-            "Ellesmere UI's custom tracker hosts the guide modules in its shared scrolling area. Ellesmere hides this tracker when its quest and recipe lists are empty. Open Navigation Compatibility at the bottom of AWP Settings to review your tracker choice.",
+        local _, _, reason = Ellesmere.GetStatus()
+        return "ellesmere", reason or (Ellesmere.SupportsGuideOnlyVisibility()
+            and "Guide Viewers share Ellesmere UI's scrolling tracker and can keep it visible when they are the only content."
+            or "Guide Viewers share Ellesmere UI's scrolling tracker. This tracker can hide when guides are its only content."),
             false
     end
     if id == "daylight" then
@@ -169,9 +164,8 @@ local function GetTrackerFrame()
     if IsKTLoaded() then
         return GetKalielsTrackerFrame()
     end
-    local custom, _, unavailable = GetCustomHost()
+    local custom = GetCustomHost()
     if custom then return custom.GetContainer() end
-    if unavailable then return end
     return rawget(_G, "ObjectiveTrackerFrame")
 end
 
@@ -249,10 +243,12 @@ function Host.ApplyNativeModuleWidth(module)
 end
 
 function NS.GetObjectiveTrackerVisibilityStatus()
-    local host, support = GetHostID()
+    local host, support = GetHostID(), nil
     local frame
     if host == "ellesmere" then
         frame = Ellesmere.GetRoot()
+        local _, _, reason = Ellesmere.GetStatus()
+        support = reason
     elseif host == "daylight" then
         frame = Daylight.GetRoot()
     elseif host == "questie" then
@@ -295,6 +291,8 @@ local warnedHidden = {}
 function Host.WarnIfHidden()
     local id = GetHostID()
     if id == "questie" or warnedHidden[id] then return end
+    -- Ellesmere may still be processing the queued render that shows guides.
+    if id == "ellesmere" and Ellesmere.SupportsGuideOnlyVisibility() then return end
     local status = NS.GetObjectiveTrackerVisibilityStatus()
     if status.hardHidden then
         warnedHidden[id] = true
@@ -427,9 +425,8 @@ local function GetManager()
     if IsKTLoaded() then
         return KTManagerAdapter
     end
-    local custom, _, unavailable = GetCustomHost()
+    local custom = GetCustomHost()
     if custom then return custom end
-    if unavailable then return end
     return rawget(_G, "ObjectiveTrackerManager")
 end
 
@@ -499,8 +496,8 @@ function Host.IsEllesmereHost() return GetHostID() == "ellesmere" end
 function Host.IsDaylightHost() return GetHostID() == "daylight" end
 
 function Host.GetAttachmentAvailability()
-    local id, unavailable = GetHostID()
-    if unavailable then return false, unavailable, false end
+    local id = GetHostID()
+    if id == "ellesmere" and Ellesmere.IsLayoutLocked() then return false, "Waiting for combat to end.", true end
     if id == "daylight" then
         local ready, reason, waiting = Daylight.GetAvailability()
         if not ready and waiting then Daylight.WaitForReady() end
@@ -513,6 +510,7 @@ function Host.GetAttachmentAvailability()
 end
 
 function Host.RegisterReadyCallback(callback)
+    if Ellesmere then Ellesmere.RegisterReadyCallback(callback) end
     if Daylight then Daylight.RegisterReadyCallback(callback) end
     if Questie and Questie.RegisterReadyCallback then Questie.RegisterReadyCallback(callback) end
     if GW2UI then GW2UI.RegisterReadyCallback(callback) end

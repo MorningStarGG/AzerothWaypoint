@@ -29,8 +29,11 @@ local hookedRegions = setmetatable({}, { __mode = "k" })
 local headerArtKeys = { "Background", "BG", "Top", "Bottom" }
 local controlKeys = { "settingsBtn", "guideBtn", "prevBtn", "nextBtn" }
 local hostAdapters = {
-    gw2ui = Common.GW2UIHost, ellesmere = Common.EllesmereHost, daylight = Common.DaylightHost, questie = Common
-.QuestieHost,
+    gw2ui = Common.GW2UIHost,
+    ellesmere = Common.EllesmereHost,
+    daylight = Common.DaylightHost,
+    questie = Common.QuestieHost,
+    syling = Common.SylingHost,
 }
 local hostStyles, watchedHosts = {}, {}
 local fontFields = { "file", "size", "flags", "sr", "sg", "sb", "sa", "sx", "sy" }
@@ -572,13 +575,16 @@ end
 
 local function RefreshViewerStyle(module, baseline)
     local settings = NS.GetGuideTrackerViewerProviderSettings and
-    NS.GetGuideTrackerViewerProviderSettings(module._awpGuideProvider)
+        NS.GetGuideTrackerViewerProviderSettings(module._awpGuideProvider)
     local tracker = ReadTrackerStyle(module._awpViewerStyleHost)
     local mode = settings and settings.headerBackground or "tracker"
     baseline.headerMode = mode == "tracker" and (tracker.transparent and "tracker" or "inherit") or mode
     baseline.headerDivider = tracker.divider
     local textStyle = settings and settings.textStyle or "tracker"
     local matched = textStyle == "tracker" and tracker.fonts or nil
+    local host = module._awpViewerStyleHost
+    -- These hosts already supply the baseline through their native text renderer.
+    baseline.matchNative = textStyle == "tracker" and (host == "blizzard" or host == "kaliel")
     local family = textStyle == "custom" and settings.textFont or nil
     local outline = textStyle == "custom" and settings.textOutline or nil
     local shadowMode = textStyle == "custom" and settings.textShadow or nil
@@ -611,7 +617,7 @@ end
 function Style.ResolveFont(module, role, fallback)
     local baseline = baselines[module]
     if not baseline then return fallback end
-    return baseline.viewerFonts and baseline.viewerFonts[role] or fallback
+    return baseline.viewerFonts and baseline.viewerFonts[role] or fallback, baseline.matchNative
 end
 
 function Style.GetCustomFont(module)
@@ -621,7 +627,7 @@ end
 
 function Style.HasTrackerTypography(module)
     local baseline = baselines[module]
-    return baseline and (baseline.textStyle == "custom" or baseline.viewerFonts ~= nil)
+    return baseline and baseline.textStyle ~= nil and not baseline.matchNative
 end
 
 function Style.SetHost(module, id)
@@ -711,7 +717,7 @@ function Style.RefreshTrackerStyles()
     if not next(dirtyHosts) then return end
     for module, baseline in pairs(baselines) do
         local id = module._awpViewerStyleHost
-        local tracker = id and ReadTrackerStyle(id)
+        local tracker = id and (dirtyHosts[id] or hostStyles[id] ~= baseline.viewerTracker) and ReadTrackerStyle(id)
         if tracker and tracker ~= baseline.viewerTracker then
             local previousFonts = baseline.viewerFonts
             Style.ApplyAppearance(module)

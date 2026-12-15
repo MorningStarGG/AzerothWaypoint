@@ -135,6 +135,8 @@ for _, provider in ipairs({ "zygor", "dugi", "rxp" }) do
     renderers[provider .. ".viewer"]()
     assert(not entries["Chat Step Text"] and not entries["Enable Guide Action Panel"])
     assert(entries["Text Style"].get() == "tracker" and entries["Header Background"].get() == "tracker")
+    assert(entries["Text Style"].default() == "tracker")
+    assert(NS.Internal.Interface.options.CreateViewerTextStyleOptions()[2].text == "Use UI Style")
     assert(not entries["Heading Text Size"], "Custom sizes appeared before Custom was selected")
     entries["Header Background"].set("transparent")
     entries["Text Style"].set("custom")
@@ -144,7 +146,15 @@ for _, provider in ipairs({ "zygor", "dugi", "rxp" }) do
         assert(entries[size.label] and entries[size.label].default() == size.default)
         entries[size.label].set(size.max)
         assert(NS.GetGuideTrackerViewerSettings(provider)[size.key] == size.max)
-        entries[size.label].set(size.default)
+    end
+    entries["Text Style"].set("default")
+    assert(NS.GetGuideTrackerViewerSettings(provider).textStyle == "default")
+    entries["Text Style"].set(entries["Text Style"].default())
+    assert(not NS.GetGuideTrackerViewerTextSize(provider, "heading"))
+    entries["Text Style"].set("custom")
+    for _, size in ipairs(NS.Constants.GUIDE_VIEWER_TEXT_SIZES) do
+        assert(entries[size.label].get() == size.max)
+        entries[size.label].set(entries[size.label].default())
     end
     entries["Text Style"].set("tracker")
     local options = NS.Internal.Interface.options.CreateGuideTrackerViewerColorModeOptions()

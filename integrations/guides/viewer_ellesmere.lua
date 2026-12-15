@@ -2,7 +2,7 @@
 -- Ellesmere custom tracker host
 -- ============================================================
 --
--- Places AWP guide modules alongside Ellesmere's own quest list on Forever.
+-- Places AWP guide modules alongside Ellesmere's own quest list.
 -- The custom host owns its registration and native frame access.
 -- Ellesmere retains its saved settings.
 
@@ -14,33 +14,29 @@ NS.Internal.GuideTrackerViewer = NS.Internal.GuideTrackerViewer or {}
 local Custom = NS.Internal.GuideTrackerViewer.CustomHost
 local Host = { moduleToContainerMap = {} }
 NS.Internal.GuideTrackerViewer.EllesmereHost = Host
-local container, state, attachmentFailure, geometryEvents
+local container, state, attachmentFailure
 local motionSetters, motionAPI
 local observedSettings = setmetatable({}, { __mode = "k" })
+local readyCallbacks = {}
+local combatEvents, pendingLayout, pendingRegistration
+
+local function TrackerAPI()
+    local ui = rawget(_G, "EllesmereUI")
+    local module = ui and ui._ModuleNS and ui._ModuleNS.EllesmereUIQuestTracker
+    return ui, module, module and module.EQT
+end
 
 function Host.IsSelected()
-    local eui = rawget(_G, "EllesmereUI")
-    local ns = eui and eui._ModuleNS and eui._ModuleNS.EllesmereUIQuestTracker
-    if not ns or type(ns.UseCustomTracker) ~= "function" then return false end
-    local ok, custom = pcall(ns.UseCustomTracker)
-    if not ok or custom ~= true then return false end
-    -- The Retail development tracker also mutes Blizzard's tracker. Keep
-    -- it out of both docking paths until the released Retail host is tested.
-    if not NS.IsWoWForever() then
-        return false, "Tracker Viewer docking is unavailable with Ellesmere UI's Retail development tracker."
-    end
-    return true
+    local _, module = TrackerAPI()
+    if not module or type(module.UseCustomTracker) ~= "function" then return false end
+    local ok, custom = pcall(module.UseCustomTracker)
+    return ok and custom == true
 end
 
 function Host.GetRoot() return rawget(_G, "EUI_CustomQuestTracker") end
 
-local function StyleAPI()
-    local ui = rawget(_G, "EllesmereUI")
-    return ui, ui and ui._ModuleNS and ui._ModuleNS.EllesmereUIQuestTracker
-end
-
 function Host.ReadViewerStyle()
-    local ui, eqt = StyleAPI()
+    local ui, _, eqt = TrackerAPI()
     local style = { transparent = true }
     if not eqt or not eqt.Cfg then return style end
     if eqt.Cfg("showTopLine") ~= false and eqt.GetLineRGB and eqt.GetLineAlpha then
@@ -53,9 +49,10 @@ function Host.ReadViewerStyle()
             edge = eqt.Cfg("topLinePos") == "below" and "BOTTOM" or "TOP"
         }
     end
-    if eqt.GetFont and ui.GetFontOutlineFlag and ui.GetFontUseShadow then
-        local file, flags = eqt.GetFont(), ui.GetFontOutlineFlag("questTracker")
-        local shadow = ui.GetFontUseShadow("questTracker") and 1 or 0
+    local file = eqt.GetFont and eqt.GetFont()
+    if file and file ~= "" then
+        local flags = ui.GetFontOutlineFlag and ui.GetFontOutlineFlag("questTracker")
+        local shadow = ui.GetFontUseShadow and (ui.GetFontUseShadow("questTracker") and 1 or 0)
         local function Font(size)
             return {
                 active = true,
@@ -68,7 +65,7 @@ function Host.ReadViewerStyle()
                 sb = 0,
                 sa = shadow,
                 sx = shadow,
-                sy = -shadow
+                sy = shadow and -shadow
             }
         end
         local objective = Font(eqt.Cfg("objectiveFontSize") or 10)
@@ -84,7 +81,7 @@ function Host.ReadViewerStyle()
 end
 
 function Host.WatchViewerStyle(changed)
-    local _, eqt = StyleAPI()
+    local _, _, eqt = TrackerAPI()
     if not eqt or not hooksecurefunc then return end
     for _, method in ipairs({ "RefreshFonts", "ApplyBackground" }) do
         if type(eqt[method]) == "function" then hooksecurefunc(eqt, method, changed) end
@@ -110,22 +107,51 @@ local function RestorePoints(frame, points)
 end
 
 local function ScrollRange(s)
+    if s.folded then return 0 end
     return math.max(0, s.content:GetHeight() - s.scroll:GetHeight())
+end
+
+local function WaitForCombat()
+    if not pendingLayout and not pendingRegistration then combatEvents:RegisterEvent("PLAYER_REGEN_ENABLED") end
+end
+
+local function HoldQuestItems(s)
+    -- Ellesmere's secure item buttons occupy consecutive slots. The visible
+    -- buttons hold their screen positions until combat ends.
+    if not InCombatLockdown() then return false end
+    local first = s.eqt.CustomItemButtons and s.eqt.CustomItemButtons[1]
+    return first and first:IsVisible()
+end
+
+local function IsTrackerFolded(s)
+    -- The native header owns its per-character fold state. Read it during
+    -- the native render, before Ellesmere computes the viewport height.
+    if not s.character and s.charData then s.character = s.charData("questTracker") end
+    local collapsed = s.character and s.character.ctCollapsed
+    return collapsed and collapsed.all == true or false
 end
 
 local function PaintScroll(s)
     local range = ScrollRange(s)
-    s.position = math.max(0, math.min(s.position, range))
-    if s.scroll:GetVerticalScroll() ~= s.position then
-        s.painting = true
-        s.scroll:SetVerticalScroll(s.position)
-        s.painting = false
-    end
     local mode = Config(s, "customScrollbar", "always")
     local shown = range > 0 and mode ~= "hidden"
         and (mode ~= "hover" or s.root:IsMouseOver() or s.dragging == true)
     if shown ~= s.bar:IsShown() then
         if shown then s.originalBarShow(s.bar) else s.originalBarHide(s.bar) end
+    end
+    local clamped = math.max(0, math.min(s.position, range))
+    if clamped ~= s.position and HoldQuestItems(s) then
+        WaitForCombat()
+        pendingLayout = true
+        s.scrollClampPending = true
+        return
+    end
+    s.scrollClampPending = nil
+    s.position = clamped
+    if s.scroll:GetVerticalScroll() ~= s.position then
+        s.painting = true
+        s.scroll:SetVerticalScroll(s.position)
+        s.painting = false
     end
     if not shown then return end
 
@@ -152,22 +178,29 @@ end
 -- in the path (with zero wheel delta), while supplying our combined offset.
 local function SetScroll(s, position)
     if state ~= s then return end
-    -- Native item proxies occupy consecutive slots and stay at their last
-    -- screen position in combat. Scrolling is safe when none are visible.
-    local first = s.eqt.CustomItemButtons and s.eqt.CustomItemButtons[1]
-    if InCombatLockdown() and first and first:IsVisible() then return end
+    if HoldQuestItems(s) then return end
     s.position = math.max(0, math.min(position, ScrollRange(s)))
-    s.syncingItems = true
-    s.originalWheel(s.scroll, 0)
-    s.syncingItems = false
+    if not s.folded then
+        s.syncingItems = true
+        s.originalWheel(s.scroll, 0)
+        s.syncingItems = false
+    end
     PaintScroll(s)
 end
 
 local function PositionContent(s)
-    s.content:SetHeight(math.max(1, s.questHeight + s.guideHeight))
+    local height = s.folded and 1 or math.max(1, s.questHeight + s.guideHeight)
+    if s.folded and s.content:GetHeight() ~= height and HoldQuestItems(s) then
+        -- A scroll child resize can clamp the viewport even without a scroll request.
+        WaitForCombat()
+        pendingLayout, s.foldResizePending = true, true
+    else
+        s.foldResizePending = nil
+        if s.content:GetHeight() ~= height then s.content:SetHeight(height) end
+    end
     -- Guides precede quests, existing quest row anchors remain relative to
-    -- Ellesmere's own content frame, including recipe rows and item buttons.
-    if s.questInset ~= s.guideHeight then
+    -- Ellesmere's own content frame. The folded list has no rows to move.
+    if not s.folded and s.questInset ~= s.guideHeight then
         s.questInset = s.guideHeight
         s.quest:ClearAllPoints()
         s.quest:SetPoint("TOPLEFT", s.content, "TOPLEFT", 0, -s.guideHeight)
@@ -175,31 +208,86 @@ local function PositionContent(s)
     PaintScroll(s)
 end
 
+local function ReadNativeLayout(s, height)
+    local folded = IsTrackerFolded(s)
+    local questHeight = height > 1 and height or 0
+    local foldChanged = folded ~= s.folded
+    if foldChanged then
+        s.folded = folded
+        if folded then
+            if s.dragging then
+                s.dragging = false
+                s.thumb:SetScript("OnUpdate", nil)
+            end
+            local pad = NS.Internal.Controller
+            if pad and pad.Leaving then
+                for _, module in ipairs(container.modules) do pad.Leaving(module) end
+            end
+            container:Hide()
+        else
+            container:Show()
+        end
+    end
+    if foldChanged or questHeight ~= s.questHeight then
+        s.questHeight = questHeight
+        PositionContent(s)
+    end
+end
+
 local function Layout(s)
     if state ~= s then return end
     s.scheduled = false
     local width = s.quest:GetWidth()
-    if InCombatLockdown() and (s.width ~= width or s.appliedTextInset ~= s.textInset) then
-        geometryEvents:RegisterEvent("PLAYER_REGEN_ENABLED")
+    -- Reflow can push the native rows and their separately anchored buttons.
+    -- Providers can still update counts in place without requesting layout.
+    if InCombatLockdown() and (s.width ~= width or s.appliedTextInset ~= s.textInset or HoldQuestItems(s)) then
+        WaitForCombat()
+        pendingLayout = true
         return
     end
     s.width = width
     s.appliedTextInset = s.textInset
     if s.content:GetWidth() ~= width then s.content:SetWidth(width) end
     local height = Custom.Layout(container, width, s.textInset)
-    if s.questInset == nil or height ~= s.guideHeight then
+    local previousHeight = s.guideHeight
+    if height ~= previousHeight or not s.folded and s.questInset ~= height then
         s.guideHeight = height
         PositionContent(s)
-        s.refreshRows()
+        if not s.folded or (previousHeight > 0) ~= (height > 0) then s.refreshRows() end
+    elseif s.foldResizePending then
+        PositionContent(s)
+    end
+    if s.scrollClampPending then
+        SetScroll(s, s.position)
     end
 end
 
 local function ScheduleLayout()
     local s = state
-    if not s or s.scheduled then return end
+    if not s or s.scheduled or pendingLayout and InCombatLockdown() then return end
     s.scheduled = true
     C_Timer.After(0, function() Layout(s) end)
 end
+
+combatEvents = CreateFrame("Frame")
+combatEvents:SetScript("OnEvent", function(self, event)
+    self:UnregisterEvent(event)
+    local rebuild, notify = pendingLayout, pendingRegistration
+    pendingLayout, pendingRegistration = nil, nil
+    if rebuild then ScheduleLayout() end
+    if notify then
+        for _, callback in ipairs(readyCallbacks) do callback() end
+    end
+end)
+
+function Host.IsLayoutLocked()
+    if not InCombatLockdown() then return false end
+    WaitForCombat()
+    pendingRegistration = true
+    return true
+end
+
+function Host.RegisterReadyCallback(callback) readyCallbacks[#readyCallbacks + 1] = callback end
 
 local function UpdateTextInset(s)
     -- EQT's custom quest title starts after the focus icon and its overhang.
@@ -223,12 +311,16 @@ function Host.GetContainer()
     return container
 end
 
+local function IsForbidden(frame)
+    return frame.IsForbidden and frame:IsForbidden()
+end
+
 local function FindFrames(root)
     local scroll, bar, thumb
     local children = { root:GetChildren() }
     for index = 1, #children do
         local child = children[index]
-        if child:GetObjectType() == "ScrollFrame" and child:GetScrollChild() then
+        if not IsForbidden(child) and child:GetObjectType() == "ScrollFrame" and child:GetScrollChild() then
             if scroll then return end
             scroll = child
         end
@@ -236,24 +328,25 @@ local function FindFrames(root)
     if not scroll then return end
     for index = 1, #children do
         local child = children[index]
-        local top, bottom
-        for pointIndex = 1, child:GetNumPoints() do
-            local point, relative, relativePoint = child:GetPoint(pointIndex)
-            if relative == scroll then
-                if point == "TOPRIGHT" and relativePoint == "TOPRIGHT" then top = true end
-                if point == "BOTTOMRIGHT" and relativePoint == "BOTTOMRIGHT" then bottom = true end
+        if not IsForbidden(child) then
+            local top, bottom
+            for pointIndex = 1, child:GetNumPoints() do
+                local point, relative, relativePoint = child:GetPoint(pointIndex)
+                if relative == scroll then
+                    if point == "TOPRIGHT" and relativePoint == "TOPRIGHT" then top = true end
+                    if point == "BOTTOMRIGHT" and relativePoint == "BOTTOMRIGHT" then bottom = true end
+                end
             end
-        end
-        local candidate = child:GetChildren()
-        -- Frame dimensions are floating point under UI scaling. Identify the
-        -- track by its anchors and drag thumb, never an exact pixel width.
-        if top and bottom and child:GetNumChildren() == 1 and candidate
-            and type(candidate:GetScript("OnMouseDown")) == "function"
-            and type(candidate:GetScript("OnMouseUp")) == "function"
-        then
-            if bar then return end
-            bar = child
-            thumb = candidate
+            if top and bottom and child:GetNumChildren() == 1 then
+                -- Identify the track by its anchors and drag thumb. Frame
+                -- dimensions can differ slightly under UI scaling.
+                local candidate = child:GetChildren()
+                if candidate and not IsForbidden(candidate) and type(candidate:GetScript("OnMouseDown")) == "function"
+                    and type(candidate:GetScript("OnMouseUp")) == "function" then
+                    if bar then return end
+                    bar, thumb = child, candidate
+                end
+            end
         end
     end
     if bar and thumb then return scroll, scroll:GetScrollChild(), bar, thumb end
@@ -330,27 +423,24 @@ local function IgnoreGeometry() end
 local function Start()
     if state then return true end
     local root = Host.GetRoot()
-    local eqt = rawget(_G, "EllesmereUIQuestTracker")
-    local ui = rawget(_G, "EllesmereUI")
-    if not root or not eqt or not ui or type(eqt.CustomListHeight) ~= "function"
+    local ui, _, eqt = TrackerAPI()
+    -- The controller retries if the selected native tracker has yet to mount.
+    if not root then return false end
+    if not eqt or not ui or type(eqt.CustomListHeight) ~= "function" or type(eqt.Cfg) ~= "function"
         or type(ui.RefreshQuestTrackerRows) ~= "function" then
-        return false, "Waiting for Ellesmere's custom tracker initialization."
+        return false, "Ellesmere's custom tracker layout is incompatible."
+    end
+    if IsForbidden(root) or root:IsProtected() then
+        return false, "Ellesmere's custom tracker cannot be modified."
     end
     local scroll, quest, bar, thumb = FindFrames(root)
     if not scroll or not quest or not bar or not thumb or type(scroll:GetScript("OnMouseWheel")) ~= "function" then
         return false, "Ellesmere's quest viewport or scrollbar could not be identified."
     end
-    if root:IsProtected() or scroll:IsProtected() or quest:IsProtected() then
-        return false, "Ellesmere's tracker or quest viewport is protected."
+    if IsForbidden(quest) or scroll:IsProtected() or quest:IsProtected() or bar:IsProtected() or thumb:IsProtected() then
+        return false, "Ellesmere's quest viewport or scrollbar cannot be modified."
     end
     local container = Host.GetContainer()
-    if not geometryEvents then
-        geometryEvents = CreateFrame("Frame")
-        geometryEvents:SetScript("OnEvent", function(self, event)
-            self:UnregisterEvent(event)
-            ScheduleLayout()
-        end)
-    end
     local content = container._awpCombinedContent
     if not content then
         content = CreateFrame("Frame", nil, scroll)
@@ -364,6 +454,7 @@ local function Start()
         bar = bar,
         thumb = thumb,
         content = content,
+        charData = ui.CharData,
         questHeight = quest:GetHeight() > 1 and quest:GetHeight() or 0,
         guideHeight = 0,
         position = scroll:GetVerticalScroll(),
@@ -382,6 +473,7 @@ local function Start()
         originalUp = thumb:GetScript("OnMouseUp"),
         originalUpdate = thumb:GetScript("OnUpdate"),
     }
+    s.folded = IsTrackerFolded(s)
     state = s
     content:SetParent(scroll)
     content:Show()
@@ -391,7 +483,7 @@ local function Start()
     container:SetParent(content)
     container:ClearAllPoints()
     container:SetPoint("TOPLEFT")
-    container:Show()
+    container:SetShown(not s.folded)
 
     -- These substitutions are confined to this unprotected addon-owned
     -- viewport. Ellesmere's private quest-only scroll calculations still run,
@@ -399,9 +491,19 @@ local function Start()
     -- The native fold, unlock preview and anchor all ask this one function for
     -- their target. Intermediate animation heights remain entirely native.
     s.heightWrapper = GuardMethod(s, s.listHeight, function(height)
-        return s.listHeight(height + s.guideHeight)
+        return s.listHeight(height + (s.folded and 0 or s.guideHeight))
     end)
     eqt.CustomListHeight = s.heightWrapper
+    -- Ellesmere checks this in its own renderer before applying visibility.
+    -- Report our cached layout height alongside its native content.
+    s.sectionsAny = eqt.SectionsAny
+    if type(s.sectionsAny) == "function" then
+        s.sectionsWrapper = GuardMethod(s, s.sectionsAny, function(...)
+            if s.guideHeight > 0 then return true end
+            return s.sectionsAny(...)
+        end)
+        eqt.SectionsAny = s.sectionsWrapper
+    end
     s.releaseScroll = Custom.RegisterScrollOwner(scroll, {
         GetRange = function() return ScrollRange(s) end,
         GetOffset = function() return s.position end,
@@ -448,6 +550,7 @@ local function Start()
     thumb:SetScript("OnMouseDown", s.down)
     thumb:SetScript("OnMouseUp", s.up)
     thumb:SetScript("OnUpdate", nil)
+    if s.folded then PositionContent(s) end
 
     -- Hooks persist on WoW frames, so install once and consult current state.
     if not quest._awpEllesmereHooks then
@@ -455,11 +558,7 @@ local function Start()
         hooksecurefunc(quest, "SetHeight", function(self, height)
             local active = state
             if not active or active.quest ~= self then return end
-            local questHeight = height > 1 and height or 0
-            if active.questHeight ~= questHeight then
-                active.questHeight = questHeight
-                PositionContent(active)
-            end
+            ReadNativeLayout(active, height)
             active.nativeClamp = true
         end)
         hooksecurefunc(quest, "SetWidth", function(self, width)
@@ -493,10 +592,12 @@ local function Stop()
     local s = state
     if not s then return end
     state = nil
-    geometryEvents:UnregisterEvent("PLAYER_REGEN_ENABLED")
+    pendingLayout = nil
+    if not pendingRegistration then combatEvents:UnregisterEvent("PLAYER_REGEN_ENABLED") end
     SetTrackerMotion(s, nil)
     s.releaseScroll()
     RestoreMethod(s.eqt, "CustomListHeight", s.heightWrapper, s.listHeight)
+    if s.sectionsWrapper then RestoreMethod(s.eqt, "SectionsAny", s.sectionsWrapper, s.sectionsAny) end
     RestoreMethod(s.bar, "SetShown", s.barShownWrapper, s.originalBarShown)
     RestoreMethod(s.bar, "Show", s.barShowWrapper, s.originalBarShow)
     RestoreMethod(s.bar, "Hide", s.barHideWrapper, s.originalBarHide)
@@ -524,16 +625,16 @@ Host.PrepareModule = Custom.PrepareModule
 function Host:GetContainerForModule(module) return self.moduleToContainerMap[module] end
 
 function Host:SetModuleContainer(module, target)
-    if target ~= Host.GetContainer() then return false end
+    if target ~= Host.GetContainer() or Host.IsLayoutLocked() then return false end
     local started, reason = Start()
     if not started then
-        attachmentFailure = reason; return false, reason
+        if reason then Host.NoteAttachmentFailure(reason) end
+        return false, reason
     end
     if self.moduleToContainerMap[module] == target then return true end
     Custom.Add(self, target, module)
-    if #target.modules == 1 and NS.Internal.OverlapReview then NS.Internal.OverlapReview.Invalidate("ellesmereTracker") end
     attachmentFailure = nil
-    module.isDirty = true
+    if #target.modules == 1 and NS.Internal.OverlapReview then NS.Internal.OverlapReview.Invalidate("ellesmereTracker") end
     ScheduleLayout()
     return true
 end
@@ -556,4 +657,15 @@ function Host.GetStatus()
     return state and "attached" or "waiting", state and #container.modules or 0, attachmentFailure
 end
 
-function Host.NoteAttachmentFailure(reason) attachmentFailure = tostring(reason) end
+function Host.SupportsGuideOnlyVisibility()
+    if state then return state.sectionsWrapper ~= nil and state.eqt.SectionsAny == state.sectionsWrapper end
+    local eqt = rawget(_G, "EllesmereUIQuestTracker")
+    return eqt ~= nil and type(eqt.SectionsAny) == "function"
+end
+
+function Host.NoteAttachmentFailure(reason)
+    reason = tostring(reason)
+    if reason == attachmentFailure then return end
+    attachmentFailure = reason
+    if NS.Internal.OverlapReview then NS.Internal.OverlapReview.Invalidate("ellesmereTracker") end
+end

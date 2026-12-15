@@ -731,7 +731,7 @@ local sharedGuideOptions = {
         page = "viewer",
         label = "Text Style",
         desc =
-        "Match the docked tracker's font and sizes, use the selected UI Style's defaults, or customize the font, outline, shadow and sizes.",
+        "Match Tracker follows the docked tracker's text when available and falls back to your UI Style. Use UI Style follows your selected UI Style. Custom lets you set the font, outline, shadow and sizes for this guide.",
         tags = "font text size scale heading goal body notes context progress typography inherited custom outline shadow"
     },
     {

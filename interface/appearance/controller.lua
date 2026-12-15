@@ -368,6 +368,10 @@ local function FindModule(frame)
 end
 
 local EMPTY_FONT = {}
+local viewerDefaultSizes = {}
+for _, definition in ipairs(NS.Constants and NS.Constants.GUIDE_VIEWER_TEXT_SIZES or {}) do
+    viewerDefaultSizes[definition.role] = definition.default
+end
 local viewerShadowFonts, viewerShadowFontCount = {}, 0
 local function ViewerShadowFont(alpha, x, y)
     if not CreateFont then return end
@@ -391,14 +395,13 @@ local function ViewerShadowFont(alpha, x, y)
     return font
 end
 
-local function FontChanged(text, record)
-    local file, size, flags = text:GetFont()
+local function FontChanged(text, record, file, size, flags)
     return file ~= record.appliedFile or size ~= record.appliedSize or flags ~= record.appliedFlags
         or record.appliedObject ~= nil and text:GetFontObject() ~= record.appliedObject
 end
 
-local function CaptureFont(text, record)
-    record.file, record.size, record.flags = text:GetFont()
+local function CaptureFont(text, record, file, size, flags)
+    record.file, record.size, record.flags = file, size, flags
     if record.owner and text.GetFontObject then
         local current = text:GetFontObject()
         if not record.appliedObject or current ~= record.appliedObject then record.fontObject = current end
@@ -424,36 +427,48 @@ local function RestoreFont(text, record)
 end
 
 function Appearance.ApplyText(text, record)
+    local beforeFile, beforeSize, beforeFlags = text:GetFont()
     if record.owner and FindModule(text) ~= record.owner then
-        if record.fontApplied and not FontChanged(text, record) then RestoreFont(text, record) end
+        if record.fontApplied and not FontChanged(text, record, beforeFile, beforeSize, beforeFlags) then
+            RestoreFont(text, record)
+        end
         Appearance.texts[text] = nil
         local index = Appearance.moduleTexts[record.owner]
         if index then index[text] = nil end
         return
     end
     local provider = Appearance.provider
-    if record.fontApplied and FontChanged(text, record) then
+    if record.fontApplied and FontChanged(text, record, beforeFile, beforeSize, beforeFlags) then
         -- The owning renderer applied a new baseline (for example KT restyling).
         record.fontApplied = nil
-        CaptureFont(text, record)
         if record.appliedObject and text:GetFontObject() ~= record.appliedObject then record.appliedObject = nil end
     end
-    if not record.fontApplied then CaptureFont(text, record) end
-    local font = provider and provider.GetFont(record.surface, record.kind == "toolbar" and "heading" or record.kind)
+    if not record.fontApplied then CaptureFont(text, record, beforeFile, beforeSize, beforeFlags) end
+    local sizeRole = record.kind == "toolbar" and "heading" or record.kind
+    local font = provider and provider.GetFont(record.surface, sizeRole)
     local viewerKey = record.surface and record.surface:match("^guide%.(.+)$")
+    local viewerSize = record.owner and viewerKey and viewerDefaultSizes[sizeRole]
     local common = NS.Internal.GuideTrackerViewer
     local styles = record.owner and viewerKey and common and common.HeaderStyle
     if styles and styles.ResolveFont then
-        font = styles.ResolveFont(record.owner, record.kind, font)
+        local matchNative
+        font, matchNative = styles.ResolveFont(record.owner, record.kind, font)
+        if matchNative and record.size and record.size >= 6 then
+            font, viewerSize = nil, nil
+        end
     end
     local custom = styles and styles.GetCustomFont and styles.GetCustomFont(record.owner)
     local override = record.owner and viewerKey and NS.GetGuideTrackerViewerTextSize
         and NS.GetGuideTrackerViewerTextSize(viewerKey, record.kind)
-    if (font and font.active or override) and record.size then
+    local fileName, currentSize, flags = beforeFile, beforeSize, beforeFlags
+    if (font and font.active or override or viewerSize) and record.size then
         font = font or EMPTY_FONT
-        local size = override or
-            math.max(6, (font.customSizes and font.sizes[record.kind] or font.size or record.size) * (font.scale or 1))
-        local file = (record.kind == "heading" or record.kind == "toolbar") and font.headingFile or font.file
+        local size = font.customSizes and font.sizes[sizeRole] or font.size
+        -- Custom hosts reuse Blizzard's templates. Their inherited line font
+        -- can be muted globally even while this Viewer still needs its text.
+        if viewerSize and (not size or size < 6) then size = viewerSize end
+        size = override or math.max(6, (size or record.size) * (font.scale or 1))
+        local file = sizeRole == "heading" and font.headingFile or font.file
         local outline = custom and custom.flags or font.flags
         local shadow = custom and custom.sa ~= nil and custom or font
         local shadowFont
@@ -467,21 +482,33 @@ function Appearance.ApplyText(text, record)
                 local r, g, b, a = text:GetTextColor()
                 text:SetFontObject(shadowFont or record.fontObject)
                 text:SetTextColor(r, g, b, a)
+                fileName, currentSize, flags = text:GetFont()
             end
             record.appliedObject = shadowFont
         end
-        local fileName, currentSize, flags = text:GetFont()
-        file = custom and custom.file or file or record.file
+        file = custom and custom.file or file or record.file or STANDARD_TEXT_FONT
         outline = outline or record.flags
         if fileName ~= file or currentSize ~= size or flags ~= outline then
             text:SetFont(file, size, outline)
+            fileName, currentSize, flags = text:GetFont()
         end
-        if shadow.sr and text.SetShadowColor then text:SetShadowColor(shadow.sr, shadow.sg, shadow.sb, shadow.sa) end
-        if shadow.sx and text.SetShadowOffset then text:SetShadowOffset(shadow.sx, shadow.sy) end
-        record.appliedFile, record.appliedSize, record.appliedFlags = text:GetFont()
+        local sr, sg, sb, sa = shadow.sr, shadow.sg, shadow.sb, shadow.sa
+        local sx, sy = shadow.sx, shadow.sy
+        if not sr then sr, sg, sb, sa = record.sr, record.sg, record.sb, record.sa end
+        if not sx then sx, sy = record.sx, record.sy end
+        if sr and text.GetShadowColor and text.SetShadowColor then
+            local r, g, b, a = text:GetShadowColor()
+            if r ~= sr or g ~= sg or b ~= sb or a ~= sa then text:SetShadowColor(sr, sg, sb, sa) end
+        end
+        if sx and text.GetShadowOffset and text.SetShadowOffset then
+            local x, y = text:GetShadowOffset()
+            if x ~= sx or y ~= sy then text:SetShadowOffset(sx, sy) end
+        end
+        record.appliedFile, record.appliedSize, record.appliedFlags = fileName, currentSize, flags
         record.fontApplied = true
-    else
+    elseif record.fontApplied then
         RestoreFont(text, record)
+        fileName, currentSize, flags = text:GetFont()
     end
     if record.role and text.SetTextColor then
         local r, g, b
@@ -501,12 +528,7 @@ function Appearance.ApplyText(text, record)
             record.colorApplied = nil
         end
     end
-end
-
-function Appearance.HasFontOverride(text)
-    local record = Appearance.texts[text]
-    return record and record.fontApplied and (record.appliedSize ~= record.size
-        or record.appliedFile ~= record.file or record.appliedFlags ~= record.flags)
+    return fileName ~= beforeFile or currentSize ~= beforeSize or flags ~= beforeFlags
 end
 
 function Appearance.RefreshModuleText(module)
@@ -523,9 +545,6 @@ function Appearance.Text(text, surface, role, colorFacet, kind)
     if not record then
         record = {}
         Appearance.texts[text] = record
-        CaptureFont(text, record)
-    elseif not record.fontApplied then
-        CaptureFont(text, record)
     end
     record.surface, record.role, record.colorFacet = surface, role, colorFacet or "colors"
     record.kind = kind or ((role == "TITLE" or role == "ACCENT") and "heading"
@@ -542,7 +561,7 @@ function Appearance.Text(text, surface, role, colorFacet, kind)
         end
         record.owner, index[text] = module, record
     end
-    Appearance.ApplyText(text, record)
+    return Appearance.ApplyText(text, record)
 end
 
 -- Native/KT pools can hand a freed AWP row to another module. Restore its
@@ -561,7 +580,7 @@ function Appearance.PruneModule(module)
             if line then unused = unused or not block.usedLines or block.usedLines[line.objectiveKey] ~= line end
         end
         if unused then
-            if record.fontApplied and not FontChanged(text, record) then RestoreFont(text, record) end
+            if record.fontApplied and not FontChanged(text, record, text:GetFont()) then RestoreFont(text, record) end
             if record.colorApplied and text.SetTextColor then text:SetTextColor(record.r, record.g, record.b, record.a) end
             Appearance.texts[text], index[text] = nil, nil
         end

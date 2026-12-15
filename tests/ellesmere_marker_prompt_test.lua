@@ -64,7 +64,11 @@ NS.Msg = function(message) messages[#messages + 1] = message end
 I.GetCharacterDB = function() return character end
 I.Profiles = { GetSelection = function() return "awp-default" end }
 I.GuideTrackerViewer.Host = { IsEllesmereHost = function() return custom end }
-I.GuideTrackerViewer.EllesmereHost = { GetStatus = function() return "attached", 1 end }
+local guidesKeepTrackerVisible = false
+I.GuideTrackerViewer.EllesmereHost = {
+    GetStatus = function() return "attached", 1 end,
+    SupportsGuideOnlyVisibility = function() return guidesKeepTrackerVisible end,
+}
 EllesmereUIQuestTracker = { DB = function() return qt end }
 local wanted = true
 local qr = { state = "loading" }
@@ -111,8 +115,13 @@ dofile("interface/startup_notices.lua")
 dofile("interface/overlap_review.lua")
 dofile("interface/overlap_sources.lua")
 dofile("interface/options/overlap_window.lua")
-I.Interface.options = { RefreshWorldOverlay = function() end, ShowReloadRecommendedPopup = function(list) reloads[#reloads + 1] =
-    list end }
+I.Interface.options = {
+    RefreshWorldOverlay = function() end,
+    ShowReloadRecommendedPopup = function(list)
+        reloads[#reloads + 1] =
+            list
+    end
+}
 local review = I.OverlapReview
 local function byID(rows, id)
     for _, row in ipairs(rows) do if row.source.id == id then return row end end
@@ -212,6 +221,11 @@ click(win.close)
 custom = true; assert(not byID(review.Rows(), "ellesmereTracker").reviewed,
     "A new profile inherited another profile's decision")
 f.forever = false; assert(not byID(review.Rows(), "ellesmereMarker") and byID(review.Rows(), "ellesmereArrow"))
+guidesKeepTrackerVisible = true
+local retailTracker = assert(byID(review.Rows(), "ellesmereTracker"))
+assert(retailTracker.running and not retailTracker.active,
+    "Working guide-only docking prompts Retail users to turn it off")
+assert(retailTracker.choices[1].native == false, "Retail lost the manual tracker choice")
 assert(f.Pad.windows[win], "The review was not registered for Forever controller navigation")
 -- Unavailable guide settings still identify the native switch. An install
 -- with both Zygor package names must report the one that is enabled/loaded.
@@ -221,15 +235,16 @@ review.Open("settings")
 click(win.groups[4])
 local zygor, dugi = assert(view("zygor")), assert(view("dugi"))
 assert(zygor.title:GetText() == "Zygor Guides Viewer arrow" and
-zygor.detail:GetText():find("Waypoint Arrow > Enable Waypoint Arrow", 1, true))
-assert(dugi.title:GetText() == "Dugi Guides arrow" and dugi.detail:GetText():find("Dugi Arrow > Show Dugi Arrow", 1, true))
+    zygor.detail:GetText():find("Waypoint Arrow > Enable Waypoint Arrow", 1, true))
+assert(dugi.title:GetText() == "Dugi Guides arrow" and
+dugi.detail:GetText():find("Dugi Arrow > Show Dugi Arrow", 1, true))
 assert(zygor.status:GetText() == "Addon enabled but not loaded" and
-dugi.status:GetText() == "Addon disabled for this character")
+    dugi.status:GetText() == "Addon disabled for this character")
 assert(view("zygorWaypoint").title:GetText():find("older version of AWP", 1, true))
 loadedAddons.ZygorGuidesViewerForever = true
 review.AddonLoaded("ZygorGuidesViewerForever"); f.Flush()
 assert(zygor.status:GetText() == "Setting unavailable" and #zygor.buttons == 0 and
-zygor.detail:GetText():find("addon is loaded", 1, true))
+    zygor.detail:GetText():find("addon is loaded", 1, true))
 loadedAddons.ZygorGuidesViewerForever, enabledAddons.ZygorGuidesViewerForever = nil, false
 review.Open()
 assert(zygor.status:GetText() == "Addon disabled for this character" and #zygor.buttons == 0)

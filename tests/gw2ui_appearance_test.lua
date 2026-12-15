@@ -436,7 +436,7 @@ headerStyle.UpdateSettings(module)
 assert(not guideShell:IsShown() and module.Header.Background:GetAlpha() == 0)
 viewerSettings.headerBackground, viewerSettings.textStyle = "tracker", "default"
 headerStyle.UpdateSettings(module)
-assert(BodyFont() == 15 and module.Header.Background:GetAlpha() == 0)
+assert(BodyFont() == 13 and module.Header.Background:GetAlpha() == 0)
 viewerSettings.textStyle, viewerSettings.textFont = "custom", "stock:damage"
 viewerSettings.textOutline, viewerSettings.textShadow = "thick", "off"
 ns.GetGuideTrackerViewerTextSize = function(_, role) if role == "body" then return 23 end end
@@ -453,7 +453,7 @@ headerStyle.UpdateSettings(module)
 assert(BodyFont() == 12)
 viewerSettings.textStyle = "default"
 headerStyle.UpdateSettings(module)
-assert(BodyFont() == 15 and guideText:GetFontObject() == nativeFontObject)
+assert(BodyFont() == 13 and guideText:GetFontObject() == nativeFontObject)
 assert(createdShadowFonts == 1, "Equivalent Viewer shadow styles allocated multiple font objects")
 viewerSettings.textStyle = "tracker"
 headerStyle.UpdateSettings(module)
@@ -469,7 +469,7 @@ if f.flavor == "forever" then
         RefreshFonts = function() end,
     }
     _G.EllesmereUI = {
-        _ModuleNS = { EllesmereUIQuestTracker = eqt },
+        _ModuleNS = { EllesmereUIQuestTracker = { EQT = eqt } },
         GetFontOutlineFlag = function() return "OUTLINE" end,
         GetFontUseShadow = function() return true end,
     }

@@ -62,6 +62,8 @@ function Common.CreateViewerController(config)
         frame:Hide()
         if type(frame.MarkBlocksUnused) == "function" then frame:MarkBlocksUnused() end
         if type(frame.FreeUnusedBlocks) == "function" then frame:FreeUnusedBlocks() end
+        local appearance = NS.Internal.Appearance
+        if appearance and appearance.PruneModule then appearance.PruneModule(frame) end
         local parent = manager and manager:GetContainerForModule(frame)
         if parent and type(parent.RemoveModule) == "function" then parent:RemoveModule(frame) end
         if manager and manager.moduleToContainerMap then manager.moduleToContainerMap[frame] = nil end

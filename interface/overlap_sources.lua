@@ -716,11 +716,10 @@ Review.Register({
 
 Review.Register({
     id = "ellesmereTracker",
-    forever = true,
     title = "Ellesmere custom quest tracker",
     addons = { EllesmereUIQuestTracker = true },
     detail =
-    "Ellesmere hides docked guides when its tracker is empty. Turning off its custom tracker moves your guides to the next available tracker, including Blizzard's experimental docking.",
+    "Guide Viewers share Ellesmere's custom tracker when it is enabled. Turning it off moves your guides to the next available tracker, including Blizzard's experimental docking.",
     watch = WatchMethod("ellesmereTracker", function()
         local e = UI()
         return e and e._ModuleNS and e._ModuleNS.EllesmereUIQuestTracker
@@ -731,16 +730,21 @@ Review.Register({
     reload = true,
     read = function()
         local hosts = I.GuideTrackerViewer
-        if not NS.IsWoWForever() then return end
         local e = UI()
         local module = e and e._ModuleNS and e._ModuleNS.EllesmereUIQuestTracker
         local eqt = rawget(_G, "EllesmereUIQuestTracker")
         local qt = eqt and eqt.DB and eqt.DB()
         if qt and qt ~= eqt._tmpDB and module and module.SetCustomTrackerWanted then
-            local status, count = hosts.EllesmereHost.GetStatus()
+            local host = hosts.EllesmereHost
+            local status, count, failure = host.GetStatus()
+            local running = module.UseCustomTracker()
+            local selected = running and hosts.Host.IsEllesmereHost()
+            local hidesGuides = selected and status == "attached" and count > 0 and
+            not host.SupportsGuideOnlyVisibility()
+            local note = selected and (failure or (hidesGuides and "Guides hide when this tracker is empty")) or nil
             return qt, module.CustomTrackerWanted(qt),
-                hosts.Host.IsEllesmereHost() and status == "attached" and count > 0,
-                e.GetActiveProfileName(), module.UseCustomTracker()
+                hidesGuides or (selected and failure ~= nil),
+                e.GetActiveProfileName(), running, note
         end
     end,
     set = function(qt, enabled) UI()._ModuleNS.EllesmereUIQuestTracker.SetCustomTrackerWanted(qt, enabled) end,

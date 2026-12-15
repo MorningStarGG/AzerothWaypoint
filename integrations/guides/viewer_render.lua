@@ -329,6 +329,7 @@ function Render.AddObjective(block, lineIndex, row)
             block.height = math.max(0, (block.height or 0) - (block.parentModule.lineSpacing or 4))
         end
     end
+    local fontChanged
     if line then
         line._awpDisplayRole = row.role
         line._awpColorRole = colorRole
@@ -342,16 +343,14 @@ function Render.AddObjective(block, lineIndex, row)
         line._awpGuideProvider = key
         if Common.QuestDetails and not decorative then Common.QuestDetails.BindRow(line, block, row, key) end
         if NS.Internal.Appearance and line._awpGuideProvider then
-            NS.Internal.Appearance.Text(line.Text, "guide." .. line._awpGuideProvider, nil, nil,
+            fontChanged = NS.Internal.Appearance.Text(line.Text, "guide." .. line._awpGuideProvider, nil, nil,
                 row.role == "heading" and "heading" or row.kind == "tip" and "tip" or "body")
         end
     end
     -- Heading fonts can differ in height. Measure after applying the role,
     -- including when a pooled heading becomes a normal objective again.
-    local appearance = NS.Internal.Appearance
-    local reflowSize = line and appearance and appearance.HasFontOverride and appearance.HasFontOverride(line.Text)
-    if fullHeight or reflowRole or reflowSize then
-        Render.ForceFullHeightWrap(line, block, row.text, reflowRole or reflowSize, fullHeight)
+    if fullHeight or reflowRole or fontChanged then
+        Render.ForceFullHeightWrap(line, block, row.text, reflowRole or fontChanged, fullHeight)
     end
     if line and showActions and not decorative and (row.kind == "goal" or row.kind == nil) then
         actions.BindRow(line, key, owner, block.parentModule, block, row.actionStepOwner)

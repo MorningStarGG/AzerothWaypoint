@@ -161,10 +161,19 @@ local function NewTracker(id, tracked)
     return tracker
 end
 
+local fonts = {
+    ["quests.header.label.mediaFont"] = { font = "Section", height = 15 },
+    ["quest.name.mediaFont"] = { font = "Quest", height = 11, outline = "THICK", monochrome = true },
+    ["objective.progress.text.mediaFont"] = { font = "Goal", height = 13, outline = "NORMAL" },
+}
 local API = {
     GetUISetting = function(setting)
         if setting == "quest.enablePOI" then return questIcon end
         if setting == "quest.poiLocation" then return questIconSide end
+        return fonts[setting]
+    end,
+    GetMedia = function(kind, name)
+        assert(kind == "font"); return name .. ".ttf"
     end,
     GetTracker = function(id)
         lookups = lookups + 1; return trackers[id]
@@ -234,6 +243,20 @@ assert(starts == 0 and #timers == 0 and Host.IsBlizzardHost())
 SylingTracker = { API = API }
 Fire("ADDON_LOADED", "SylingTracker")
 assert(Host.GetHostID() == "syling" and starts == 1)
+local fontUpdates = 0
+SylingHost.WatchViewerStyle(function() fontUpdates = fontUpdates + 1 end)
+local matched = SylingHost.ReadViewerStyle().fonts
+assert(matched.toolbar.file == "Section.ttf" and matched.toolbar.size == 15)
+assert(matched.heading.file == "Quest.ttf" and matched.heading.flags == "THICKOUTLINE,MONOCHROME")
+assert(matched.body.flags == "OUTLINE" and matched.tip == matched.body and matched.progress == matched.body)
+Emit("SylingTracker_UI_SETTING_CHANGED", "quest.name.textColor")
+assert(fontUpdates == 0)
+fonts["objective.progress.text.mediaFont"].height = 17
+Emit("SylingTracker_UI_SETTING_CHANGED", "objective.text.mediaFont")
+assert(fontUpdates == 1 and SylingHost.ReadViewerStyle().fonts.body.size == 17)
+fonts["quest.name.mediaFont"] = nil
+Emit("SLT_PROFILE_CHANGED")
+assert(fontUpdates == 2 and not SylingHost.ReadViewerStyle().fonts.heading)
 local main = NewTracker("main", true)
 local alpha = NewTracker("alpha", true)
 NewTracker("beta", true)
@@ -270,6 +293,39 @@ local section = assert(content.Views[main])
 assert(registrations == 1 and section:GetHeight() == 60 and SylingHost.GetRoot() == main)
 assert(viewer.module:IsVisible() and viewer:IsAttached())
 assert(viewer.module.blockOffsetX == 46, "Guide text stopped at the quest pin instead of the objective text column")
+
+local styleModule = CreateFrame("Frame")
+styleModule._awpGuideProvider, styleModule.Header = "zygor", CreateFrame("Frame")
+local appearance = { Tag = function() end, Text = function() end, StyleGuideHeader = function() end }
+AzerothWaypointNS.Internal.Appearance = appearance
+local afterRefresh
+function appearance.RegisterRefreshCallback(phase, callback)
+    if phase == "afterRefresh" then afterRefresh = callback end
+end
+
+dofile("integrations/guides/viewer_header_style.lua")
+local style = Common.HeaderStyle
+local reflows = 0
+styleModule.MarkDirty = function() reflows = reflows + 1 end
+style.SetHost(styleModule, "syling")
+local fallback = { size = 14 }
+assert(style.ResolveFont(styleModule, "body", fallback).size == 17
+    and style.ResolveFont(styleModule, "heading", fallback) == fallback)
+fonts["objective.progress.text.mediaFont"].height = 18
+for _ = 1, 10 do Emit("SylingTracker_UI_SETTING_CHANGED", "objective.text.mediaFont") end
+Drain()
+assert(style.ResolveFont(styleModule, "body").size == 18 and reflows == 1)
+Emit("SLT_PROFILE_CHANGED")
+Drain()
+assert(reflows == 1, "An unchanged profile font reflowed the Viewer")
+combat = true
+fonts["objective.progress.text.mediaFont"].height = 16
+Emit("SylingTracker_UI_SETTING_CHANGED", "objective.text.mediaFont")
+Drain()
+assert(appearance.deferred and style.ResolveFont(styleModule, "body").size == 18 and reflows == 1)
+combat = false
+afterRefresh()
+assert(style.ResolveFont(styleModule, "body").size == 16 and reflows == 2)
 
 local count = lookups
 local oldLayouts, writes = layouts, section.heightWrites

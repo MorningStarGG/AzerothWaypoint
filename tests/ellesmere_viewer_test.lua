@@ -125,9 +125,15 @@ _G.InCombatLockdown = function() return combat end
 local cursorY = 100
 _G.GetCursorPosition = function() return 0, cursorY end
 local selected = true
+local character = { ctCollapsed = {}, ctDoneOpen = {} }
 _G.EllesmereUI = {
     _ModuleNS = { EllesmereUIQuestTracker = { UseCustomTracker = function() return selected end } },
     ReapplyOwnAnchor = function(key) expect(key == "EQT_Tracker", "Moved an unrelated frame") end,
+    GetFontOutlineFlag = function() return "OUTLINE" end,
+    GetFontUseShadow = function() return true end,
+    CharData = function(field)
+        assert(field == "questTracker"); return character
+    end,
 }
 local root = create("Frame", "EUI_CustomQuestTracker", UIParent)
 root:SetSize(260, 160)
@@ -197,9 +203,11 @@ local originalBarShown, originalThumbPoint = bar.SetShown, thumb.SetPoint
 local nativeRefresh, lastQuestHeight = nil, 80
 _G.EllesmereUIQuestTracker = {
     Cfg = function(key) return config[key] end,
+    GetFont = function() return "EllesmereQuest.ttf" end,
     RefreshFonts = function() end,
     CustomListHeight = function(y) return EllesmereUI._unlockActive and 160 or math.min(24 + y + (y > 0 and 8 or 0), 160) end,
 }
+EllesmereUI._ModuleNS.EllesmereUIQuestTracker.EQT = EllesmereUIQuestTracker
 EllesmereUI.RefreshQuestTrackerRows = function() C_Timer.After(0, function() assert(nativeRefresh)(lastQuestHeight) end) end
 local forever = true
 _G.AzerothWaypointNS = { Internal = {}, IsWoWForever = function() return forever end }
@@ -208,6 +216,15 @@ assert(loadfile("integrations/guides/viewer_ellesmere.lua"))()
 local host = AzerothWaypointNS.Internal.GuideTrackerViewer.EllesmereHost
 local target = host.GetContainer()
 expect(host.IsSelected(), "Custom host not detected")
+local styleChanges = 0
+host.WatchViewerStyle(function() styleChanges = styleChanges + 1 end)
+local matched = host.ReadViewerStyle().fonts
+expect(matched.heading.file == "EllesmereQuest.ttf" and matched.heading.size == 12
+    and matched.body.size == 10 and matched.body.sa == 1, "Did not read the real tracker namespace")
+config.objectiveFontSize = 16
+EllesmereUIQuestTracker.RefreshFonts()
+expect(styleChanges == 1 and host.ReadViewerStyle().fonts.body.size == 16, "Did not observe the tracker font API")
+config.objectiveFontSize = nil
 selected = false; expect(not host.IsSelected(), "Selected custom host in skin-only mode"); selected = true
 local function module(height, order)
     local result = create("Frame", nil, UIParent)
@@ -275,10 +292,24 @@ combat = true
 scroll:SetVerticalScroll(10)
 custom.SetScrollOffset(scroll, 17)
 expect(scroll:GetVerticalScroll() == 80, "Combat scroll moved past an active secure item")
+local heldInset = quest.points[1][5]
+local heldUpdates = a.updates
+a.fullHeight, a.isDirty = 105, true
+target:MarkDirty(); flush()
+expect(quest.points[1][5] == heldInset and a.updates == heldUpdates,
+    "Guide reflow moved the quest item column during combat")
+target:MarkDirty()
+expect(#pending == 0, "Combat hold kept scheduling guide layouts")
 held:Hide()
 custom.SetScrollOffset(scroll, 12)
 expect(scroll:GetVerticalScroll() == 12, "Combat blocked scrolling without a visible secure item")
 combat = false
+fire("PLAYER_REGEN_ENABLED"); flush()
+expect(quest.points[1][5] == heldInset - 35 and a.updates == heldUpdates + 1,
+    "Guide geometry did not recover after combat")
+a.fullHeight, a.isDirty = 70, true
+target:MarkDirty(); flush()
+oldUpdates = a.updates + b.updates
 custom.SetScrollOffset(scroll, 80)
 local combinedContent, heightWrites = scroll:GetScrollChild(), 0
 local originalCombinedHeight = combinedContent.SetHeight
@@ -478,35 +509,53 @@ sharedHost.ApplyNativeModuleWidth(nativeGuide)
 expect(nativeGuide:GetWidth() == 240, "A restricted quest width did not use the fallback")
 _G.issecretvalue = nil
 selected = true
-local ready, reason, waiting = sharedHost.GetAttachmentAvailability()
-expect(not ready and not waiting and reason:find("Retail development tracker", 1, true),
-    "Retail development tracker did not report unsupported docking")
-expect(not sharedHost.IsBlizzardHost() and sharedHost.GetTrackerFrame() == nil and sharedHost.GetManager() == nil,
-    "Retail development tracker leaked through to a docking manager")
-local _, status, nativeWarning = sharedHost.GetDockingSupportStatus()
-expect(status == reason and not nativeWarning, "Settings reported the wrong docking status")
-local visibility = AzerothWaypointNS.GetObjectiveTrackerVisibilityStatus()
-expect(visibility.frame == root and visibility.support == reason, "Tracker diagnostics lost the real Retail host")
+expect(sharedHost.GetAttachmentAvailability() and sharedHost.IsEllesmereHost()
+    and sharedHost.GetTrackerFrame() == target and sharedHost.GetManager() == host,
+    "Retail custom tracker did not select the shared adapter")
+expect(not select(3, sharedHost.GetDockingSupportStatus())
+    and AzerothWaypointNS.GetObjectiveTrackerVisibilityStatus().frame == root,
+    "Retail diagnostics lost the custom tracker")
 
 assert(loadfile("integrations/guides/viewer_controller.lua"))()
 local viewerController = AzerothWaypointNS.Internal.GuideTrackerViewer.CreateViewerController({
     isEnabled = function() return true end,
-    createModule = function() error("Unsupported tracker allocated a viewer module") end,
+    createModule = function() return b end,
 })
-C_Timer.NewTicker = function() error("Unsupported tracker scheduled a retry") end
-local notices = 0
-AzerothWaypointNS.Msg = function(_, message)
-    expect(message == reason, "Docking reported a different failure")
-    notices = notices + 1
+local retry
+C_Timer.NewTicker = function(_, callback)
+    retry = { callback = callback, Cancel = function(self) self.cancelled = true end }
+    return retry
 end
-expect(not viewerController:Attach() and not viewerController:Attach() and notices == 1,
-    "Unsupported tracker did not stop cleanly and report once")
-C_Timer.NewTicker, AzerothWaypointNS.Msg = nil, nil
+_G.EUI_CustomQuestTracker = nil
+expect(not viewerController:Attach() and retry and scroll:GetScrollChild() == quest,
+    "Retail login did not wait for the native viewport")
+_G.EUI_CustomQuestTracker = root
+retry.callback(retry); flush()
+expect(viewerController:IsAttached() and retry.cancelled, "Retail login did not attach when the viewport arrived")
+combat = true
+viewerController:Detach()
+expect(host:GetContainerForModule(b) == target, "Detached the Retail guide in combat")
+combat = false
+fire("PLAYER_REGEN_ENABLED"); flush()
+expect(host:GetContainerForModule(b) == nil and scroll:GetScrollChild() == quest,
+    "Leaving combat failed to restore the Retail viewport")
+C_Timer.NewTicker = nil
+combat = true
+expect(not viewerController:Attach() and scroll:GetScrollChild() == quest, "Attached a new Retail viewport in combat")
+combat = false
+fire("PLAYER_REGEN_ENABLED"); flush()
+expect(viewerController:IsAttached(), "Retail attachment did not resume after combat")
+expect(
+    not host.SupportsGuideOnlyVisibility() and select(2, sharedHost.GetDockingSupportStatus()):find("can hide", 1, true),
+    "Missing sections check was not reported as a visibility limitation")
+viewerController:Detach(); flush()
 gw2Selected = true
+selected = false
 expect(sharedHost.GetHostID() == "gw2ui" and sharedHost.GetManager() == gw2,
-    "Retail development tracker blocked an active supported host")
+    "Stock mode displaced the active dedicated tracker")
+selected = true
 _G.KT_ObjectiveTrackerFrame = create("Frame")
-expect(sharedHost.GetHostID() == "kaliel", "Retail development tracker changed Kaliel's priority")
+expect(sharedHost.GetHostID() == "kaliel", "Retail custom tracker changed Kaliel's priority")
 _G.KT_ObjectiveTrackerFrame, gw2Selected, forever = nil, false, true
 
 local originalChildren = replaceMethod(root, "GetChildren", function() error("test frame discovery failure") end)
@@ -519,21 +568,25 @@ root.GetChildren = originalChildren
 root.protected = true
 expect(not host:SetModuleContainer(b, target) and scroll:GetScrollChild() == quest, "Modified a protected tracker")
 root.protected = false
+thumb.protected = true
+expect(not host:SetModuleContainer(b, target) and scroll:GetScrollChild() == quest, "Modified a protected scrollbar")
+thumb.protected = false
 bar:ClearAllPoints(); bar:SetPoint("TOPRIGHT", scroll, "TOPRIGHT")
 expect(not host:SetModuleContainer(b, target) and select(3, host.GetStatus()):find("scrollbar"),
     "Unsupported hierarchy did not expose its attachment failure")
 bar:SetPoint("BOTTOMRIGHT", scroll, "BOTTOMRIGHT")
 
 -- Run the installed renderer's actual body to catch ordering assumptions.
-local addonPath = arg[1] or NativePath("forever", "EllesmereUIQuestTracker")
+local addonPath = NativePath(arg[1] or "forever", "EllesmereUIQuestTracker")
 local file = io.open(addonPath .. "/EllesmereUIQuestTracker_Custom.lua", "r")
 if file then
     local source = file:read("*a"); file:close()
     local body = assert(source:match("local function Render%(%)%s*(.-)\nend%s*\n%s*%-%- A fold"),
         "Installed Render body changed")
     local function noop() end
-    local text = { SetText = noop }
-    local sourceHeight, itemViewportHeight, itemScrollOffset = 80, nil, nil
+    local text = { SetText = function(self, value) self.value = value end }
+    local sourceHeight, itemViewportHeight, itemScrollOffset = 0, nil, nil
+    local visibilitySetting, blocked = true, false
     local questLayouts = 0
     local environment = setmetatable({
         frame = root,
@@ -557,7 +610,7 @@ if file then
         },
         C_TradeSkillUI = { GetRecipesTracked = function() return {} end },
         BuildList = function() questLayouts = questLayouts + 1 end,
-        CharDB = function() return { ctCollapsed = {}, ctDoneOpen = {} } end,
+        CharDB = function() return character end,
         PAD = 8,
         BAR_GAP = 6,
         OBJ_IND = 10,
@@ -597,14 +650,19 @@ if file then
     EllesmereUIQuestTracker.objFold = {}
     EllesmereUIQuestTracker.RefitChrome = noop
     local visibility = assert(source:match("function UpdateVisibility%(%)%s*(.-)\nend"))
-    environment.Blocked = function() return false end
-    EllesmereUI.EvalVisibility = function() return true end
+    environment.Blocked = function() return blocked end
+    EllesmereUI.EvalVisibility = function() return visibilitySetting end
     EllesmereUIQuestTracker.DB = function() return {} end
     root.SetAlpha = function(self, value) self.alpha = value end
     environment.C_TradeSkillUI.GetRecipesTracked = function() return sourceHeight > 0 and { 42 } or {} end
     environment.UpdateVisibility = LoadNative("return function() " .. visibility .. " end",
         "installed Ellesmere visibility")
     local render = LoadNative("return function()\n" .. body .. "\nend", "installed Ellesmere Render")
+    nativeRefresh = function() render() end
+    environment.Queue = EllesmereUI.RefreshQuestTrackerRows
+    local toggleCollapsed = assert(source:match("(local function ToggleCollapsed%(key, line%).-\nend)"))
+    local headerClick = assert(source:match('header:SetScript%("OnClick", (function%(%) ToggleCollapsed%("all"%) end)%)'))
+    LoadNative(toggleCollapsed .. "\nheaderClick = " .. headerClick, "installed Ellesmere header click")
     local complete
     local function NativeFold(frame, _, height, done, snap)
         complete = function()
@@ -621,7 +679,25 @@ if file then
         end
     })
     EllesmereUI.Motion = { setters = setters }
+    render(); flush()
+    expect(not root:IsShown(), "Native tracker did not start empty")
+    local nativeSections = EllesmereUIQuestTracker.SectionsAny
     host:SetModuleContainer(a, target); flush()
+    expect(root:IsShown() and target:IsVisible() and host.SupportsGuideOnlyVisibility(),
+        "An empty native tracker did not show the attached guide")
+    blocked = true; environment.UpdateVisibility()
+    expect(not target:IsVisible(), "Guide-only content overrode a native visibility restriction")
+    blocked, visibilitySetting = false, "mouseover"
+    environment.UpdateVisibility()
+    expect(root:IsShown() and root.alpha == 0, "Guide-only content bypassed native mouseover opacity")
+    visibilitySetting = true; environment.UpdateVisibility()
+    local beforeLayouts = questLayouts
+    a.isDirty = true; target:MarkDirty(); flush()
+    expect(questLayouts == beforeLayouts, "Same-height guide update requested a native redraw")
+    a.fullHeight, a.isDirty = 26, true; target:MarkDirty(); flush()
+    expect(root:IsShown(), "Collapsed guide header counted as empty")
+    a.fullHeight, a.isDirty = 300, true; target:MarkDirty(); flush()
+    sourceHeight = 80
     render(); flush()
     expect(scroll:GetScrollChild():GetHeight() == 386, "Actual renderer lost combined content height")
     scroll:GetScript("OnMouseWheel")(scroll, -3)
@@ -629,13 +705,71 @@ if file then
     render(); flush()
     expect(scroll:GetVerticalScroll() == offset, "Actual renderer reset shared scrolling")
     sourceHeight = 0; render(); flush()
-    expect(not root:IsShown() and not target:IsVisible(), "An empty native tracker must hide docked guides")
+    expect(root:IsShown() and target:IsVisible(), "Removing the last native row hid the docked guide")
     sourceHeight = 40; render(); flush()
     expect(root:IsShown() and target:IsVisible(), "Docked guides did not follow the returning native tracker")
     sourceHeight = 0; render(); flush()
     expect(scroll:GetScrollChild():GetHeight() == 306, "Actual empty renderer discarded guide content")
     expect(itemViewportHeight == 306 and itemScrollOffset == scroll:GetVerticalScroll(),
         "Native item positioning saw stale shared geometry")
+
+    local function ClickHeader()
+        environment.headerClick()
+        flush()
+    end
+    local function ExpectFolded(heldHeight)
+        expect(character.ctCollapsed.all and root:IsVisible() and not target:IsVisible(),
+            "Main header failed to fold the docked guides while keeping the tracker reachable")
+        expect(environment.header.toggle.value == "+", "Fold did not retain the native expand sign")
+        expect(root:GetHeight() == 24 and scroll:GetScrollChild():GetHeight() == (heldHeight or 1) and not bar:IsShown()
+            and custom.GetScrollRange(scroll) == 0, "Folded tracker kept the expanded list's geometry")
+    end
+    local tallHeight, expandedUpdates = a.fullHeight, a.updates
+    local controllerLeaves = 0
+    AzerothWaypointNS.Internal.Controller = {
+        Leaving = function(module)
+            expect(module == a and module:IsVisible(), "Controller focus was released after hiding the guide")
+            controllerLeaves = controllerLeaves + 1
+        end
+    }
+    scroll:GetScript("OnMouseWheel")(scroll, -3)
+    thumb:GetScript("OnMouseDown")(thumb)
+    ClickHeader(); ExpectFolded()
+    expect(controllerLeaves == 1 and thumb:GetScript("OnUpdate") == nil, "Fold left active input on the hidden list")
+    AzerothWaypointNS.Internal.Controller = nil
+    expect(scroll:GetVerticalScroll() == 0 and a.updates == expandedUpdates and a.fullHeight == tallHeight,
+        "Folding changed guide state or kept a stale scroll offset")
+    local nativeRenders = questLayouts
+    a.fullHeight, a.isDirty = 260, true
+    target:MarkDirty(); flush()
+    ExpectFolded()
+    expect(questLayouts == nativeRenders, "Guide updates queued a native redraw while folded")
+    ClickHeader()
+    expect(target:IsVisible() and scroll:GetScrollChild():GetHeight() == 266 and a.updates == expandedUpdates + 1,
+        "Unfold did not restore the cached guide layout")
+    ClickHeader(); ExpectFolded()
+    host.RemoveModule(a); flush()
+    expect(not root:IsVisible() and character.ctCollapsed.all, "Detach changed the native fold preference")
+    host:SetModuleContainer(a, target); flush(); ExpectFolded()
+    ClickHeader()
+    expect(target:IsVisible(), "Guide failed to reopen after attaching to an already folded tracker")
+    a.fullHeight, a.isDirty = tallHeight, true
+    target:MarkDirty(); flush()
+
+    sourceHeight = 80
+    render(); flush()
+    scroll:GetScript("OnMouseWheel")(scroll, -3)
+    local previousOffset = scroll:GetVerticalScroll()
+    local previousHeight = scroll:GetScrollChild():GetHeight()
+    held:Show(); combat = true
+    ClickHeader(); ExpectFolded(previousHeight)
+    expect(scroll:GetVerticalScroll() == previousOffset, "Fold moved a held secure quest item during combat")
+    held:Hide(); combat = false
+    fire("PLAYER_REGEN_ENABLED"); flush()
+    ExpectFolded()
+    expect(scroll:GetVerticalScroll() == 0, "Fold did not clear the deferred scroll offset")
+    ClickHeader()
+    expect(target:IsVisible() and quest:GetHeight() == 80, "Unfold did not restore native quest rows")
 
     -- 10.0.4 finishes a fold by repainting the scrollbar without re-rendering.
     local completion = source:match("FoldDone = function%(host%)%s*(.-)\nend")
@@ -651,6 +785,22 @@ if file then
         environment.scroll, environment.track, environment.thumb = scroll, bar, thumb
         local foldDone = Bind("host", completion)
         assert(#setters == 1 and motion.Fold ~= NativeFold)
+
+        -- The open viewport still clips the rows while the native motion owns
+        -- the outer height. A main fold must hand that motion a header-only target.
+        environment.M = motion
+        EllesmereUIQuestTracker.FoldClick = function() return false end
+        environment.KeepRows = function() return false end
+        environment.FoldHeight = function(height) return motion.Fold(root, root:GetHeight(), height, foldDone) end
+        motion.Folding = function() return true end
+        local openHeight = root:GetHeight()
+        ClickHeader()
+        expect(root:GetHeight() == openHeight and not target:IsVisible(), "AWP overwrote the animated native height")
+        assert(complete)(); ExpectFolded()
+        ClickHeader()
+        assert(complete)()
+        expect(root:GetHeight() == openHeight and target:IsVisible(), "Animated unfold did not restore the guide")
+        environment.M = nil
 
         for _, height in ipairs({ 80, 180 }) do
             sourceHeight = height
@@ -697,6 +847,10 @@ if file then
 
     -- Exercise the shared adapter with the Retail section dispatcher and
     -- kept-frame layout. Row data and Blizzard's frames are simulated.
+    sourceHeight = 0
+    host.RemoveModule(a); flush()
+    expect(EllesmereUIQuestTracker.SectionsAny == nativeSections and not root:IsShown(),
+        "Last detach did not restore the native empty-content decision")
     local function ReadNativeFile(name)
         local installed = assert(io.open(addonPath .. "/EllesmereUIQuestTracker_" .. name .. ".lua", "r"))
         local code = installed:read("*a")
@@ -721,6 +875,7 @@ if file then
             "installed Ellesmere Retail sections")
     end
     sourceHeight = 0
+    host:SetModuleContainer(a, target); flush()
     render(); flush()
     expect(root:IsVisible() and target:IsVisible() and quest:GetHeight() == sectionHeight,
         "Retail sections alone did not keep the combined tracker visible")
@@ -732,6 +887,10 @@ if file then
     local deferred, refreshKeptFrames
     environment._G = { EUI_CustomQuestTracker = root }
     environment.sweep = {}
+    environment.Measure = noop
+    environment.Dock = function() return false end
+    environment.Panels = noop
+    EllesmereUIQuestTracker.SkinKeptHeaders = noop
     environment.keptShown = true
     environment.Push = function() return push end
     environment.GetNumAutoQuestPopUps = function() return push > 0 and 1 or 0 end
@@ -772,7 +931,24 @@ if file then
     held:Hide()
     sectionHeight = 0
     render(); flush()
-    expect(not root:IsVisible() and not target:IsVisible(), "Empty Retail sections kept the tracker visible")
+    expect(root:IsVisible() and target:IsVisible(), "Removing Retail's last section hid the docked guide")
+    local sectionsWithGuide = EllesmereUIQuestTracker.SectionsAny
+    local function laterSections(...) return sectionsWithGuide(...) end
+    EllesmereUIQuestTracker.SectionsAny = laterSections
+    host.RemoveModule(a); flush()
+    expect(not root:IsVisible() and EllesmereUIQuestTracker.SectionsAny == laterSections,
+    "Detached guide kept the empty tracker visible or discarded a later wrapper")
+    EllesmereUIQuestTracker.SectionsAny = nil
+    -- Simulate a changed upstream renderer that no longer calls SectionsAny.
+    local withoutSections = LoadNative("return function()\n"
+        .. assert((body:gsub("and not EQT.SectionsAny%(collapsed.all%)", ""))) .. "\nend",
+        "renderer without sections check")
+    nativeRefresh = function() withoutSections() end
+    host:SetModuleContainer(a, target); flush()
+    expect(not host.SupportsGuideOnlyVisibility() and not root:IsShown() and host:GetContainerForModule(a) == target,
+        "The missing content check prevented docking or overrode the native fallback")
+    sourceHeight = 40; withoutSections(); flush()
+    expect(root:IsShown() and target:IsVisible(), "Native content failed to show guides without the sections check")
     host.RemoveModule(a); flush()
 end
 print("Ellesmere combined layout, scroll interactions, provider lifecycle and restoration fixtures passed")
