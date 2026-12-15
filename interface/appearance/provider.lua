@@ -686,7 +686,13 @@ function Appearance.CreateStyleProvider(config)
                         run = function()
                             NS.OpenOptionsPanel()
                             local canvas = NS.Internal.Interface and NS.Internal.Interface.canvas
-                            if canvas and canvas.SelectOptionsPage then canvas.SelectOptionsPage(key:sub(7), "viewer") end
+                            if not canvas or not canvas.SelectOptionsPage then return end
+                            local viewerPage = key:sub(7) .. ".viewer"
+                            if canvas.GetSection(viewerPage) then
+                                canvas.SelectOptionsPage(viewerPage)
+                            else
+                                canvas.SelectOptionsPage(config.key .. ".viewers", key)
+                            end
                         end
                     } }
                 }

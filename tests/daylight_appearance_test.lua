@@ -112,7 +112,7 @@ assert(themedBar.gradient and gradientUpdates == 0)
 gradientsOff = true
 f.Emit("StyleChanged"); f.Flush()
 assert(bar._awpAppearanceBar == themedBar and themedBar:GetValue() == 43 and not themedBar.gradient and
-gradientUpdates == 1)
+    gradientUpdates == 1)
 local another = f.Frame(); another:SetValue(19)
 a.StyleProgress(another, "guide.zygor")
 local anotherThemedBar = another._awpAppearanceBar
@@ -177,12 +177,17 @@ local overview = d.GetOptionGroups("overview")[1]
 assert(overview.label == "DaylightUI Style" and overview.desc:find("General > UI Style", 1, true))
 assert(overview.items[1].desc:find("Use DaylightUI as AWP's UI style", 1, true))
 local visible, refreshes = nil, 0
-DaylightUI.OptionsPanel = { Refresh = function()
-    refreshes = refreshes + 1; visible = rows.dugi.get()
-end }
-rows.dugi.set(true); assert(visible == true)
-rows.dugi.set(false); assert(visible == false and refreshes == 2)
+DaylightUI.OptionsPanel = {
+    IsShown = function() return true end,
+    Refresh = function()
+        refreshes = refreshes + 1; visible = rows.dugi.get()
+    end,
+}
+rows.dugi.set(true)
+rows.dugi.set(false)
+assert(refreshes == 0 and rows.dugi.get() == false)
 f.Flush()
+assert(visible == false and refreshes == 1)
 -- Font, outline, shadow, per-role sizes and colors produce actual rendering changes.
 d.SetSurfaceSettings("plaque", { fontKey = "example", outline = "thick", shadow = "off", textScale = 1.25 })
 f.Flush()
@@ -409,4 +414,4 @@ f.flavor = "retail"
 f.Emit("StyleChanged"); f.Flush()
 assert(not d.GetAPI())
 print(
-"Daylight appearance: defaults, shared controls, independent colors, baseline restoration, coalescing and combat passed")
+    "Daylight appearance: defaults, shared controls, independent colors, baseline restoration, coalescing and combat passed")

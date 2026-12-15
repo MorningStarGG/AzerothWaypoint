@@ -42,13 +42,18 @@ f.module = { enabled = true, ns = ns, db = { maxHeight = 400 } }
 
 -- Execute the installed tracker setup and handoff against a simulated gamepad manager.
 local gameTracker = CreateFrame("Frame", nil, UIParent)
-local gamepadProfile, forgotten = false, nil
+local forgotten
 local daylightPad = {
-    Features = function() return gamepadProfile end,
-    Profile = function() return gamepadProfile end,
     Follow = function() end,
     Forget = function(frame) forgotten = frame end,
 }
+local padInput = assert(io.open(path("forever", "DaylightUI/Pad.lua"), "r"))
+local padSource = padInput:read("*a"); padInput:close()
+local managerStart = assert(padSource:find("local function manager()", 1, true))
+local featuresEnd = assert(padSource:find("\nend", assert(padSource:find("function Pad.Features()", managerStart, true)),
+true))
+local padSetup = assert(loadstring(padSource:sub(managerStart, featuresEnd + 3)))
+setfenv(padSetup, setmetatable({ Pad = daylightPad }, { __index = _G }))()
 function daylightPad.FocusManual(frame)
     manager:FrameShown(frame)
     daylightPad.focused = frame
@@ -123,11 +128,14 @@ end
 assert(loadfile("integrations/guides/controller.lua"))()
 f.Flush()
 
-tracker.SetupPad()
-assert(not holder.padFirst and not host.HasControllerHints(zygor, holder))
-gamepadProfile = true
-tracker.SetupPad()
+f.controller = false
 manager.focusedFrame, manager.shownFrames = gameTracker, {}
+tracker.SetupPad()
+assert(holder.padFirst and not daylightPad.Features() and not host.HasControllerHints(zygor, holder))
+tracker.PadHandoff(); f.Flush()
+assert(f.active ~= holder and not forgotten, "Tracker took focus while controller mode was off")
+f.controller = true
+assert(daylightPad.Features())
 tracker.PadHandoff(); f.Flush()
 assert(f.active == holder and f.selected == quest and forgotten == gameTracker)
 assert(holder.padKeys[1].secure(quest).clickbutton == item and not holder.padKeys[1].secure(firstRow),

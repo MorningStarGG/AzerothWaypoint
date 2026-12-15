@@ -283,6 +283,7 @@ _G.AzerothWaypointNS = {
     IsAddonLoaded = function() return true end,
     GetDB = function() return F.db end
 }
+dofile("core/scheduling.lua")
 local owner = {}
 F.viewerSettings = {}
 AzerothWaypointNS.GetGuideTrackerViewerSettings = function(key)
@@ -338,7 +339,7 @@ F.api = {
     Bar = function(parent) return F.Frame(parent) end,
     Switch = function(parent)
         local switch = F.Frame(parent); switch:SetSize(36, 20); switch.SetOn = function(value) switch.on = value end; return
-        switch
+            switch
     end
 }
 F.api.Button = function(parent, _, height)

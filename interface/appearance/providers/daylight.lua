@@ -164,6 +164,39 @@ local function Surface(api, state, record, settings)
     return state
 end
 
+-- ============================================================
+-- Daylight options window
+-- ============================================================
+
+local function OptionsWindow()
+    local ui = rawget(_G, "DaylightUI")
+    local panel = ui and ui.OptionsPanel
+    if panel and type(panel.IsShown) == "function" and panel.IsShown() then return panel, ui.API end
+end
+
+-- Slider and color picker writes can arrive many times during one edit.
+-- Read the current values once per refresh, including at the end of a burst.
+local optionsRefresh = NS.Internal.Scheduling.CreateCoalescer(function()
+    local panel, api = OptionsWindow()
+    if not panel then return end
+    if api and type(api.RefreshOptions) == "function" then
+        api.RefreshOptions()
+    elseif type(panel.Refresh) == "function" then
+        pcall(panel.Refresh)
+    end
+end, 0.05)
+
+local function OpenAWPSettings(open)
+    local panel = OptionsWindow()
+    -- Daylight releases native controller focus as the window starts closing.
+    if panel and type(panel.Toggle) == "function" then panel.Toggle() end
+    open()
+end
+
+-- ============================================================
+-- Appearance provider
+-- ============================================================
+
 local panelSurfaces = {
     plaque = true,
     ["windows.options"] = true,
@@ -248,9 +281,7 @@ local Daylight = NS.Internal.Appearance.CreateStyleProvider({
         return ui and ui.API
     end,
     refreshOptions = function()
-        local ui = rawget(_G, "DaylightUI")
-        local panel = ui and ui.OptionsPanel
-        if panel and type(panel.Refresh) == "function" then pcall(panel.Refresh) end
+        if NS.IsWoWForever and NS.IsWoWForever() and OptionsWindow() then optionsRefresh:Request() end
     end,
 
 })
@@ -277,6 +308,26 @@ local function OnSharedFontRegistered(_, kind, name)
     end
 end
 
+-- ============================================================
+-- Plugin settings registration
+-- ============================================================
+
+local function PrepareOptionGroup(group)
+    local prefix = (group.surface or "overview") .. "."
+    for _, item in ipairs(group.items) do
+        item.pickLabel = group.tab
+        if group.surfaceLabel then item.search = group.surfaceLabel .. " " .. item.label end
+        if item.type == "action" then
+            local open = item.run
+            item.key = prefix .. "open"
+            item.type, item.text = "button", item.label
+            item.func = function() OpenAWPSettings(open) end
+        else
+            item.key = prefix .. item._awpSetting
+        end
+    end
+end
+
 local function Initialize()
     local api = Daylight.GetAPI()
     if not api or registered then return end
@@ -296,11 +347,10 @@ local function Initialize()
         { id = "overlay", label = "World Overlay", desc = "Choose an overlay area, then configure its font, text colors and panel.",                                         groups = {} },
         { id = "windows", label = "AWP Windows",   desc = "Choose an AWP window or settings search to style independently.",                                                 groups = {} },
     }
+    PrepareOptionGroup(groups[1])
     for index = 2, #groups do
         local group = groups[index]
-        for _, item in ipairs(group.items) do
-            if item.type == "action" then item.type, item.text, item.func = "button", item.label, item.run end
-        end
+        PrepareOptionGroup(group)
         local page = group.surface:sub(1, 6) == "guide." and pages[2]
             or group.surface:sub(1, 8) == "windows." and pages[4] or pages[3]
         page.groups[#page.groups + 1] = group
@@ -310,12 +360,11 @@ local function Initialize()
         items = {
             {
                 type = "button",
+                key = "overview.open",
                 label = "AWP settings",
                 text = "Open AWP Settings",
                 func = function()
-                    local panel = dui.OptionsPanel
-                    if panel and panel.IsShown() then panel.Toggle() end
-                    NS.OpenOptionsPanel()
+                    OpenAWPSettings(NS.OpenOptionsPanel)
                 end
             },
         }
