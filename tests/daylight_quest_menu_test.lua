@@ -49,16 +49,23 @@ DaylightUI = nil
 install()
 local frame = f.frames[#f.frames]
 function frame:UnregisterEvent(event) self.events[event] = nil end
+
 local menus, registrations = {}, 0
-DaylightUI = { API = { For = function(owner)
-    assert(owner == "AzerothWaypoint")
-    return { AddQuestMenu = function(key, spec)
-        assert(key == "route" and spec.label == "Route with AzerothWaypoint")
-        menus[key] = spec
-        registrations = registrations + 1
-        return true
-    end }
-end } }
+DaylightUI = {
+    API = {
+        For = function(owner)
+            assert(owner == "AzerothWaypoint")
+            return {
+                AddQuestMenu = function(key, spec)
+                    assert(key == "route" and spec.label == "Route with AzerothWaypoint")
+                    menus[key] = spec
+                    registrations = registrations + 1
+                    return true
+                end
+            }
+        end
+    }
+}
 f.event("ADDON_LOADED", "DaylightUI_Quests")
 assert(menus.route == nil)
 f.event("ADDON_LOADED", "DaylightUI")
@@ -109,6 +116,7 @@ local planner = NS.RoutingBackend_Mapzeroth
 local nativeClicks = 0
 MapzerothAddon = { QuestArrow = { Route = function(_) nativeClicks = nativeClicks + 1 end } }
 assert(loadfile("tests/mapzeroth_navigation_fixture.lua"))()(MapzerothAddon)
+assert(loadfile("bridge/routing/backends/mapzeroth_ground.lua"))()
 assert(loadfile("bridge/routing/backends/mapzeroth.lua"))()
 NS.RoutingBackend_Mapzeroth.RefreshNativeNavigationOwnership()
 NS.RoutingBackend_Mapzeroth = planner

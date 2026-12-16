@@ -54,8 +54,12 @@ local function frame()
 end
 
 _G.UIParent = frame()
-_G.RegisterStateDriver = function(btn, _, rule) assert(not combat); btn.visibility = rule end
-_G.UnregisterStateDriver = function(btn) assert(not combat); btn.visibility = nil end
+_G.RegisterStateDriver = function(btn, _, rule)
+    assert(not combat); btn.visibility = rule
+end
+_G.UnregisterStateDriver = function(btn)
+    assert(not combat); btn.visibility = nil
+end
 _G.InCombatLockdown = function() return combat end
 _G.C_CVar = { GetCVarBool = function() return false end }
 _G.C_Item = {
@@ -90,7 +94,9 @@ _G.AzerothWaypointNS = {
     GetActiveAuthorityRecord = function() return record end,
     GetRouteSpecialActionIdentity = function() return "equip/222" end,
     AdvanceActiveRouteAction = function(identity, generation)
-        if identity == "equip/222" and generation == 3 then advanced = advanced + 1; return true end
+        if identity == "equip/222" and generation == 3 then
+            advanced = advanced + 1; return true
+        end
         return false
     end,
     FlushDeferredRouteBackendStateValidations = function() end,
@@ -101,8 +107,12 @@ assert(loadfile("bridge/routing/special_actions.lua"))()
 local NS = _G.AzerothWaypointNS
 local event = eventFrame.scripts.OnEvent
 local equipAction = {
-    executionType = "equip", itemID = 222, semanticKind = "equip", activationMode = "portable",
-    routeDependency = { kind = "item", id = 222 }, name = "Equip teleport trinket",
+    executionType = "equip",
+    itemID = 222,
+    semanticKind = "equip",
+    activationMode = "portable",
+    routeDependency = { kind = "item", id = 222 },
+    name = "Equip teleport trinket",
 }
 local useAction = {
     secureType = "item", securePayload = 222, routeDependency = { kind = "item", id = 222 },
@@ -171,7 +181,7 @@ expect(not routing.specialActionCasting and refreshes == 2, "a click without a c
 
 routing.specialActionState = useAction
 NS.ApplySpecialAction(useAction)
-assert(button.visibility == "[combat] hide; show")
+assert(button.visibility == "[combat] hide, show")
 combat = true
 event(eventFrame, "PLAYER_REGEN_DISABLED")
 assert(not routing.specialActionPresented and routing.pendingSpecialAction == useAction)
@@ -181,30 +191,64 @@ combat = false
 event(eventFrame, "PLAYER_REGEN_ENABLED")
 assert(not button.attributes.type and not button.visibility and not routing.pendingSpecialAction)
 
+-- The last charge can disappear while the transporter stays in the bag.
+do
+    local charged = {
+        secureType = "item",
+        securePayload = 222,
+        routeDependency = { kind = "item", id = 222, requiresCharges = true }
+    }
+    local available = true
+    NS.RouteItemHasCharges = function(id)
+        assert(id == 222); return available
+    end
+    assert(not eventFrame.events.BAG_UPDATE_DELAYED)
+    routing.specialActionState = charged
+    NS.ApplySpecialAction(charged)
+    assert(button.attributes.macrotext == "/use item:222" and eventFrame.events.BAG_UPDATE_DELAYED)
+    available = false
+    event(eventFrame, "BAG_UPDATE_DELAYED")
+    assert(not button.attributes.type and not routing.specialActionPresented)
+    available = true
+    event(eventFrame, "BAG_UPDATE_DELAYED")
+    assert(button.attributes.macrotext == "/use item:222" and routing.specialActionPresented)
+    routing.specialActionState = nil
+    NS.DisarmSpecialActionButton()
+    assert(not eventFrame.events.BAG_UPDATE_DELAYED)
+end
+
 do
     local now, reads, tickerCount, refreshCount = 100, 0, 0, 0
     ---@type number|nil
     local deadline = 110
     local tick, ticker, refresh
     _G.GetTime = function() return now end
-    after = function(delay, fn) assert(delay == 0); refresh, refreshCount = fn, refreshCount + 1 end
-    _G.C_Timer = { NewTicker = function(seconds, callback)
-        assert(seconds == 1)
-        tickerCount = tickerCount + 1
-        ticker = { Cancel = function(self) self.cancelled = true end }
-        tick = callback
-        return ticker
-    end }
+    after = function(delay, fn)
+        assert(delay == 0); refresh, refreshCount = fn, refreshCount + 1
+    end
+    _G.C_Timer = {
+        NewTicker = function(seconds, callback)
+            assert(seconds == 1)
+            tickerCount = tickerCount + 1
+            ticker = { Cancel = function(self) self.cancelled = true end }
+            tick = callback
+            return ticker
+        end
+    }
     local function Show(action)
         routing.specialActionState = action
         NS.ApplySpecialAction(action)
     end
-    local waiting = { secureType = "item", securePayload = 222, name = "Use teleport trinket",
+    local waiting = {
+        secureType = "item",
+        securePayload = 222,
+        name = "Use teleport trinket",
         readCooldownEnd = function()
             assert(not combat)
             reads = reads + 1
             return deadline
-        end }
+        end
+    }
     Show(waiting)
     assert(not button.attributes.type and reads == 1 and tickerCount == 1)
     assert(button.label:GetText() == "Wait 0:10, then Use teleport trinket")
@@ -265,7 +309,9 @@ do
     assert(not eventFrame.events.BAG_UPDATE_COOLDOWN, "Clearing a wait left its event subscription")
 
     local readable = true
-    C_Item.GetItemCooldown = function(id) assert(id == 222); return readable and 120 or {}, 9 end
+    C_Item.GetItemCooldown = function(id)
+        assert(id == 222); return readable and 120 or {}, 9
+    end
     assert(NS.ReadTravelCooldownDeadline("item", 222) == 129)
     C_Spell = { GetSpellCooldown = function() return { startTime = 123, duration = 1.5 } end }
     assert(NS.ReadTravelCooldownDeadline("spell", 193753) == 0)

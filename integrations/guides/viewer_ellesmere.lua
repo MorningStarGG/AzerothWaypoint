@@ -107,20 +107,36 @@ local function RestorePoints(frame, points)
 end
 
 local function ScrollRange(s)
-    if s.folded then return 0 end
-    return math.max(0, s.content:GetHeight() - s.scroll:GetHeight())
+    local height = s.content:GetHeight()
+    return height > 1 and math.max(0, height - s.scroll:GetHeight()) or 0
 end
 
 local function WaitForCombat()
     if not pendingLayout and not pendingRegistration then combatEvents:RegisterEvent("PLAYER_REGEN_ENABLED") end
 end
 
-local function HoldQuestItems(s)
-    -- Ellesmere's secure item buttons occupy consecutive slots. The visible
-    -- buttons hold their screen positions until combat ends.
+local function HoldsSecureButtons(s)
     if not InCombatLockdown() then return false end
-    local first = s.eqt.CustomItemButtons and s.eqt.CustomItemButtons[1]
-    return first and first:IsVisible()
+    local layer = s.eqt.CustomItemLayer
+    if not layer or not layer:IsVisible() then return false end
+
+    -- Both native button pools use this layer and marker. The separate
+    -- quest-click overlay has no marker. Pools only grow during the session.
+    local count = layer:GetNumChildren()
+    if s.itemLayer ~= layer or s.itemLayerChildren ~= count then
+        s.itemLayer, s.itemLayerChildren = layer, count
+        local buttons = s.secureButtons
+        wipe(buttons)
+        for _, child in ipairs({ layer:GetChildren() }) do
+            if not (child.IsForbidden and child:IsForbidden()) and child.questItem and child:IsProtected() then
+                buttons[#buttons + 1] = child
+            end
+        end
+    end
+    for _, button in ipairs(s.secureButtons) do
+        if button:IsVisible() then return true end
+    end
+    return false
 end
 
 local function IsTrackerFolded(s)
@@ -140,7 +156,7 @@ local function PaintScroll(s)
         if shown then s.originalBarShow(s.bar) else s.originalBarHide(s.bar) end
     end
     local clamped = math.max(0, math.min(s.position, range))
-    if clamped ~= s.position and HoldQuestItems(s) then
+    if clamped ~= s.position and HoldsSecureButtons(s) then
         WaitForCombat()
         pendingLayout = true
         s.scrollClampPending = true
@@ -178,34 +194,36 @@ end
 -- in the path (with zero wheel delta), while supplying our combined offset.
 local function SetScroll(s, position)
     if state ~= s then return end
-    if HoldQuestItems(s) then return end
+    if HoldsSecureButtons(s) then return end
     s.position = math.max(0, math.min(position, ScrollRange(s)))
-    if not s.folded then
-        s.syncingItems = true
-        s.originalWheel(s.scroll, 0)
-        s.syncingItems = false
-    end
+    s.syncingItems = true
+    s.originalWheel(s.scroll, 0)
+    s.syncingItems = false
     PaintScroll(s)
 end
 
 local function PositionContent(s)
-    local height = s.folded and 1 or math.max(1, s.questHeight + s.guideHeight)
-    if s.folded and s.content:GetHeight() ~= height and HoldQuestItems(s) then
-        -- A scroll child resize can clamp the viewport even without a scroll request.
+    local inset = s.folded and 0 or s.guideHeight
+    local listHeight = s.questHeight + inset
+    local height = math.max(1, listHeight)
+    local resize = s.content:GetHeight() ~= height
+    local reanchor = s.questInset ~= inset
+    if (resize or reanchor) and HoldsSecureButtons(s) then
+        -- Resizing the scroll child can clamp even without a scroll request.
         WaitForCombat()
-        pendingLayout, s.foldResizePending = true, true
-    else
-        s.foldResizePending = nil
-        if s.content:GetHeight() ~= height then s.content:SetHeight(height) end
+        pendingLayout, s.contentPending = true, true
+        return
     end
-    -- Guides precede quests, existing quest row anchors remain relative to
-    -- Ellesmere's own content frame. The folded list has no rows to move.
-    if not s.folded and s.questInset ~= s.guideHeight then
-        s.questInset = s.guideHeight
+    s.contentPending = nil
+    s.appliedListHeight = listHeight
+    if resize then s.content:SetHeight(height) end
+    if reanchor then
+        s.questInset = inset
         s.quest:ClearAllPoints()
-        s.quest:SetPoint("TOPLEFT", s.content, "TOPLEFT", 0, -s.guideHeight)
+        s.quest:SetPoint("TOPLEFT", s.content, "TOPLEFT", 0, -inset)
     end
     PaintScroll(s)
+    return reanchor
 end
 
 local function ReadNativeLayout(s, height)
@@ -240,7 +258,7 @@ local function Layout(s)
     local width = s.quest:GetWidth()
     -- Reflow can push the native rows and their separately anchored buttons.
     -- Providers can still update counts in place without requesting layout.
-    if InCombatLockdown() and (s.width ~= width or s.appliedTextInset ~= s.textInset or HoldQuestItems(s)) then
+    if InCombatLockdown() and (s.width ~= width or s.appliedTextInset ~= s.textInset or HoldsSecureButtons(s)) then
         WaitForCombat()
         pendingLayout = true
         return
@@ -250,14 +268,15 @@ local function Layout(s)
     if s.content:GetWidth() ~= width then s.content:SetWidth(width) end
     local height = Custom.Layout(container, width, s.textInset)
     local previousHeight = s.guideHeight
-    if height ~= previousHeight or not s.folded and s.questInset ~= height then
-        s.guideHeight = height
-        PositionContent(s)
-        if not s.folded or (previousHeight > 0) ~= (height > 0) then s.refreshRows() end
-    elseif s.foldResizePending then
-        PositionContent(s)
+    s.guideHeight = height
+    local contentPending = s.contentPending
+    local insetChanged
+    if height ~= previousHeight or contentPending then
+        insetChanged = PositionContent(s)
     end
-    if s.scrollClampPending then
+    if insetChanged or contentPending or (previousHeight > 0) ~= (height > 0) then
+        s.refreshRows()
+    elseif s.scrollClampPending then
         SetScroll(s, s.position)
     end
 end
@@ -457,6 +476,7 @@ local function Start()
         charData = ui.CharData,
         questHeight = quest:GetHeight() > 1 and quest:GetHeight() or 0,
         guideHeight = 0,
+        secureButtons = {},
         position = scroll:GetVerticalScroll(),
         questParent = quest:GetParent(),
         questPoints = SavePoints(quest),
@@ -491,7 +511,12 @@ local function Start()
     -- The native fold, unlock preview and anchor all ask this one function for
     -- their target. Intermediate animation heights remain entirely native.
     s.heightWrapper = GuardMethod(s, s.listHeight, function(height)
-        return s.listHeight(height + (s.folded and 0 or s.guideHeight))
+        -- Keep the applied viewport while a content update is deferred.
+        -- Ellesmere also passes other heights, including its maximum cap.
+        if s.contentPending and height == s.questHeight then
+            return s.listHeight(s.appliedListHeight)
+        end
+        return s.listHeight(height + (s.questInset or 0))
     end)
     eqt.CustomListHeight = s.heightWrapper
     -- Ellesmere checks this in its own renderer before applying visibility.
@@ -550,7 +575,7 @@ local function Start()
     thumb:SetScript("OnMouseDown", s.down)
     thumb:SetScript("OnMouseUp", s.up)
     thumb:SetScript("OnUpdate", nil)
-    if s.folded then PositionContent(s) end
+    PositionContent(s)
 
     -- Hooks persist on WoW frames, so install once and consult current state.
     if not quest._awpEllesmereHooks then

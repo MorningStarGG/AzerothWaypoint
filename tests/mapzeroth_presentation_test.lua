@@ -12,11 +12,13 @@ replaceMethod(MapzerothAddon.Journey, "PlanEntry", function()
             method = "walk",
             text = "Walk to goal",
             path = {
-                { mapID = 1, x = .1, y = .1 }, { mapID = 1, x = .9, y = .1 },
+                { mapID = 1,                                  x = .1, y = .1 }, { world = { x = 100, y = 300, continent = 1 } },
+                { world = { x = 900, y = 300, continent = 1 } }, { mapID = 1, x = .9, y = .1 },
             }
         } }
     }
 end)
+assert(loadfile("bridge/routing/backends/mapzeroth_ground.lua"))()
 assert(loadfile("bridge/routing/backends/mapzeroth.lua"))()
 local backend = NS.RoutingBackend_Mapzeroth
 assert(loadfile("tests/planner_attempt_fixture.lua"))().Install(backend)
@@ -40,7 +42,7 @@ for _, provider in ipairs({ "zygor", "dugi", "rxp", "polestar", "apr", "wowpro" 
     backend.PlanRoute(record, 1, .9, .1, target.title)
     NS.RecomputeCarrier()
     local output = routing.presentationState
-    assert(#record.legs > 2 and output.overlayTitle == "Follow the road" and output.carrierTitle == output.overlayTitle)
+    assert(#record.legs > 2 and output.overlayTitle == "Follow the path" and output.carrierTitle == output.overlayTitle)
     assert(output.pinpointSubtext == target.title and output.iconHintKind == "travel",
         "Road lost its purpose or inherited the destination's interaction instruction")
     local projected = NS.RouteQueueInternal.ResolveGuideFinalProjectionSnapshot(record)
@@ -81,7 +83,7 @@ do
     backend.PlanRoute(record, 1, .9, .1, target.title)
     NS.RecomputeCarrier()
     local output = routing.presentationState
-    assert(output.overlayTitle == "Ride along the road" and output.liveTravelType == "ride")
+    assert(output.overlayTitle == "Ride along the path" and output.liveTravelType == "ride")
     assert(output.pinpointSubtext == target.title)
     record.currentLegIndex, record.currentLeg = #record.legs, record.legs[#record.legs]
     NS.RecomputeCarrier()
@@ -92,8 +94,7 @@ end
 -- Direct final walks retain quest presentation through conversion noise;
 -- a real approach or an earlier corner remains a travel leg.
 do
-    local oldRoads, oldPlan = MapzerothAddon.RoadData, MapzerothAddon.Journey.PlanEntry
-    MapzerothAddon.RoadData = nil
+    local oldPlan = MapzerothAddon.Journey.PlanEntry
     local goal = {
         mapID = 1,
         x = .9,
@@ -145,7 +146,7 @@ do
     assert(#record.legs == 2 and record.legs[1].routeLegKind == "carrier" and shown.iconHintKind == "travel"
         and record.legs[2].routeLegKind == "destination" and record.legs[2].y == goal.y,
         "Mapzeroth discarded a walking corner or retained a duplicate final approach")
-    MapzerothAddon.RoadData, MapzerothAddon.Journey.PlanEntry = oldRoads, oldPlan
+    MapzerothAddon.Journey.PlanEntry = oldPlan
 end
 print("Mapzeroth fixed road arrow/plaque/overlay/queue output and final quest presentation passed")
 return { NS = NS, routing = routing, backend = backend }

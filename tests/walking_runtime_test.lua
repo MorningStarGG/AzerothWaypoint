@@ -10,8 +10,10 @@ InCombatLockdown = function() return combat end
 NS.IsRouteEquipmentTransactionActive = function() return equipment end
 NS.GetPlayerMapPosition = function() return 1, x / 1000, y / 1000 end
 local projections = 0
-NS.GetWorldPositionFromMapCoords = function(_, px, py) projections = projections + 1; return 1, px * 1000, py * 1000 end
-NS.GetPlayerWaypointDistance = function(_, px, py) return math.sqrt((x - px * 1000)^2 + (y - py * 1000)^2) end
+NS.GetWorldPositionFromMapCoords = function(_, px, py)
+    projections = projections + 1; return 1, px * 1000, py * 1000
+end
+NS.GetPlayerWaypointDistance = function(_, px, py) return math.sqrt((x - px * 1000) ^ 2 + (y - py * 1000) ^ 2) end
 Queue.GetTimeSafe = GetTime
 Queue.EnsureQueueState = function() return routing end
 Queue.SameWaypointCoords = function(am, ax, ay, bm, bx, by) return am == bm and ax == bx and ay == by end
@@ -23,6 +25,7 @@ end
 local adds, removes, arrow, pins = 0, 0, nil, {}
 TomTom = { waypoints = {} }
 function TomTom:GetKeyArgs(map, px, py, title) return NS.Signature(map, px, py) .. ":" .. tostring(title) end
+
 function TomTom:AddWaypoint(map, px, py, opts)
     local key = self:GetKeyArgs(map, px, py, opts.title)
     self.waypoints[map] = self.waypoints[map] or {}
@@ -34,16 +37,28 @@ function TomTom:AddWaypoint(map, px, py, opts)
     adds = adds + 1
     return uid
 end
+
 function TomTom:RemoveWaypoint(uid)
     for key, value in pairs(self.waypoints[uid[1]] or {}) do if value == uid then self.waypoints[uid[1]][key] = nil end end
     pins[uid] = nil; removes = removes + 1
 end
+
 function TomTom:SetCrazyArrow(uid) arrow = uid end
+
 assert(loadfile("bridge/routing/carrier_tomtom.lua"))()
 local function start()
     x, y = 100, 100
-    local target = { mapID = 1, x = .9, y = .1, title = "Collect Journal", guideProvider = "rxp",
-        semanticKind = "quest", semanticQuestID = 9, iconHintKind = "quest", iconHintQuestID = 9 }
+    local target = {
+        mapID = 1,
+        x = .9,
+        y = .1,
+        title = "Collect Journal",
+        guideProvider = "rxp",
+        semanticKind = "quest",
+        semanticQuestID = 9,
+        iconHintKind = "quest",
+        iconHintQuestID = 9
+    }
     local record = {}
     for key, value in pairs(target) do record[key] = value end
     record.backend, record.type, record.authority, record.target = "mapzeroth", "guide", "guide", target
@@ -93,10 +108,13 @@ for key, uid in pairs(routing.publishedQueueState.uidByEntryKey) do
 end
 assert(backend.counters.expanded == expanded, "Movement expanded roads again")
 tick() -- A newly active leg gets one observation even without more movement.
-local beforeAdds, beforeRemoves, beforeProjections, beforeEvaluation = adds, removes, projections, progress.frame.evaluated
+local beforeAdds, beforeRemoves, beforeProjections, beforeEvaluation = adds, removes, projections,
+    progress.frame.evaluated
 local equipmentSync = NS.SyncRouteEquipmentTransaction
 local idleSyncs = 0
-NS.SyncRouteEquipmentTransaction = function(...) idleSyncs = idleSyncs + 1; if equipmentSync then return equipmentSync(...) end end
+NS.SyncRouteEquipmentTransaction = function(...)
+    idleSyncs = idleSyncs + 1; if equipmentSync then return equipmentSync(...) end
+end
 for _ = 1, 100 do tick() end
 assert(adds == beforeAdds and removes == beforeRemoves and projections == beforeProjections)
 assert(progress.frame.evaluated == beforeEvaluation, "Idle monitor kept evaluating navigation")
@@ -111,12 +129,16 @@ assert(progress.frame.evaluated == beforeEvaluation + 1, "Stationary wake was no
 -- A native graph anchor is geometry too, not an interaction requiring touch.
 local native = MapzerothAddon.Journey.PlanEntry
 MapzerothAddon.Journey.PlanEntry = function()
-    return { steps = { { method = "walk", path = {
-        { mapID = 1, x = .1, y = .1 }, { mapID = 1, x = .1, y = .3, id = "graph_anchor" },
-        { mapID = 1, x = .9, y = .3 },
-    } } } }
+    return {
+        steps = { {
+            method = "walk",
+            path = {
+                { mapID = 1, x = .1, y = .1 }, { mapID = 1, x = .1, y = .3, id = "graph_anchor" },
+                { mapID = 1, x = .9, y = .3 },
+            }
+        } }
+    }
 end
-local roads = MapzerothAddon.RoadData; MapzerothAddon.RoadData = nil
 record = start()
 assert(record.currentLeg.walking.to.id == "graph_anchor" and not record.currentLeg.walking.required)
 from, to = record.currentLeg.walking.from, record.currentLeg.walking.to
@@ -154,7 +176,7 @@ tick()
 NS.GetPlayerMapPosition = read
 x, y = toward(to, nextPoint, 7); tick()
 assert(record.currentLegIndex == 1, "Unreadable sample did not break passage history")
-MapzerothAddon.Journey.PlanEntry, MapzerothAddon.RoadData = native, roads
+MapzerothAddon.Journey.PlanEntry = native
 
 -- Blocking states discard passage history, then rearm on the same position.
 for _, block in ipairs({ "combat", "cast", "equipment", "loading" }) do
@@ -163,10 +185,15 @@ for _, block in ipairs({ "combat", "cast", "equipment", "loading" }) do
     from, to = record.currentLeg.walking.from, record.currentLeg.walking.to
     nextPoint = record.legs[first + 1].walking.to
     x, y = toward(to, from, 7); tick()
-    if block == "combat" then combat = true
-    elseif block == "cast" then casting = true
-    elseif block == "equipment" then equipment = true
-    else progress.frame.scripts.OnEvent(progress.frame, "LOADING_SCREEN_ENABLED") end
+    if block == "combat" then
+        combat = true
+    elseif block == "cast" then
+        casting = true
+    elseif block == "equipment" then
+        equipment = true
+    else
+        progress.frame.scripts.OnEvent(progress.frame, "LOADING_SCREEN_ENABLED")
+    end
     x, y = toward(to, nextPoint, 7); tick()
     assert(record.currentLegIndex == first)
     combat, casting, equipment = false, false, false
@@ -192,9 +219,17 @@ routing.guideRouteState = nil
 NS.RecomputeCarrier()
 assert(not progress.frame.shown and not progress.frame.record)
 assert(next(pins) == nil, "Clearing left carrier or future pins")
-print("Live shared walking: movement, ordinary anchors, arrow/marker, pin lifecycle, idle/wake, suspension and replacement passed")
+print(
+"Live shared walking: movement, ordinary anchors, arrow/marker, pin lifecycle, idle/wake, suspension and replacement passed")
 
-return { NS = NS, routing = routing, backend = backend, start = start, tick = tick,
+return {
+    NS = NS,
+    routing = routing,
+    backend = backend,
+    start = start,
+    tick = tick,
     setPosition = function(px, py) x, y = px, py end,
     counts = function() return adds, removes, progress.frame.evaluated end,
-    assertPublished = assertPublished, setCombat = function(value) combat = value end }
+    assertPublished = assertPublished,
+    setCombat = function(value) combat = value end
+}

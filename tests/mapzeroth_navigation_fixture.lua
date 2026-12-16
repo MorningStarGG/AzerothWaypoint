@@ -8,7 +8,7 @@ return function(addon)
             if addon[key][name] == nil then addon[key][name] = method end
         end
     end
-    defaults("Panel", { StartRoute = noop, RouteToQuest = noop })
+    defaults("Panel", { StartRoute = noop, RouteToQuest = noop, RouteToEntry = noop })
     defaults("Navigation", { IsActive = function() return false end })
     defaults("Navigator", { Resume = noop, Stop = noop })
     defaults("Corpse", { Lead = noop })

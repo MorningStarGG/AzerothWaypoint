@@ -7,34 +7,45 @@ GetUnitSpeed = function() return speed end
 local db = NS.GetDB()
 NS.GetDB = function() return db end
 local path, duringPlan
-addon.RoadNet.Expand = function(_, value) return value end
 local planCalls = 0
 addon.Journey.PlanEntry = function()
     planCalls = planCalls + 1
     if duringPlan then duringPlan() end
-    return { cost = 1, steps = {{ method = "walk", fromID = path[1].id,
-        nodeID = path[#path].id, text = "Walk to objective", path = path }} }
+    return {
+        cost = 1,
+        steps = { {
+            method = "walk",
+            fromID = path[1].id,
+            nodeID = path[#path].id,
+            text = "Walk to objective",
+            path = path
+        } }
+    }
 end
-path = {{id="A", mapID=1, x=.1, y=.1}, {id="B", mapID=1, x=.14, y=.1},
-    {id="C", mapID=1, x=.14, y=.165}, {id="D", mapID=1, x=.9, y=.1}}
+path = { { id = "A", mapID = 1, x = .1, y = .1 }, { id = "B", mapID = 1, x = .14, y = .1 },
+    { id = "C", mapID = 1, x = .14, y = .165 }, { id = "D", mapID = 1, x = .9, y = .1 } }
 do
     local road = f.start()
     local plans, adds, removes = planCalls, f.counts()
-    dofile("tests/walking_corner_replay.lua")(function(x,y) f.setPosition(100+x,100+y); f.tick() end, road)
+    dofile("tests/walking_corner_replay.lua")(function(x, y)
+        f.setPosition(100 + x, 100 + y); f.tick()
+    end, road)
     f.assertPublished(road)
     local newAdds, newRemoves = f.counts()
     assert(planCalls == plans and newAdds - adds <= 1 and newRemoves - removes <= 2,
         "Ordinary rejoin repeated planning or churned future pins")
 end
-for _, hold in ipairs({"combat", "loading"}) do
+for _, hold in ipairs({ "combat", "loading" }) do
     local road = f.start()
     local frame = NS.Internal.RouteProgress.frame
     if hold == "combat" then f.setCombat(true) else frame.scripts.OnEvent(frame, "LOADING_SCREEN_ENABLED") end
-    f.setPosition(140,120); f.tick()
+    f.setPosition(140, 120); f.tick()
     if hold == "combat" then f.setCombat(false) else frame.scripts.OnEvent(frame, "LOADING_SCREEN_DISABLED") end
     f.tick()
     assert(road.currentLegIndex == 1, "Suspension alone proved passage")
-    for y=121,128 do f.setPosition(140,y); f.tick() end
+    for y = 121, 128 do
+        f.setPosition(140, y); f.tick()
+    end
     assert(road.currentLegIndex == 2 and road._coreLastAdvanceReason == "walking_rejoin",
         "Fresh movement after " .. hold .. " did not rejoin")
 end
@@ -42,10 +53,10 @@ local function points(xs)
     path = {}
     for i, x in ipairs(xs) do path[i] = { id = "P" .. i, mapID = 1, x = x / 1000, y = .1 } end
 end
-points{100, 102, 105, 110, 130, 900}
+points { 100, 102, 105, 110, 130, 900 }
 local record = f.start()
 assert(record.currentLegIndex == 1)
-f.setPosition(121,100); f.tick()
+f.setPosition(121, 100); f.tick()
 assert(record.currentLegIndex == 4 and record._coreLastAdvanceReason == "walking_catch_up",
     "One real movement sample did not catch up through short ordinary legs")
 f.assertPublished(record)
@@ -57,11 +68,11 @@ local aa, rr, ee = f.counts()
 assert(a == aa and r == rr and e == ee, "Catch-up created idle work")
 
 -- Dense geometry is bounded per tick without losing the remaining proof.
-local dense = {100}
+local dense = { 100 }
 for i = 1, 300 do dense[#dense + 1] = 100 + i / 10 end
 dense[#dense + 1] = 900
 points(dense); record = f.start()
-f.setPosition(135,100)
+f.setPosition(135, 100)
 local previous = record.currentLegIndex
 for i = 1, 4 do
     f.tick()
@@ -69,30 +80,30 @@ for i = 1, 4 do
     previous = record.currentLegIndex
 end
 assert(record.currentLeg.x == .9, "Budget continuation lost the remaining passed-point evidence")
-points{100, 102, 105, 110, 130, 900}
+points { 100, 102, 105, 110, 130, 900 }
 
 -- A switch/plan can finish after the player has passed its first points.
-duringPlan = function() f.setPosition(107,100) end
+duringPlan = function() f.setPosition(107, 100) end
 record = f.start()
 duringPlan = nil
 assert(record.currentLegIndex == 3 and record._coreLastAdvanceReason == "walking_join")
 f.assertPublished(record)
 
 -- A real mounted-speed observation can justify more than the old 40 yards.
-points{100, 130, 160, 190, 900}
+points { 100, 130, 160, 190, 900 }
 record = f.start()
 speed = 100
-f.setPosition(170,100); f.tick(.8)
+f.setPosition(170, 100); f.tick(.8)
 assert(record.currentLegIndex == 3, "Measured fast movement was treated as a teleport")
 speed = nil
 record = f.start()
-f.setPosition(170,100); f.tick(.8)
+f.setPosition(170, 100); f.tick(.8)
 assert(record.currentLegIndex == 1, "Unknown speed justified a discontinuous jump")
-assert(W.MovementLimit(1,1000) == 200)
+assert(W.MovementLimit(1, 1000) == 200)
 
 -- Taxi coordinates never establish passage, even when a sample crosses a point.
 record = f.start(); mode = "taxi"
-f.setPosition(140,100); f.tick()
+f.setPosition(140, 100); f.tick()
 assert(record.currentLegIndex == 1)
 mode = "ground"
 
@@ -109,7 +120,7 @@ addon.World.IsMilestone = function(_, id) return boundary == "milestone" and id 
 local nativeBuild, flyEdge = addon.Journey.Build, true
 addon.Journey.Build = function(...)
     local session = nativeBuild(...)
-    session.graph = { phase = {}, adjacency = { P1 = flyEdge and {{ to = path[#path].id, method = "fly" }} or {} } }
+    session.graph = { phase = {}, adjacency = { P1 = flyEdge and { { to = path[#path].id, method = "fly" } } or {} } }
     return session
 end
 local plans, expectedPreference = 0, "mapzeroth"
@@ -117,7 +128,7 @@ NS.RequestRoutePlan = function(owner, preferred, _, kind)
     assert(owner == record and preferred == expectedPreference and kind == "refresh")
     plans = plans + 1; return true
 end
-points{100, 130, 170, 300, 900}
+points { 100, 130, 170, 300, 900 }
 db.followGroundPathsWhileFlying = false
 record = f.start()
 assert(record.currentLeg.walking.group.airborne, "Native direct flight edge was not copied")
@@ -153,7 +164,7 @@ assert(not record.currentLeg.airborneShortcut)
 flyAllowed = true
 
 -- Interior, phase and milestone boundaries never inherit flight approval.
-for _, barrier in ipairs{"interior", "phase", "milestone"} do
+for _, barrier in ipairs { "interior", "phase", "milestone" } do
     mode = "ground"
     boundary = barrier
     record = f.start(); mode = "flying"; f.tick()
@@ -195,4 +206,5 @@ local originalProbe = issecretvalue
 issecretvalue = function(value) return value == secret end
 assert(W.ReadMode() == "unknown")
 issecretvalue = originalProbe
-print("Walking joins, multi-point catch-up, speed, taxi isolation, native-approved flight, restoration and stale work passed")
+print(
+"Walking joins, multi-point catch-up, speed, taxi isolation, native-approved flight, restoration and stale work passed")

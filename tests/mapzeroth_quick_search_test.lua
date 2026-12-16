@@ -4,6 +4,7 @@ for _, client in ipairs({ "forever", "retail" }) do
     local f = dofile("tests/route_planning_fixture.lua")("zygor", client == "forever")
     local NS = f.NS
     local mapzerothPlanner = NS.RoutingBackend_Mapzeroth
+    assert(loadfile("bridge/routing/backends/mapzeroth_ground.lua"))()
     assert(loadfile("bridge/routing/backends/mapzeroth.lua"))()
     local ownership = NS.RoutingBackend_Mapzeroth
     NS.RoutingBackend_Mapzeroth = mapzerothPlanner
@@ -80,6 +81,33 @@ for _, client in ipairs({ "forever", "retail" }) do
     assert(not addon.Panel:RouteToEntry({ name = "Missing", nodeID = "missing" }))
     assert(costReads == 2 and #f.calls == calls and NS.State.routing.manualAuthority == route)
     assert(nativePreviews == 1 and nativeStarts == 1, "AWP ownership allowed a native preview or start")
+
+    if client == "forever" then
+        -- Grouped results have to wait for native prices. A newer click
+        -- supersedes that job, including its deferred publication.
+        local pending, finish = true, nil
+        canReach = true
+        addon.NavGround = {
+            Active = function() return true end,
+            Pending = function() return pending and 1 or 0 end,
+            JobNames = function() return { "prices" } end,
+            Sliced = function(_, work, done)
+                finish = function()
+                    pending = false; done(work())
+                end
+            end,
+        }
+        assert(quickSearch:Route() and costReads == 2)
+        assert(addon.Panel:RouteToEntry({ name = "New inn", nodeID = "innA" }))
+        finish()
+        f.drain(0)
+        assert(NS.State.routing.manualAuthority.title == "New inn" and costReads == 2)
+        pending = true
+        assert(quickSearch:Route() and costReads == 2)
+        finish()
+        f.drain(0)
+        assert(NS.State.routing.manualAuthority.title == "Town Inns" and costReads == 3)
+    end
 end
 
 do
@@ -101,6 +129,7 @@ do
         justAsked = function() return false end,
         remember = function() end,
     })
+    assert(loadfile("bridge/routing/backends/mapzeroth_ground.lua"))()
     assert(loadfile("bridge/routing/backends/mapzeroth.lua"))()
     local backend = f.NS.RoutingBackend_Mapzeroth
     for _, awpOwns in ipairs({ true, false }) do

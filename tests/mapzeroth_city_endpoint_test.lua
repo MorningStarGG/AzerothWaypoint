@@ -17,7 +17,6 @@ function addon.World:GetContainerForMap(id)
     return outside
 end
 
-addon.RoadData = nil
 for _, client in ipairs({ "forever", "retail" }) do
     local zone, city = 27, 87
     if client == "forever" then zone, city = 1426, 1455 end

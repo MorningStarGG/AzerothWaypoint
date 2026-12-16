@@ -111,6 +111,7 @@ local function fire(event)
     for _, frame in ipairs(allFrames) do if frame.events[event] then frame.scripts.OnEvent(frame, event) end end
 end
 _G.CreateFrame, _G.UIParent = create, create("Frame")
+_G.wipe = function(tbl) for key in pairs(tbl) do tbl[key] = nil end end
 _G.C_Timer = { After = function(_, callback) pending[#pending + 1] = callback end }
 local hooks = 0
 _G.hooksecurefunc = function(object, method, callback)
@@ -186,6 +187,7 @@ local function expectThumb(message)
 end
 
 local interactionRefreshes, renders = 0, 0
+local syncNativeButtons
 local function nativeWheel(_, delta)
     -- These are intentionally quest-only calculations. The host must preserve
     -- the interaction work but replace their geometry, including empty quests.
@@ -196,6 +198,7 @@ local function nativeWheel(_, delta)
         thumb:SetHeight(40); thumb:ClearAllPoints(); thumb:SetPoint("TOP", bar, "TOP", 0, 0)
     end
     interactionRefreshes = interactionRefreshes + 1
+    if syncNativeButtons then syncNativeButtons() end
 end
 scroll:SetScript("OnMouseWheel", nativeWheel)
 local originalRootHeight = root.SetHeight
@@ -285,8 +288,10 @@ custom.SetScrollOffset(scroll, 80)
 expect(scroll:GetVerticalScroll() == 80, "Wheel clamped to Ellesmere's smaller quest-only range")
 expect(renders == oldRenders and a.updates + b.updates == oldUpdates, "Scrolling rebuilt guide/quest content")
 expect(interactionRefreshes >= 2, "Native item-button/click-overlay refresh was bypassed")
-local held = create("Button", nil, UIParent)
-EllesmereUIQuestTracker.CustomItemButtons = { held }
+local itemLayer = create("Frame", nil, UIParent)
+local held = create("Button", nil, itemLayer)
+held.protected, held.questItem = true, true
+EllesmereUIQuestTracker.CustomItemLayer = itemLayer
 held:Show()
 combat = true
 scroll:SetVerticalScroll(10)
@@ -593,6 +598,7 @@ if file then
         child = quest,
         Cfg = EllesmereUIQuestTracker.Cfg,
         EQT = EllesmereUIQuestTracker,
+        EDGE = { Begin = noop, AnyItem = function() return false end },
         LIST_TOP = 19,
         FOCUS_GAP = 3,
         focus = {},
@@ -628,6 +634,7 @@ if file then
         UpdateThumb = function() nativeWheel(scroll, 0) end,
         UpdateVisibility = noop,
         SyncFilterToggle = noop,
+        KeepRows = function() return false end,
         ArmTick = noop,
         cdRegistered = false,
         SyncItems = function()
@@ -635,6 +642,7 @@ if file then
             itemScrollOffset = scroll:GetVerticalScroll()
         end,
     }, { __index = _G })
+    syncNativeButtons = environment.SyncItems
     local function LoadNative(code, name)
         return setfenv(assert(loadstring(code, name)), environment)()
     end
@@ -646,6 +654,9 @@ if file then
     LoadNative(table.concat(defaults, "\n"), "installed Ellesmere Forever defaults")
     LoadNative(assert(source:match("(EQT%.CustomListHeight = function%(y%).-\n    end)"),
         "Installed CustomListHeight changed"), "installed Ellesmere list height")
+    EllesmereUIQuestTracker.FollowMaxH = function() end
+    EllesmereUIQuestTracker.HeaderDockBegin = noop
+    EllesmereUIQuestTracker.HeaderDockEnd = noop
     root.hdrX, root.keptPush = 0, 0
     EllesmereUIQuestTracker.objFold = {}
     EllesmereUIQuestTracker.RefitChrome = noop
@@ -717,11 +728,11 @@ if file then
         environment.headerClick()
         flush()
     end
-    local function ExpectFolded(heldHeight)
+    local function ExpectFolded()
         expect(character.ctCollapsed.all and root:IsVisible() and not target:IsVisible(),
             "Main header failed to fold the docked guides while keeping the tracker reachable")
         expect(environment.header.toggle.value == "+", "Fold did not retain the native expand sign")
-        expect(root:GetHeight() == 24 and scroll:GetScrollChild():GetHeight() == (heldHeight or 1) and not bar:IsShown()
+        expect(root:GetHeight() == 24 and scroll:GetScrollChild():GetHeight() == 1 and not bar:IsShown()
             and custom.GetScrollRange(scroll) == 0, "Folded tracker kept the expanded list's geometry")
     end
     local tallHeight, expandedUpdates = a.fullHeight, a.updates
@@ -756,20 +767,43 @@ if file then
     a.fullHeight, a.isDirty = tallHeight, true
     target:MarkDirty(); flush()
 
-    sourceHeight = 80
+    sourceHeight = 300 -- tracked professions stay in the list during a quest fold
     render(); flush()
     scroll:GetScript("OnMouseWheel")(scroll, -3)
     local previousOffset = scroll:GetVerticalScroll()
-    local previousHeight = scroll:GetScrollChild():GetHeight()
+    local previousHeight, previousInset = scroll:GetScrollChild():GetHeight(), quest.points[1][5]
     held:Show(); combat = true
-    ClickHeader(); ExpectFolded(previousHeight)
-    expect(scroll:GetVerticalScroll() == previousOffset, "Fold moved a held secure quest item during combat")
+    ClickHeader()
+    expect(character.ctCollapsed.all and not target:IsShown(), "Fold did not hide the guide during combat")
+    expect(scroll:GetScrollChild():GetHeight() == previousHeight and quest.points[1][5] == previousInset
+        and scroll:GetVerticalScroll() == previousOffset, "Fold moved a held secure quest item during combat")
     held:Hide(); combat = false
     fire("PLAYER_REGEN_ENABLED"); flush()
-    ExpectFolded()
-    expect(scroll:GetVerticalScroll() == 0, "Fold did not clear the deferred scroll offset")
+    local foldedRange = custom.GetScrollRange(scroll)
+    expect(scroll:GetScrollChild():GetHeight() == sourceHeight and quest.points[1][5] == 0
+        and not target:IsShown() and bar:IsShown() and foldedRange > 0, "Fold lost the remaining native sections")
+    custom.SetScrollOffset(scroll, 0)
+    itemScrollOffset = nil
+    scroll:GetScript("OnMouseWheel")(scroll, -1)
+    expect(scroll:GetVerticalScroll() == 40 and itemScrollOffset == 40 and itemViewportHeight == sourceHeight,
+        "Folded scrolling failed to synchronize native buttons")
+    thumb:GetScript("OnMouseDown")(thumb)
+    cursorY = cursorY - 25
+    thumb:GetScript("OnUpdate")(thumb)
+    thumb:GetScript("OnMouseUp")(thumb)
+    expect(scroll:GetVerticalScroll() > 40, "Thumb could not scroll the folded native list")
+    custom.SetScrollOffset(scroll, foldedRange)
+    expect(scroll:GetVerticalScroll() == foldedRange and itemScrollOffset == foldedRange,
+        "Controller did not reach the bottom of the folded native list")
+    host.RemoveModule(a); flush()
+    expect(scroll:GetScrollChild() == quest and root:IsVisible() and character.ctCollapsed.all,
+        "Detaching while folded removed native sections or changed the fold state")
+    expect(host:SetModuleContainer(a, target)); flush()
+    expect(not target:IsShown() and quest.points[1][5] == 0 and custom.GetScrollRange(scroll) == foldedRange,
+        "Attaching while folded shifted native rows")
     ClickHeader()
-    expect(target:IsVisible() and quest:GetHeight() == 80, "Unfold did not restore native quest rows")
+    expect(target:IsVisible() and quest:GetHeight() == sourceHeight and quest.points[1][5] == -306,
+        "Unfold did not restore native and guide geometry")
 
     -- 10.0.4 finishes a fold by repainting the scrollbar without re-rendering.
     local completion = source:match("FoldDone = function%(host%)%s*(.-)\nend")
@@ -793,6 +827,8 @@ if file then
         environment.KeepRows = function() return false end
         environment.FoldHeight = function(height) return motion.Fold(root, root:GetHeight(), height, foldDone) end
         motion.Folding = function() return true end
+        sourceHeight = 0
+        render(); flush()
         local openHeight = root:GetHeight()
         ClickHeader()
         expect(root:GetHeight() == openHeight and not target:IsVisible(), "AWP overwrote the animated native height")
@@ -870,10 +906,10 @@ if file then
         environment[name] = NoRows
     end
     environment.SyncEvents = noop
-    for _, name in ipairs({ "AddSections", "SectionsAny" }) do
-        LoadNative(assert(sections:match("(function EQT%." .. name .. "%(.-\nend)"), "Installed " .. name .. " changed"),
-            "installed Ellesmere Retail sections")
-    end
+    LoadNative(assert(sections:match("(function EQT%.AddSections%(.-\nend)"), "Installed AddSections changed"),
+        "installed Ellesmere Retail section layout")
+    LoadNative(assert(sections:match("(function EQT%.SectionsAny%([^\n]+)"), "Installed SectionsAny changed"),
+        "installed Ellesmere Retail section visibility")
     sourceHeight = 0
     host:SetModuleContainer(a, target); flush()
     render(); flush()
@@ -893,6 +929,10 @@ if file then
     EllesmereUIQuestTracker.SkinKeptHeaders = noop
     environment.keptShown = true
     environment.Push = function() return push end
+    environment.follow = { on = false, due = true, known = nil, scratch = {}, pt = {} }
+    EllesmereUI.EditModeOpen = function() return false end
+    local follow = assert(kept:match("(local function Follow%(%)%s*.-\nend)"))
+    environment.Follow = LoadNative(follow .. "\nreturn Follow", "installed Ellesmere preset layout")
     environment.GetNumAutoQuestPopUps = function() return push > 0 and 1 or 0 end
     environment.popupEvents = false
     environment.evt = { RegisterEvent = noop, UnregisterEvent = noop }
@@ -900,10 +940,33 @@ if file then
     environment.ns = { CombatQueue = { Defer = function(_, callback) deferred = callback end } }
     EllesmereUI.IsUnlockAnchored = function() return false end
     EllesmereUIQuestTracker.CustomRows = { Mark = function() return 1, held:IsVisible() and 1 or 0 end }
-    EllesmereUIQuestTracker.SyncPosition = function() C_Timer.After(0, render) end
     refreshKeptFrames = LoadNative("return function()\n"
         .. assert(kept:match("local function Flush%(%)%s*(.-)\nend"), "Installed kept-frame layout changed")
         .. "\nend", "installed Ellesmere kept-frame layout")
+    local panelHeight = 225
+    EllesmereUIQuestTracker.BlizzardPanel = function() return 50, 400, 200, panelHeight end
+    LoadNative(assert(kept:match("(function EQT%.Following%([^\n]+)")), "installed Ellesmere preset state")
+    LoadNative(assert(kept:match("(function EQT%.FollowMaxH%(.-\nend)")), "installed Ellesmere preset height")
+    local usesPreset = true
+    environment.EQT.EditModeLayoutState = function(known)
+        if usesPreset then known.custom = true end
+        return usesPreset, usesPreset and "preset" or "custom"
+    end
+    environment.EQT.SyncPosition = function()
+        local follows = environment.follow
+        if follows.on then follows.x, follows.y, follows.h = 50, 400, panelHeight end
+        C_Timer.After(0, render)
+    end
+    refreshKeptFrames(); flush()
+    expect(root:GetHeight() == 225, "Preset viewport ignored the cap supplied by Ellesmere")
+    local beforePresetChange = custom.GetScrollRange(scroll)
+    panelHeight, push = 175, 40
+    refreshKeptFrames(); flush()
+    expect(root:GetHeight() == 135 and custom.GetScrollRange(scroll) == beforePresetChange + 90,
+        "Preset viewport did not account for native position and scenario changes")
+    usesPreset, push, environment.follow.due = false, 0, true
+    refreshKeptFrames(); flush()
+    expect(root:GetHeight() == 160, "Custom layout did not restore the native configured height")
     local originalRange, updates = custom.GetScrollRange(scroll), a.updates
     custom.SetScrollOffset(scroll, originalRange)
     held:Show()
@@ -929,6 +992,50 @@ if file then
     render(); flush()
     expect(a.updates == updates and #pending == 0, "Native Retail layout rebuilt unchanged guide rows")
     held:Hide()
+    -- A pooled Find Group button can first appear after the first combat
+    -- check. The secure click overlay on the same layer has no marker.
+    local overlay = create("Button", nil, itemLayer)
+    overlay.protected = true
+    local findGroup = create("Button", nil, itemLayer)
+    findGroup.protected, findGroup.questItem = true, true
+    config.customItemButtons = false
+    custom.SetScrollOffset(scroll, 0)
+    local oldInset, guideUpdates, rowRenders = quest.points[1][5], a.updates, questLayouts
+    combat = true
+    scroll:GetScript("OnMouseWheel")(scroll, -2)
+    thumb:GetScript("OnMouseDown")(thumb)
+    cursorY = cursorY - 30
+    thumb:GetScript("OnUpdate")(thumb)
+    thumb:GetScript("OnMouseUp")(thumb)
+    custom.SetScrollOffset(scroll, 90)
+    a.fullHeight, a.isDirty = a.fullHeight + 50, true
+    target:MarkDirty(); flush()
+    target:MarkDirty(); flush()
+    expect(scroll:GetVerticalScroll() == 0 and quest.points[1][5] == oldInset and a.updates == guideUpdates,
+        "AWP shifted a row with a fixed Find Group button in combat")
+    findGroup:Hide()
+    scroll:GetScript("OnMouseWheel")(scroll, -1)
+    expect(scroll:GetVerticalScroll() == 40, "The separate quest-click overlay blocked scrolling")
+    combat = false
+    fire("PLAYER_REGEN_ENABLED"); flush()
+    expect(quest.points[1][5] == oldInset - 50 and a.updates == guideUpdates + 1
+        and questLayouts == rowRenders + 1, "Find Group combat hold did not settle with one native render")
+    config.customItemButtons = nil
+    sectionHeight = 300
+    render(); flush()
+    environment.M = motion
+    local expandedHeight = root:GetHeight()
+    ClickHeader()
+    expect(root:GetHeight() == expandedHeight and not target:IsShown(),
+        "AWP changed the viewport while native fold motion owned it")
+    assert(complete)()
+    expect(root:IsVisible() and not target:IsShown() and quest.points[1][5] == 0
+        and scroll:GetScrollChild():GetHeight() == sectionHeight and custom.GetScrollRange(scroll) > 0,
+        "Animated fold discarded scrollable Retail sections")
+    ClickHeader()
+    assert(complete)()
+    expect(target:IsShown(), "Animated fold did not restore the guide")
+    environment.M = nil
     sectionHeight = 0
     render(); flush()
     expect(root:IsVisible() and target:IsVisible(), "Removing Retail's last section hid the docked guide")
@@ -937,11 +1044,11 @@ if file then
     EllesmereUIQuestTracker.SectionsAny = laterSections
     host.RemoveModule(a); flush()
     expect(not root:IsVisible() and EllesmereUIQuestTracker.SectionsAny == laterSections,
-    "Detached guide kept the empty tracker visible or discarded a later wrapper")
+        "Detached guide kept the empty tracker visible or discarded a later wrapper")
     EllesmereUIQuestTracker.SectionsAny = nil
     -- Simulate a changed upstream renderer that no longer calls SectionsAny.
     local withoutSections = LoadNative("return function()\n"
-        .. assert((body:gsub("and not EQT.SectionsAny%(collapsed.all%)", ""))) .. "\nend",
+        .. assert((body:gsub("and not EQT.SectionsAny%(%)", ""))) .. "\nend",
         "renderer without sections check")
     nativeRefresh = function() withoutSections() end
     host:SetModuleContainer(a, target); flush()

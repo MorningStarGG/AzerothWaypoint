@@ -262,15 +262,16 @@ local function GetCapabilities()
     return catalog
 end
 
-local function FindReachableSource(addon, ctx, targets, ids)
+local function FindReachableSource(addon, ctx, targets, ids, job)
     if #targets == 0 then return end
     local start = addon:GetPlayerStart()
     local session = start and addon.Journey:Build(ctx, start)
+    if session and job and NS.Internal.MapzerothGround.WaitForPrices(job) then return end
     local costs = session and addon.Journey:CostsTo(session, ids)
     return costs and PickSource(targets, costs)
 end
 
-local function FindBank(data)
+local function FindBank(data, job)
     local addon, world = data.addon, data.world
     local ctx = addon:GetPlayerContext()
     local targets, ids, phases = {}, {}, nil
@@ -283,7 +284,7 @@ local function FindBank(data)
             end
         end
     end
-    local best = FindReachableSource(addon, ctx, targets, ids)
+    local best = FindReachableSource(addon, ctx, targets, ids, job)
     if not best then return end
     return {
         mapID = best.mapID,
@@ -294,7 +295,7 @@ local function FindBank(data)
     }
 end
 
-local function FindNextRank(data, query)
+local function FindNextRank(data, query, job)
     local addon = data.addon
     local token = query.profession == "first aid" and "FIRSTAID" or query.profession:upper()
     local ctx = addon:GetPlayerContext()
@@ -310,7 +311,7 @@ local function FindNextRank(data, query)
     end
     local targets, ids = FindProfessionSources(addon, ctx, data.professions[token] or {}, rank, rankIndex, skill)
     if #targets == 0 then return nil, "No verified source for your next " .. query.label .. " rank is available." end
-    local best = FindReachableSource(addon, ctx, targets, ids)
+    local best = FindReachableSource(addon, ctx, targets, ids, job)
     if not best then return nil, "No source for your next " .. query.label .. " rank could be reached." end
     local title = addon:GetNodeName(best.id) or query.label
     local entrance = best.inside and data.world:GetNode(best.inside)
@@ -325,13 +326,20 @@ local function FindNextRank(data, query)
     return { mapID = best.mapID, x = best.x, y = best.y, title = title }
 end
 
-local function Find(query)
+local function Find(query, complete)
     local data = GetSearchData()
-    if query.service == "banker" then return data and FindBank(data) end
-    if query.service ~= "next_rank" then return end
-    if not data or not SupportsRanks(data.addon) then return nil,
-            "Next Profession Rank requires Mapzeroth's Forever data." end
-    return FindNextRank(data, query)
+    if query.service == "next_rank" then
+        if not data or not SupportsRanks(data.addon) then
+            return nil, "Next Profession Rank requires Mapzeroth's Forever data."
+        end
+    elseif query.service ~= "banker" or not data then
+        return
+    end
+    local function Lookup(job)
+        if query.service == "banker" then return FindBank(data, job) end
+        return FindNextRank(data, query, job)
+    end
+    return NS.Internal.MapzerothGround.Search(data.addon, Lookup, complete)
 end
 
 Search.Register("mapzeroth", { label = "Mapzeroth", GetCapabilities = GetCapabilities, Find = Find })

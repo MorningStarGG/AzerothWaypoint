@@ -251,16 +251,21 @@ function Walking.BuildFixedLegs(points, endpoint, source, title, target)
             source = source,
             arrivalRadius = Walking.ArrivalRadius(previous, point, points[index + 1]),
         }
+        local instruction = point.instruction
+        if instruction then
+            leg.title, leg.arrivalRadius = instruction, 4
+        end
         leg.fixedWalkingGeometry, leg.preservePlanOnArrival = true, true
         Walking.Bind(leg, group, previous, point, point.required)
         if leg ~= endpoint then
             local description = endpoint.walkingDescription
             NS.Internal.RouteWalkingPresentation.Describe(leg, description and description.mode or "path", endpoint,
-                description and description.name, description and description.instruction,
+                description and description.name, instruction or description and description.instruction,
                 description and description.mounted)
         end
         leg.routeGeometryKey = table.concat({ previous.c, previous.wx, previous.wy, point.wx, point.wy,
-            point.required and "stop" or "corner", points.airborne and points.airborne.container or "ground" }, ":")
+            point.transition or point.departure or (point.required and "stop" or "corner"),
+            points.airborne and points.airborne.container or "ground" }, ":")
         if Finite(previous.z) or Finite(point.z) then
             leg.routeGeometryKey = leg.routeGeometryKey .. ":" .. tostring(previous.z) .. ":" .. tostring(point.z)
         end
@@ -291,6 +296,11 @@ end
 -- Passed points and floor matching
 -- ============================================================
 
+local function FloorMatches(point, z)
+    if not Finite(z) then return not Finite(point.z) or point.ground == true end
+    return not Finite(point.z) or math.abs(point.z - z) <= 10
+end
+
 -- Adjacent fixed segments only. Callers own combat, floor/transition gates,
 -- plan identity and advancement, this helper owns the movement observation.
 local function Passed(state, leg, nextWalk, c, x, y, z, generation, now, observedAt)
@@ -312,7 +322,7 @@ local function Passed(state, leg, nextWalk, c, x, y, z, generation, now, observe
     state.progressSpeed = Walking.Speed()
     state.progressApproached = false
     if not nextWalk or nextWalk.to.c ~= c then return nil, "no_adjacent_segment" end
-    if Finite(to.z) and (not Finite(z) or math.abs(z - to.z) > 10) then return nil, "wrong_floor" end
+    if not FloorMatches(to, z) then return nil, "wrong_floor" end
     local along, lateral, incoming = Segment(w, x, y)
     local outgoingAlong, outgoingLateral, outgoing = Segment(nextWalk, x, y)
     if incoming < 0.01 or outgoing < 0.01 then return nil, "short_segment" end
@@ -331,7 +341,7 @@ local function Passed(state, leg, nextWalk, c, x, y, z, generation, now, observe
     if moved <= 0 or moved > Walking.MovementLimit(now - oldAt, state.progressSpeed, oldSpeed) ^ 2 then
         state.progressApproached = onIncoming and nearPoint; return nil, "discontinuous_movement"
     end
-    if Finite(to.z) and (not Finite(oldZ) or math.abs(oldZ - to.z) > 10) then return nil, "wrong_previous_floor" end
+    if not FloorMatches(to, oldZ) then return nil, "wrong_previous_floor" end
     local oldAlong, oldLateral = Segment(w, oldX, oldY)
     local wasIncoming = oldAlong >= 0 and oldAlong <= incoming and oldLateral <= corridor ^ 2
     local oldNear = (oldX - to.wx) ^ 2 + (oldY - to.wy) ^ 2 <= near ^ 2
@@ -353,10 +363,6 @@ local function Ordinary(leg, group)
         and not leg.arrivalGate and leg.routeLegKind ~= "destination"
 end
 
-local function FloorMatches(point, z)
-    return not Finite(point.z) or Finite(z) and math.abs(point.z - z) <= 10
-end
-
 -- Compare finite road segments. Distance from the extension of a road past
 -- its endpoint would also be zero, even while walking away from that road.
 local function Project(w, x, y)
@@ -368,6 +374,7 @@ end
 local REJOIN_WINDOW, REJOIN_SEGMENTS = Walking.RejoinDistance, 32
 local REJOIN_CORRIDOR, REJOIN_MARGIN = 10, 4
 local function OnProjectedFloor(w, along, z)
+    if not Finite(z) and w.to.ground then return true end
     if Finite(w.from.z) and Finite(w.to.z) then
         local height = w.from.z + (w.to.z - w.from.z) * (along - w.start) / w.length
         return Finite(z) and math.abs(z - height) <= 10
@@ -392,7 +399,7 @@ function Walking.InsertGuideApproach(points, target)
     local height = target.approachHeight
     for i = 2, #points do
         local a, b = points[i - 1], points[i]
-        if a.c == c and b.c == c and not a.ride and not b.ride then
+        if a.c == c and b.c == c and not a.ride and not b.ride and not b.transition then
             local dx, dy = b.wx - a.wx, b.wy - a.wy
             local lengthSq = dx * dx + dy * dy
             if lengthSq > 16 ^ 2 then
@@ -405,7 +412,17 @@ function Walking.InsertGuideApproach(points, target)
                     and (not z or math.abs(a.z - b.z) < 20) then
                     local map, mx, my = project(x, y, target.approachMapID, c)
                     if map == target.approachMapID and Finite(mx) and Finite(my) then
-                        table.insert(points, i, { c = c, wx = x, wy = y, z = z, map = map, mapID = map, x = mx, y = my })
+                        table.insert(points, i, {
+                            c = c,
+                            wx = x,
+                            wy = y,
+                            z = z,
+                            map = map,
+                            mapID = map,
+                            x = mx,
+                            y = my,
+                            ground = b.ground
+                        })
                         return
                     end
                 end

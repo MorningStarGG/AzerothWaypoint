@@ -320,46 +320,62 @@ local function NormalizeRouteDependency(value)
     if not compared or not valid then
         return nil
     end
-    return kind, id
+    return kind, id, kind == "item" and value.requiresCharges == true or nil
 end
 
-local function RouteDependencyKey(kind, id)
-    return tostring(kind) .. ":" .. tostring(id)
+local function RouteDependencyKey(kind, id, requiresCharges)
+    return tostring(kind) .. ":" .. tostring(id) .. (requiresCharges and ":charges" or "")
 end
 
+-- Build a sparse action index once per accepted itinerary. Moving through
+-- hundreds of walking points neither scans the remaining route nor allocates
+-- new dependency lists. A rewind can restore actions already passed.
 local function RefreshRouteTravelDependencies(record)
-    if type(record) ~= "table" then return end
-
-    local previousStates = type(record._routeTravelDependencyStates) == "table"
-        and record._routeTravelDependencyStates
-        or nil
-    local dependencies = {}
-    local states = {}
-    local seen = {}
     local legs = record.legs
-    local firstLeg = math.max(1, tonumber(record.currentLegIndex) or 1)
-
-    if type(legs) == "table" then
-        for index = firstLeg, #legs do
-            local action = type(legs[index]) == "table" and legs[index].specialAction or nil
-            local kind, id = NormalizeRouteDependency(type(action) == "table" and action.routeDependency or nil)
-            if kind and id then
-                local key = RouteDependencyKey(kind, id)
-                if not seen[key] then
-                    seen[key] = true
-                    dependencies[#dependencies + 1] = { kind = kind, id = id, key = key }
-                    states[key] = previousStates and previousStates[key] or "ready"
+    local actions = record._routeTravelIndex
+    if not actions or actions.legs ~= legs then
+        actions = { legs = legs }
+        record._routeTravelIndex = actions
+        for index = 1, legs and #legs or 0 do
+            local action = legs[index].specialAction
+            if type(action) == "table" then
+                local kind, id, charged = NormalizeRouteDependency(action.routeDependency)
+                if kind then
+                    actions[#actions + 1] = {
+                        index = index,
+                        kind = kind,
+                        id = id,
+                        requiresCharges = charged,
+                        key = RouteDependencyKey(kind, id, charged)
+                    }
                 end
             end
         end
     end
 
-    record._routeTravelDependencies = dependencies
-    record._routeTravelDependencyStates = states
+    local current = record.currentLegIndex or 1
+    local first = actions.first or 1
+    while actions[first] and actions[first].index < current do first = first + 1 end
+    while first > 1 and actions[first - 1].index >= current do first = first - 1 end
+    if first == actions.first then return end
+    actions.first = first
+
+    local previous = record._routeTravelDependencyStates
+    local dependencies, states = {}, {}
+    for index = first, #actions do
+        local action = actions[index]
+        local key = action.key
+        if not states[key] then
+            dependencies[#dependencies + 1] = action
+            states[key] = previous and previous[key] or "ready"
+        end
+    end
+    record._routeTravelDependencies, record._routeTravelDependencyStates = dependencies, states
 end
 
 local function ClearRouteTravelDependencies(record)
     if type(record) ~= "table" then return end
+    record._routeTravelIndex = nil
     record._routeTravelDependencies = nil
     record._routeTravelDependencyStates = nil
 end
@@ -383,6 +399,17 @@ local function ProbeSpellRouteDependency(spellID)
     end)
     if not compared then return "unknown" end
     return unavailable and "unavailable" or "ready"
+end
+
+-- A depleted transporter can remain in the player's bags. Asking for
+-- uses distinguishes the last charge from ordinary ownership.
+function NS.RouteItemHasCharges(itemID)
+    if InCombatLockdown and InCombatLockdown() then return nil end
+    local count = C_Item and C_Item.GetItemCount or rawget(_G, "GetItemCount")
+    if type(count) ~= "function" then return nil end
+    local ok, uses = pcall(count, itemID, false, true)
+    if not ok or not CanAccessRouteValue(uses) or type(uses) ~= "number" then return nil end
+    return uses > 0
 end
 
 local function ProbeItemRouteDependency(itemID)
@@ -411,6 +438,10 @@ function NS.ProbeRouteTravelDependency(_, dependency)
         return ProbeSpellRouteDependency(dependency.id)
     end
     if dependency.kind == "item" or dependency.kind == "toy" then
+        if dependency.requiresCharges then
+            local available = NS.RouteItemHasCharges(dependency.id)
+            if not available then return available == false and "unavailable" or "unknown" end
+        end
         return ProbeItemRouteDependency(dependency.id)
     end
     return "unknown"
@@ -1092,7 +1123,7 @@ local function FingerprintSpecialAction(action)
     if type(action) ~= "table" then
         return "-"
     end
-    local dependencyKind, dependencyID = NormalizeRouteDependency(action.routeDependency)
+    local dependencyKind, dependencyID, charged = NormalizeRouteDependency(action.routeDependency)
     return table.concat({
         tostring(action.semanticKind or "-"),
         tostring(action.executionType or "-"),
@@ -1103,7 +1134,7 @@ local function FingerprintSpecialAction(action)
         tostring(action.activationMode or "-"),
         FingerprintCoords(action.activationCoords),
         tostring(dependencyKind or "-"),
-        tostring(dependencyID or "-"),
+        tostring(dependencyID or "-") .. (charged and ":charges" or ""),
         action.readyAt and tostring(math.floor(action.readyAt + 0.5)) or "-",
         type(action.readCooldownEnd) == "function" and "live_cooldown" or "-",
     }, "/")
@@ -2000,13 +2031,15 @@ function NS.ScheduleActiveRouteRefresh(reason)
         and 0
         or ROUTE_REPLAN_DEBOUNCE_SECONDS - elapsed
 
-    routing._routeRefreshPending = true
+    local token = {}
+    routing._routeRefreshPending = token
     routing._routeRefreshReason = reason
     NS.After(delay, function()
-        routing._routeRefreshPending = false
+        if routing._routeRefreshPending ~= token then return end
+        local pending = routing._routeRefreshReason
+        routing._routeRefreshPending, routing._routeRefreshReason = nil, nil
         routing._lastRouteRefreshAt = GetTimeSafe()
-        NS.RefreshActiveRoutePlans(routing._routeRefreshReason or "scheduled")
-        routing._routeRefreshReason = nil
+        NS.RefreshActiveRoutePlans(pending or "scheduled")
     end)
 end
 
@@ -2021,11 +2054,11 @@ function NS.FlushDeferredRouteActionRefresh()
 end
 
 function NS.NoteRouteEnvironmentChanged(reason)
-    NS.NoteRoutePlanningEnvironment(reason)
+    local handled = NS.NoteRoutePlanningEnvironment(reason)
     local routing = state.routing
     routing._lastRouteEnvironmentChange = reason
     local shouldRefresh = ShouldRefreshForEnvironment(reason or "environment")
-    if shouldRefresh and (routing.manualAuthority or (type(NS.GetActiveGuideRouteState) == "function" and NS.GetActiveGuideRouteState() or routing.guideRouteState)) then
+    if not handled and shouldRefresh and (routing.manualAuthority or (type(NS.GetActiveGuideRouteState) == "function" and NS.GetActiveGuideRouteState() or routing.guideRouteState)) then
         NS.ScheduleActiveRouteRefresh(reason or "environment")
     end
     NS.RecomputeCarrier()
@@ -2098,9 +2131,8 @@ function NS.NotifyRouteTravelActionUsed(dependency, reason)
     if not record or not kind or not id then return false end
     local dependencies = record._routeTravelDependencies
     if type(dependencies) ~= "table" then return false end
-    local key = RouteDependencyKey(kind, id)
     for index = 1, #dependencies do
-        if dependencies[index].key == key then
+        if dependencies[index].kind == kind and dependencies[index].id == id then
             return NS.RequestRouteBackendStateValidation(
                 record.backend,
                 reason or "selected_travel_action",
@@ -2209,6 +2241,7 @@ function Progress.PollLeg(record, source, sampledMode, key, x, y, z, observedAt)
 end
 
 function Progress.CanFinishManualArrival(record)
+    if record.routeOutcome == "planning" then return false end
     local leg, backend = record.currentLeg, GetBackendObject(record.backend)
     return not leg.sanctumCrossing and not IsExecutableSpecialAction(leg.specialAction) and ArrivalGateMatches(leg)
         and not (backend and backend.CanAdvanceLeg and backend.CanAdvanceLeg(record, leg) == false)

@@ -52,6 +52,7 @@ CreateFrame = function()
 end
 
 assert(loadfile("bridge/takeovers/tomtom_bridge_quest_takeover.lua"))()
+assert(loadfile("bridge/routing/backends/mapzeroth_ground.lua"))()
 assert(loadfile("bridge/routing/backends/mapzeroth.lua"))()
 local backend = NS.RoutingBackend_Mapzeroth
 MapzerothAddon = nil

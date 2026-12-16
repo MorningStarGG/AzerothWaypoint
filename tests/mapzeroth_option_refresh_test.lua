@@ -3,8 +3,10 @@ local NativePath = dofile("tests/native_path.lua")
 assert(loadfile("tests/mapzeroth_roads_test.lua"))()
 local addon = MapzerothAddon
 addon.DEFAULT_LOADING_SCREEN_TAX, addon.DEFAULT_REAGENT_SAVING, addon.RULESET = 5, 120, "forever"
-MapzerothRebuildDB = { settings = { routeMode = "safest" } }
+MapzerothRebuildDB = { settings = { routeMode = "safest", groundRouter = false } }
 assert(loadfile(NativePath("forever", "Mapzeroth/Options.lua")))("Mapzeroth", addon)
+-- Exercise graph-only routing with the current Forever router switched off.
+assert(loadfile(NativePath("forever", "Mapzeroth/NavGround.lua")))("Mapzeroth", addon)
 local f = assert(loadfile("tests/route_planning_fixture.lua"))()("mapzeroth", true)
 local NS = f.NS
 local create = CreateFrame
@@ -15,9 +17,20 @@ CreateFrame = function(...)
 end
 assert(loadfile("bridge/routing/walking.lua"))()
 assert(loadfile("bridge/routing/walking_presentation.lua"))()
+assert(loadfile("bridge/routing/backends/mapzeroth_ground.lua"))()
 assert(loadfile("bridge/routing/backends/mapzeroth.lua"))()
 local backend = NS.RoutingBackend_Mapzeroth
 backend.Initialize()
+-- This case stays on one map. The base fixture deliberately offsets
+-- projected placements onto map 2 for its cross-map checks.
+addon.PlaceAt = function(_, map, x, y) return { id = "goal", mapID = map, x = x, y = y } end
+local graphPlan = addon.Journey.PlanEntry
+replaceMethod(addon.Journey, "PlanEntry", function(self, session, entry)
+    if addon.Options:Get("routeMode") == "fastest" then
+        return { steps = { { method = "walk", path = { session.start, entry.dest } } } }
+    end
+    return graphPlan(self, session, entry)
+end)
 local record = f.start(1, .9, .1, "Road preference")
 f.drain()
 assert(record.backend == "mapzeroth" and #record.legs > 2)
@@ -51,6 +64,7 @@ assert(#record.legs == 1, "Deferred road preference was lost after combat")
 -- destination. It must not make acceptance skip newly inserted road legs.
 addon.Options:Set("routeMode", "fastest")
 replaceMethod(addon.Journey, "PlanEntry", function()
+    if addon.Options:Get("routeMode") == "safest" then return graphPlan() end
     return {
         steps = { {
             method = "walk",
@@ -101,45 +115,16 @@ f.drain(1); f.drain(1)
 assert(record.backend == "mapzeroth", "Resurrection did not recover Mapzeroth without a zone change")
 addon.GetPlayerContext, addon.Journey.PlanEntry = context, planEntry
 
--- Use the installed Forever Mulgore roads and client-derived zone bounds,
--- not just the small synthetic graph, across a live option refresh.
-local nativeData
-assert(loadfile(NativePath("forever", "Polestar/Nav/TravelData.lua")))("Polestar", {
-    Nav = { RegisterTravelData = function() end, RegisterCrossings = function(data) nativeData = data end },
-})
-local bounds = nativeData.zones[1412]
-assert(loadfile(NativePath("forever", "Mapzeroth/Data/Forever/Roads.lua")))("Mapzeroth", addon)
-addon.RoadNet:Reset()
-addon.TravelGraph.WorldPosition = function(point)
-    if point.world then return point.world.x, point.world.y, point.world.continent end
-    return bounds.top + (bounds.bottom - bounds.top) * point.y,
-        bounds.left + (bounds.right - bounds.left) * point.x, bounds.c
-end
-addon.Navigation.MapPoint = function(point, map)
-    if map ~= 1412 then return end
-    if point.mapID == map then return point.x, point.y end
-    return (point.world.y - bounds.left) / (bounds.right - bounds.left),
-        (point.world.x - bounds.top) / (bounds.bottom - bounds.top)
-end
-local from
-addon.GetPlayerStart = function() return from end
-addon.PlaceAt = function(_, map, x, y) return { id = "goal", mapID = map, x = x, y = y } end
-replaceMethod(addon.Journey, "PlanEntry", function(_, session, entry)
-    return { steps = { { method = "walk", path = { session.start, entry.dest } } } }
-end)
-f.map = 1412
-local differences = 0
-for _, pair in ipairs({ { .55, .43, .587, .813 }, { .466, .61, .60, .80 }, { .35, .25, .60, .65 } }) do
-    from = { id = "player", mapID = 1412, x = pair[1], y = pair[2] }
-    addon.Options:Set("routeMode", "fastest")
-    record = f.start(1412, pair[3], pair[4], "Mulgore preference")
-    f.drain(1)
-    local across = record.planFingerprint
-    addon.Options:Set("routeMode", "safest")
+-- Shared travel preferences participate in the same invalidation path.
+for _, setting in ipairs({ { "avoidTram", true }, { "cooldownSaving", 240 } }) do
+    local before = record._routeBackendStateFingerprint
+    addon.Options:Set(setting[1], setting[2])
     f.drain(0); f.drain(.36)
-    if record.planFingerprint ~= across then differences = differences + 1 end
+    assert(record._routeBackendStateFingerprint ~= before, setting[1])
 end
-assert(differences > 0, "Mulgore native road preferences did not affect accepted geometry")
+
+local from = { id = "player", mapID = 1, x = .35, y = .25 }
+addon.GetPlayerStart = function() return from end
 
 -- Mapzeroth prices a mount it has seen even when the riding spell is not
 -- reported by the client. Only a new effective speed should replan.
@@ -163,7 +148,7 @@ replaceMethod(addon.Journey, "PlanEntry", function(_, session, entry)
         } }
     }
 end)
-record = f.start(1412, .6, .8, "Riding destination")
+record = f.start(1, .6, .8, "Riding destination")
 f.drain(1)
 assert(plans == 1)
 mounted = true

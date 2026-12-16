@@ -469,8 +469,17 @@ local function ConfirmEquipmentTransaction(transaction)
     if not advanced then RestoreEquipmentTransaction(transaction) end
 end
 
+local function HasRequiredCharge(action)
+    local dependency = action.routeDependency
+    return not (dependency and dependency.requiresCharges) or NS.RouteItemHasCharges(dependency.id) == true
+end
+
 local function ExecuteEquipmentAction(action)
     if IsCombatLocked() or type(action) ~= "table" then return false end
+    if not HasRequiredCharge(action) then
+        NS.DisarmSpecialActionButton()
+        return false
+    end
     local itemID, slot = tonumber(action.itemID), EquipmentSlot(action.itemID)
     if not itemID or not slot then return false end
     local record = type(NS.GetActiveAuthorityRecord) == "function" and NS.GetActiveAuthorityRecord() or nil
@@ -914,6 +923,19 @@ end
 -- ============================================================
 
 local combatFrame = CreateFrame("Frame")
+local watchingCharges = false
+
+-- Only a selected charged transporter needs immediate inventory updates.
+-- The planner already validates future actions on its batched bag events.
+local function WatchCharges(enabled)
+    if watchingCharges == enabled then return end
+    watchingCharges = enabled
+    if enabled then
+        combatFrame:RegisterEvent("BAG_UPDATE_DELAYED")
+    else
+        combatFrame:UnregisterEvent("BAG_UPDATE_DELAYED")
+    end
+end
 
 local function StopCooldownTicker()
     if cooldownTicker then
@@ -1009,6 +1031,7 @@ end
 -- Removing the button does not end a cast the player already started.
 -- Cast events and the click's safety timers release the planner.
 function NS.DisarmSpecialActionButton()
+    WatchCharges(false)
     ClearActionCooldown()
     state.routing.pendingSpecialAction = nil
     if IsCombatLocked() then
@@ -1071,6 +1094,16 @@ function NS.ApplySpecialAction(action)
         return
     end
 
+    if not HasRequiredCharge(action) then
+        NS.DisarmSpecialActionButton()
+        WatchCharges(true)
+        local transaction = state.routing.equipmentTransaction
+        if transaction and transaction.itemID == action.routeDependency.id and not state.routing.specialActionCasting then
+            RestoreEquipmentTransaction(transaction)
+        end
+        return
+    end
+    WatchCharges(action.routeDependency and action.routeDependency.requiresCharges == true or false)
     SelectActionCooldown(action)
     if ActionIsWaiting(action) then
         ClearSecureActionAttributes()
@@ -1206,7 +1239,14 @@ combatFrame:SetScript("OnEvent", function(_, event, unit, castGUID, spellID)
         return
     end
 
-    if event == "PLAYER_EQUIPMENT_CHANGED" then
+    if event == "BAG_UPDATE_DELAYED" or event == "PLAYER_EQUIPMENT_CHANGED" then
+        local action = state.routing.specialActionState
+        if action and action.routeDependency and action.routeDependency.requiresCharges
+            and not IsCombatLocked() and not state.routing.specialActionCasting
+            and HasRequiredCharge(action) ~= (state.routing.specialActionPresented == true) then
+            NS.ApplySpecialAction(action)
+        end
+        if event == "BAG_UPDATE_DELAYED" then return end
         local transaction = state.routing.equipmentTransaction
         if type(transaction) == "table" and (tonumber(unit) == transaction.slot or tonumber(unit) == OFFHAND_SLOT) then
             ScheduleAfter(0, function() ConfirmEquipmentTransaction(transaction) end)

@@ -7,6 +7,7 @@ assert(loadfile(root .. "World.lua"))("Mapzeroth", addon)
 addon.World:Build()
 local f = dofile("tests/route_planning_fixture.lua")("mapzeroth", true)
 local NS = f.NS
+assert(loadfile("bridge/routing/backends/mapzeroth_ground.lua"))()
 assert(loadfile("bridge/routing/backends/mapzeroth.lua"))()
 local progress = NS.Internal.RouteProgress
 local from, to, kind, finalAtDock
@@ -47,6 +48,8 @@ Verify("ship", "DOCK_FORGOTTENCOAST", "DOCK_FEATHERMOON", false)
 Verify("ship", "DOCK_FEATHERMOON", "DOCK_FORGOTTENCOAST", true)
 Verify("ship", "DOCK_STEAMWHEEDLE", "DOCK_POWDERFUSE", false)
 Verify("zeppelin", "ZEPPELIN_ORGRIMMAR_TIRISFAL", "ZEPPELIN_TIRISFAL_ORGRIMMAR", false)
+Verify("transition", "PORTAL_RUTTHERAN_DARNASSUS", "PORTAL_DARNASSUS_RUTTHERAN", false)
+Verify("transition", "PORTAL_DARNASSUS_RUTTHERAN", "PORTAL_RUTTHERAN_DARNASSUS", false)
 Verify("tram", "TRAM_IRONFORGE", "TRAM_STORMWIND", false)
 
 print("Mapzeroth transports retain boarding and arrival, including both Feathermoon ferry directions")

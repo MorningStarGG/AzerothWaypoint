@@ -67,6 +67,7 @@ function addon.World:ForEachNode(callback)
     return scan(self, callback)
 end
 
+dofile("bridge/routing/backends/mapzeroth_ground.lua")
 assert(loadfile("integrations/mapzeroth_data.lua"))()
 MapzerothAddon = addon
 local function ranks()

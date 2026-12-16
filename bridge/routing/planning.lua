@@ -919,6 +919,19 @@ function NS.RecheckGuideBoardingOffer(window)
     if not match or match.intent ~= boarding.intent then session:StartCycle("initial", owner.meta) end
 end
 
+local function ResumeAfterTaxi(session)
+    if not session.wasOnTaxi or not session:IsCurrent() then return end
+    local owner = session.owner
+    session.wasOnTaxi, session.rejectedBoarding = nil, nil
+    local routing = NS.State.routing
+    routing._routeRefreshPending, routing._routeRefreshReason = nil, nil
+    if session.geometry then NS.CancelRouteGeometryRefresh(owner, session.geometry.ticket) end
+    session.recoverRequested, session.bypass = nil, nil
+    owner._coreResetLegOnNextPlan = true
+    session:StartCycle("initial", session.meta)
+    return true
+end
+
 function NS.NoteRoutePlanningEnvironment(reason)
     local owner = NS.GetActiveAuthorityRecord()
     local session = owner and owner._routePlanning
@@ -927,25 +940,34 @@ function NS.NoteRoutePlanningEnvironment(reason)
     local changed = session.playerMapID and map and session.playerMapID ~= map
     session.playerMapID = map
     if changed or reason == "LOADING_SCREEN_DISABLED" then session.rejectedBoarding = nil end
-    if reason == "PLAYER_CONTROL_LOST" and UnitOnTaxi then
-        if UnitOnTaxi("player") then
-            session.wasOnTaxi = true
-        elseif owner.authority == "guide" then
+    -- The actual landing supersedes boarding and every zone change
+    -- observed in flight. Both manual routes and guides resume exactly once.
+    if UnitOnTaxi and UnitOnTaxi("player") then
+        session.wasOnTaxi = true
+        if session.attempt then session:Defer() end
+        -- Control can return a frame before the taxi flag clears.
+        if reason == "PLAYER_CONTROL_GAINED" then
             NS.After(0, function()
-                if session:IsCurrent() and UnitOnTaxi("player") then session.wasOnTaxi = true end
+                if not UnitOnTaxi("player") then ResumeAfterTaxi(session) end
             end)
         end
+        return true
     end
-    if reason == "PLAYER_CONTROL_GAINED" and session.wasOnTaxi and not (UnitOnTaxi and UnitOnTaxi("player"))
-        and owner.authority == "guide" then
-        session.wasOnTaxi, session.rejectedBoarding = nil, nil
-        NS.RequestRoutePlan(owner, session.preferred, session.meta, "initial")
-        return
+    if reason == "PLAYER_CONTROL_LOST" and UnitOnTaxi then
+        NS.After(0, function()
+            if session:IsCurrent() and UnitOnTaxi("player") then
+                session.wasOnTaxi = true
+                if session.attempt then session:Defer() end
+            end
+        end)
+    end
+    if reason == "PLAYER_CONTROL_GAINED" and session.wasOnTaxi then
+        return ResumeAfterTaxi(session)
     end
     if session.waitUntil then return end
-    if changed or reason == "LOADING_SCREEN_DISABLED" or reason == "PLAYER_CONTROL_GAINED" and session.wasOnTaxi
+    if changed or reason == "LOADING_SCREEN_DISABLED"
         or reason == "UNIT_EXITING_VEHICLE" and session.wasInVehicle then
-        session.wasOnTaxi, session.wasInVehicle = nil, nil
+        session.wasInVehicle = nil
         if session.cycle then
             session:Defer(); session.queue:Request()
         end

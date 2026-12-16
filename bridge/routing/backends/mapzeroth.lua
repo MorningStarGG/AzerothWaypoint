@@ -2,9 +2,9 @@
 -- Mapzeroth routing backend
 -- ============================================================
 --
--- Builds AWP routes from Mapzeroth's travel and road data and coordinates
--- ownership of native navigation. The adapter reads Mapzeroth planner data
--- while AWP owns navigation, including route handoffs during corpse runs.
+-- Translates Mapzeroth's travel graph and walking paths into AWP legs.
+-- AWP owns navigation while routing is enabled, including quest and
+-- corpse handoffs. Mapzeroth still chooses the itinerary.
 
 local NS = _G.AzerothWaypointNS
 
@@ -14,8 +14,10 @@ local NS = _G.AzerothWaypointNS
 
 local Private = {}
 local Walking = NS.Internal.RouteWalking
-local ROAD_RECOVERY = { interval = 2, retrySeconds = 15, retryDistance = 25 }
-Private.roadCounters = { expanded = 0, points = 0, failed = 0 }
+local Ground = NS.Internal.MapzerothGround
+local routeRevision = 0
+local WALK_RECOVERY = { interval = 2, retrySeconds = 15, retryDistance = 25 }
+Private.walkCounters = { expanded = 0, points = 0, failed = 0 }
 
 local REQUIRED = {
     { "GetPlayerStart" },
@@ -33,7 +35,7 @@ local REQUIRED = {
 }
 
 local NAVIGATION_REQUIRED = {
-    { "Panel",          "StartRoute" }, { "Panel", "RouteToQuest" },
+    { "Panel",          "StartRoute" }, { "Panel", "RouteToQuest" }, { "Panel", "RouteToEntry" },
     { "WaypointPrompt", "OnWaypointChanged" }, { "WaypointPrompt", "ShowQuest" },
     { "WaypointPrompt", "Answer" }, { "WaypointPrompt", "IsQuestShown" },
     { "WaypointPrompt", "Hide" }, { "WaypointPrompt", "Settle" },
@@ -45,9 +47,23 @@ local NAVIGATION_REQUIRED = {
     { "Navigation", "IsActive" },
 }
 
-local ROUTE_OPTION_KEYS = { "loadingScreenTax", "maxCooldown", "assumeFlightsFound", "routeMode", "reagentSaving" }
+-- Forever ships the router in the main addon. Its continent packs can
+-- be missing or disabled independently of these required methods.
+local GROUND_REQUIRED = {
+    { "NavGround", "Active" }, { "NavGround", "Covers" }, { "NavGround", "Ensure" },
+    { "NavGround", "QueryOpts" }, { "NavGround", "HubSpot" }, { "NavGround", "Sliced" },
+    { "NavGround",   "Route" }, { "NavGround", "Tick" },
+    { "TravelGraph", "WorldPosition" }, { "Navigation", "MapPoint" },
+}
+
+local ROUTE_OPTION_KEYS = {
+    "loadingScreenTax", "maxCooldown", "assumeFlightsFound", "routeMode", "reagentSaving",
+    "cooldownSaving", "avoidTram",
+}
+local GROUND_OPTION_KEYS = { "groundMode", "groundDrops", "groundRouter" }
 local ROUTE_OPTION = {}
 for _, key in ipairs(ROUTE_OPTION_KEYS) do ROUTE_OPTION[key] = true end
+for _, key in ipairs(GROUND_OPTION_KEYS) do ROUTE_OPTION[key] = "ground" end
 
 local function Addon()
     return rawget(_G, "MapzerothAddon")
@@ -93,6 +109,12 @@ local function MissingCapability(addon, contract)
     end
 end
 
+local function MissingPlannerCapability(addon)
+    local missing = MissingCapability(addon, REQUIRED) or MissingCapability(addon, NAVIGATION_REQUIRED)
+    if missing then return missing end
+    if addon.RULESET == "forever" or addon.NavGround then return MissingCapability(addon, GROUND_REQUIRED) end
+end
+
 function Private.GetCompatibilityStatus()
     local status = {
         installed = IsInstalled(),
@@ -112,7 +134,7 @@ function Private.GetCompatibilityStatus()
         status.missing = "MapzerothAddon"
         return status
     end
-    status.missing = MissingCapability(addon, REQUIRED) or MissingCapability(addon, NAVIGATION_REQUIRED)
+    status.missing = MissingPlannerCapability(addon)
     if status.missing then
         status.compatible = false
         status.reason = "Mapzeroth is missing required capability " .. status.missing .. "."
@@ -166,7 +188,7 @@ local function Finite(value)
     return Accessible(value) and type(value) == "number" and value == value and math.abs(value) < math.huge
 end
 
-local function RoadPoint(addon, point, maps)
+local function GraphPoint(addon, point, maps)
     local copy = CopyPoint(point)
     local world = type(point.world) == "table" and point.world
     local wx, wy, c
@@ -203,24 +225,15 @@ end
 -- Walking geometry and source data
 -- ============================================================
 
-local function CopyWalkingPoints(addon, path, maps, authored)
+local function CopyWalkingPoints(addon, path, maps)
     local points = {}
     for index, point in ipairs(path) do
         if type(point) ~= "table" then return end
-        local copy = RoadPoint(addon, point, maps)
+        local copy = GraphPoint(addon, point, maps)
         local last = points[#points]
         if not copy or last and copy.c ~= last.c then
             return
         end
-        if authored and copy.anchor then
-            local previous, following = path[index - 1], path[index + 1]
-            local incoming = previous and authored[previous.id]
-            local outgoing = authored[copy.id]
-            if incoming and incoming[copy.id] or outgoing and following and outgoing[following.id] then
-                copy.required = true
-            end
-        end
-        if not copy.anchor then points.roads = true end
         if last and last.wx == copy.wx and last.wy == copy.wy then
             if copy.anchor then
                 copy.required = copy.required or last.required
@@ -241,95 +254,57 @@ local function CopyWalkingPoints(addon, path, maps, authored)
     return points
 end
 
--- Called only while copying a freshly planned walk. Never cache native plan
--- tables or expand roads from the validation/movement paths.
-local function ExpandTerrainPath(roads, path, authored)
-    local expanded = { path[1] }
-    for i = 2, #path do
-        local from, to = path[i - 1], path[i]
-        local edges = authored and authored[from.id]
-        if not (edges and edges[to.id]) then
-            local ok, _, _, points, continent, _, blocked = Call(roads, "Between", from, to)
-            if not ok then return nil, "unavailable" end
-            if blocked == true then return nil, "blocked" end
-            for _, point in ipairs(type(points) == "table" and points or {}) do
-                if #expanded >= 8192 then return nil, "unavailable" end
-                expanded[#expanded + 1] = { world = { x = point.x, y = point.y, continent = continent } }
-            end
-        end
-        if #expanded >= 8192 then return nil, "unavailable" end
-        expanded[#expanded + 1] = to
-    end
-    return expanded
-end
-
-local function WalkingWaypoints(roads, path, authored)
-    -- The original graph edge is the evidence for an authored passage. Keep
-    -- its ends even if native display simplification would drop one of them.
-    if authored then
-        for i = 2, #path do
-            local edges = authored[path[i - 1].id]
-            if edges and edges[path[i].id] then return path end
-        end
-    end
-    local ok, simplified = Call(roads, "Waypoints", path)
-    return ok and type(simplified) == "table" and #simplified >= 2 and simplified or path
-end
-
-local function CopyWalkingPath(addon, step, authored)
+-- Retail routes already contain their graph points. On Forever only the
+-- active walk needs a mesh query, so keep later sections as endpoints.
+local function CopyWalkingPath(addon, step, copy)
     local path = step.path
     if type(path) ~= "table" or #path < 2 or #path > 8192 then return end
+    -- Keep every route map ahead of continent fallbacks. Otherwise the
+    -- first parent can swallow the rest of a cross-zone walk.
     local maps, seen = {}, {}
+    local function AddMap(id)
+        if Finite(id) and id > 0 and not seen[id] then
+            seen[id], maps[#maps + 1] = true, id
+            return true
+        end
+    end
     for _, point in ipairs(path) do
         if type(point) ~= "table" then
-            Private.roadCounters.failed = Private.roadCounters.failed + 1; return
+            Private.walkCounters.failed = Private.walkCounters.failed + 1
+            return
         end
-        local mapID = Scalar(point.mapID)
-        for _ = 1, 16 do
-            if type(mapID) ~= "number" or not Finite(mapID) or seen[mapID] then break end
-            seen[mapID], maps[#maps + 1] = true, mapID
-            local ok, info = false, nil
-            if C_Map and type(C_Map.GetMapInfo) == "function" then ok, info = pcall(C_Map.GetMapInfo, mapID) end
-            mapID = ok and type(info) == "table" and Scalar(info.parentMapID) or nil
-            if mapID == 0 then break end
+        AddMap(Scalar(point.mapID))
+    end
+    local routeMaps = #maps
+    if C_Map and type(C_Map.GetMapInfo) == "function" then
+        for i = 1, routeMaps do
+            local id = maps[i]
+            for _ = 1, 16 do
+                local ok, info = pcall(C_Map.GetMapInfo, id)
+                id = ok and type(info) == "table" and Scalar(info.parentMapID) or nil
+                if not AddMap(id) then break end
+            end
         end
     end
-    local expanded = path
-    local roads = addon.RoadNet
-    local terrain = addon.RoadBlocked and roads and type(roads.Between) == "function"
-    if terrain then
-        local waypoints = WalkingWaypoints(roads, path, authored)
-        local value, reason = ExpandTerrainPath(roads, waypoints, authored)
-        if reason == "blocked" and #waypoints < #path then
-            value, reason = ExpandTerrainPath(roads, path, authored)
-        end
-        if not value then
-            Private.roadCounters.failed = Private.roadCounters.failed + 1
-            return nil, reason
-        end
-        expanded = value
-    elseif addon.RoadData and roads and type(roads.Expand) == "function" then
-        local ok, value = Call(roads, "Expand", path)
-        if not ok or type(value) ~= "table" or #value < 2 or #value > 8192 then
-            Private.roadCounters.failed = Private.roadCounters.failed + 1
-            return CopyWalkingPoints(addon, path, maps)
-        end
-        expanded = value
+    if addon.NavGround and #copy.path == #path then
+        local first, last = copy.path[1], copy.path[#copy.path]
+        first.nocache, last.nocache = true, true
+        copy.ground = Ground.Section(addon, copy.path, maps, routeMaps)
+        if copy.ground then return end
     end
-    local points = CopyWalkingPoints(addon, expanded, maps, authored)
+    local points = CopyWalkingPoints(addon, path, maps)
     if not points then
-        Private.roadCounters.failed = Private.roadCounters.failed + 1
-        if terrain and #expanded > #path then return nil, "projection" end
-        return CopyWalkingPoints(addon, path, maps, authored)
+        Private.walkCounters.failed = Private.walkCounters.failed + 1
+        return
     end
-    Private.roadCounters.expanded = Private.roadCounters.expanded + 1
-    Private.roadCounters.points = Private.roadCounters.points + #points
+    Private.walkCounters.expanded = Private.walkCounters.expanded + 1
+    Private.walkCounters.points = Private.walkCounters.points + #points
     return points
 end
 
 local SOURCE_FIELDS = {
     "id", "name", "method", "spellID", "itemID", "toy", "to", "cost", "cooldown",
-    "equipSeconds", "equipCooldown", "loadingScreens", "consumable", "sharedCooldown", "faction",
+    "equipSeconds", "equipCooldown", "loadingScreens", "consumable", "sharedCooldown", "faction", "charges",
 }
 local CONTEXT_STATE_FIELDS = {
     "faction", "class", "race", "raceID", "level", "loadingScreenTax", "maxCooldown", "money", "hearthNode",
@@ -403,7 +378,7 @@ local function IsForeverDoorway(from, to)
         or from == FOREVER_SANCTUM_INNER and to == FOREVER_SANCTUM_OUTER
 end
 
-local function CopyStep(step, addon, session, authored)
+local function CopyStep(step, addon, session)
     if type(step) ~= "table" then return nil end
     local copy = {
         method = Scalar(step.method),
@@ -427,14 +402,16 @@ local function CopyStep(step, addon, session, authored)
     if type(step.path) == "table" then
         copy.path = {}
         for index = 1, #step.path do
-            local point = CopyPoint(step.path[index])
-            if point then copy.path[#copy.path + 1] = point end
+            local node = step.path[index]
+            local point = CopyPoint(node)
+            if point then
+                point.kind, point.interior = Scalar(node.kind), Scalar(node.interior)
+                copy.path[#copy.path + 1] = point
+            end
         end
     end
     if copy.method == "walk" then
-        local walking, failure = CopyWalkingPath(addon, step, authored)
-        if failure then return nil, failure end
-        copy.walking = walking
+        copy.walking = CopyWalkingPath(addon, step, copy)
         if copy.walking then copy.walking.airborne = AirborneProof(addon, step, session, copy.walking) end
     end
     return type(copy.method) == "string" and copy or nil
@@ -442,33 +419,22 @@ end
 
 -- The "readable" native plan can merge the doorway into a walk or hide
 -- its zero-cost step. Recover that exact edge from the same plan's raw
--- itinerary. Expand native road geometry separately on each side.
+-- itinerary. Refine each side independently of the required crossing.
 local function CopyPlanSteps(plan, addon, session, forever)
-    local steps, doors, authored, failure = {}, nil, nil, nil
-    if type(plan.raw) == "table" and (forever or addon.RoadBlocked) then
+    local steps, doors = {}, nil
+    if forever and type(plan.raw) == "table" then
         for _, edge in ipairs(plan.raw) do
             if type(edge) == "table" and Scalar(edge.method) == "walk" then
                 local from, to = Scalar(edge.from), Scalar(edge.to)
-                if forever and to and IsForeverDoorway(from, to) then
+                if to and IsForeverDoorway(from, to) then
                     doors = doors or {}
                     doors[to] = from
-                end
-                local source = edge.source
-                if addon.RoadBlocked and from and to and type(source) == "table"
-                    and Scalar(source.method) == "walk"
-                    and ((Scalar(source.from) == from and Scalar(source.to) == to)
-                        or (Scalar(source.from) == to and Scalar(source.to) == from)) then
-                    authored = authored or {}
-                    authored[from] = authored[from] or {}
-                    authored[from][to] = true
                 end
             end
         end
     end
     local function Add(step)
-        if failure then return end
-        local copy, reason = CopyStep(step, addon, session, authored)
-        failure = reason
+        local copy = CopyStep(step, addon, session)
         if copy then steps[#steps + 1] = copy end
     end
     local function AddDoorway(from, to)
@@ -476,7 +442,6 @@ local function CopyPlanSteps(plan, addon, session, forever)
         if doors then doors[to] = nil end
     end
     for _, step in ipairs(type(plan.steps) == "table" and plan.steps or {}) do
-        if failure then break end
         if type(step) == "table" and doors and Scalar(step.method) == "walk" then
             local from = Scalar(step.fromID)
             if from and doors[from] then AddDoorway(doors[from], from) end
@@ -532,7 +497,7 @@ local function CopyPlanSteps(plan, addon, session, forever)
         local goal = Scalar(plan.goal)
         if goal and doors[goal] then AddDoorway(doors[goal], goal) end
     end
-    return steps, failure
+    return steps
 end
 
 -- State validation runs on noisy game events, so it must remain bounded. Do
@@ -754,6 +719,12 @@ local function BuildStateFingerprint(addon, ctx)
         if not ok then return nil, reason end
     end
 
+    if addon.NavGround then
+        for _, key in ipairs(GROUND_OPTION_KEYS) do
+            local ok, reason = FeedFunctionResult(hash, "option:" .. key, options.Get, options, key)
+            if not ok then return nil, reason end
+        end
+    end
     local ok, reason = FeedAvailableTravelActions(hash, addon, ctx)
     if not ok then return nil, reason end
     ok, reason = FeedMovementState(hash, addon, ctx)
@@ -857,6 +828,7 @@ function Private.PlanRoute(request)
         return false, nil,
             { code = "build", message = tostring(buildReason or session or "Mapzeroth graph build failed.") }
     end
+    if request.job and Ground.WaitForPrices(request.job) then return "pending" end
     local entry = {
         name = request.title or "Route",
         nodeID = destination.id,
@@ -869,15 +841,7 @@ function Private.PlanRoute(request)
     if type(plan) ~= "table" then
         return false, nil, { code = "no_path", message = tostring(hint or plan or "Mapzeroth found no path.") }
     end
-    local steps, geometryFailure = CopyPlanSteps(plan, addon, session,
-        NS.IsWoWForever and NS.IsWoWForever() and not ctx.ghost)
-    if geometryFailure then
-        if geometryFailure == "blocked" then
-            return false, nil, { code = "blocked_walk", message = "Mapzeroth could not reach a walking point." }
-        end
-        return false, nil,
-            { code = "walking_geometry", message = "Mapzeroth's walking path could not be read or placed." }
-    end
+    local steps = CopyPlanSteps(plan, addon, session, NS.IsWoWForever and NS.IsWoWForever() and not ctx.ghost)
     if #steps == 0 then return false, nil, { code = "empty_steps", message = "Mapzeroth returned no usable steps." } end
     local fingerprint, fingerprintReason = NS.RouteSpecials.COMBAT_TRAVEL_STATE, nil
     if not combat then fingerprint, fingerprintReason = BuildStateFingerprint(addon, ctx) end
@@ -887,6 +851,7 @@ function Private.PlanRoute(request)
     local modeOK, routeMode = Call(addon.Options, "Get", "routeMode")
     return true, {
         steps = steps,
+        context = request.job and ctx,
         start = CopyPoint(start),
         destination = CopyPoint(destination),
         cost = Scalar(plan.cost),
@@ -915,7 +880,7 @@ function Private.RegisterOptionsCallback(callback)
     local addon = Addon()
     if not status.compatible or type(addon.Options) ~= "table" or type(addon.Options.OnChange) ~= "function" then return false end
     local ok = pcall(addon.Options.OnChange, addon.Options, function(key)
-        if ROUTE_OPTION[key] then callback(key) end
+        if ROUTE_OPTION[key] == true or ROUTE_OPTION[key] == "ground" and addon.NavGround then callback(key) end
     end)
     if ok then Private._optionsCallbackRegistered = true end
     return ok
@@ -932,7 +897,9 @@ local RouteSpecials = NS.RouteSpecials or {}
 
 -- Route translation consumes only the copied values produced by the private
 -- compatibility helpers above, mutable Mapzeroth objects never leave here.
-local backend = { id = "mapzeroth", counters = Private.roadCounters }
+-- Even a same-map trip may use a transporter or have a walk pending
+-- after a crossing. Keep the route Mapzeroth priced for that destination.
+local backend = { id = "mapzeroth", counters = Private.walkCounters, preserveItinerary = true }
 NS.RoutingBackend_Mapzeroth = backend
 local walkingStates = setmetatable({}, { __mode = "k" })
 
@@ -956,8 +923,8 @@ local SANCTUM_NODES = {
     STORMWIND_PORTAL_ROOM_UPPER = true,
     STORMWIND_DARK_PORTAL_BL_NPC = true,
 }
-local MOVEMENT = { walk = true, transition = true, fly = true, phaseswitch = true }
-local TRANSPORT = { ship = true, zeppelin = true, tram = true }
+local MOVEMENT = { walk = true, fly = true, phaseswitch = true }
+local TRANSPORT = { ship = true, zeppelin = true, tram = true, transition = true }
 
 local function IsCombatLocked()
     return type(InCombatLockdown) == "function" and InCombatLockdown() == true
@@ -981,7 +948,7 @@ function backend.GetReadiness()
     if not IsLoaded() then return "unavailable", "mapzeroth_not_loaded" end
     local addon = Addon()
     if type(addon) ~= "table" then return "unavailable", "mapzeroth_missing_addon" end
-    local missing = MissingCapability(addon, REQUIRED) or MissingCapability(addon, NAVIGATION_REQUIRED)
+    local missing = MissingPlannerCapability(addon)
     if missing then return "unavailable", "mapzeroth_missing_" .. missing end
     if type(addon.World.generation) == "number" and addon.World.generation > 0 then return "ready" end
     if type(addon.World.Build) == "function" then return "waiting", "mapzeroth_world_initializing" end
@@ -1066,9 +1033,12 @@ local function EnsureMageTowerEntry(legs)
 end
 
 local function MakeSpecialAction(step, activationCoords, previousStep)
-    local source = type(step.source) == "table" and step.source or nil
+    local source = step.source
+    if type(source) ~= "table" then return nil end
+
+    local itemID = tonumber(source.itemID)
+    local requiresCharges = source.charges == true or nil
     if step.method == "equip" then
-        local itemID = source and tonumber(source.itemID)
         if not itemID then return nil end
         return {
             semanticKind = "equip",
@@ -1078,12 +1048,11 @@ local function MakeSpecialAction(step, activationCoords, previousStep)
             destinationName = step.name,
             activationMode = "portable",
             sourceBackend = "mapzeroth",
-            routeDependency = { kind = "item", id = itemID },
+            routeDependency = { kind = "item", id = itemID, requiresCharges = requiresCharges },
         }
     end
-    if not source then return nil end
     local secureType, payload
-    local spellID, itemID = tonumber(source.spellID), tonumber(source.itemID)
+    local spellID = tonumber(source.spellID)
     if itemID and source.toy == true then
         secureType, payload = "toy", itemID
     elseif itemID then
@@ -1103,7 +1072,7 @@ local function MakeSpecialAction(step, activationCoords, previousStep)
         activationCoords = activationCoords,
         activationRadiusYards = 15,
         sourceBackend = "mapzeroth",
-        routeDependency = { kind = dependencyKind, id = payload },
+        routeDependency = { kind = dependencyKind, id = payload, requiresCharges = requiresCharges },
     }
     -- The native journey has already priced putting on this exact item.
     local equip = previousStep and previousStep.method == "equip" and previousStep.source
@@ -1196,19 +1165,26 @@ end
 
 local function AppendWalkingLegs(legs, step, endpoint, nextStep, target)
     local points = step.walking
+    if step.ground then
+        endpoint.activationCoords = nil
+        endpoint.arrivalRadius = DESTINATION_ARRIVAL_YARDS
+        if not step.resolved then
+            endpoint.mapzerothGround = step.ground
+            endpoint.routeGeometryKey = "pending_ground"
+        end
+    end
     local addon = Addon()
     local ok, named = Call(addon, "HasNodeName", step.nodeID)
     local approach = nextStep and nextStep.method ~= "walk"
     local first, last = step.path and step.path[1], step.path and step.path[#step.path]
     local crossing = first and last and type(first.mapID) == "number" and type(last.mapID) == "number"
         and first.mapID ~= last.mapID
-    local mode = points and points.roads and "road" or "path"
     if step.mounted then endpoint.routeTravelType = "ride" end
-    NS.Internal.RouteWalkingPresentation.Describe(endpoint, mode, endpoint,
+    NS.Internal.RouteWalkingPresentation.Describe(endpoint, "path", endpoint,
         (ok and named or approach or crossing) and step.name or nil,
         (ok and named or approach or crossing) and step.text or nil, step.mounted)
     for _, leg in ipairs(NS.Internal.RouteWalking.BuildFixedLegs(points, endpoint, "mapzeroth",
-        points and points.roads and "Follow the road" or "Follow the path", target)) do legs[#legs + 1] = leg end
+        "Follow the path", target)) do legs[#legs + 1] = leg end
 end
 
 local function ApplyFinalMetadata(leg, request)
@@ -1277,21 +1253,7 @@ local function MarkFinalTaxiLegs(legs)
 end
 
 
-local function PlanRoute(record, mapID, x, y, title)
-    if type(record) ~= "table" or type(mapID) ~= "number" or type(x) ~= "number" or type(y) ~= "number" then return false end
-    local status = backend.GetCompatibilityStatus()
-    if not status.compatible then
-        return ReportFailure(record, "mapzeroth_incompatible_fallback")
-    end
-    local request = BuildPlanningRequest(record, mapID, x, y, title)
-    local ok, result, failure = Private.PlanRoute(request)
-    if not ok or type(result) ~= "table" then
-        local code = type(failure) == "table" and failure.code or "planner"
-        if code == "no_path" and IsCombatLocked() then
-            return RouteSpecials.CompletePlan(record, "mapzeroth", "deferred", nil, "combat")
-        end
-        return ReportFailure(record, "mapzeroth_" .. tostring(code) .. "_fallback")
-    end
+local function PublishPlan(record, request, result)
     local legs, sanctumQueued = {}, false
     local forever = NS.IsWoWForever and NS.IsWoWForever()
     local needsSanctumEntry = not forever and not result.ghost
@@ -1331,29 +1293,140 @@ end
 -- Planning and walking progress
 -- ============================================================
 
+local function FinishWalk(step, points, reason)
+    if not points then
+        Private.walkCounters.failed = Private.walkCounters.failed + 1
+        if reason ~= "off_mesh" and reason ~= "no_data" then return false end
+        -- Missing coverage is different from a known obstruction. Keep
+        -- the ordered graph anchors when the mesh cannot answer.
+        local section = step.ground
+        points = CopyWalkingPoints(Addon(), section.path, section.maps)
+    end
+    if points then
+        Private.walkCounters.expanded = Private.walkCounters.expanded + 1
+        Private.walkCounters.points = Private.walkCounters.points + #points
+    end
+    step.walking, step.resolved = points, true
+    return true
+end
+
+local function PlanRoute(record, mapID, x, y, title, job)
+    if type(record) ~= "table" or type(mapID) ~= "number" or type(x) ~= "number" or type(y) ~= "number" then return false end
+    local status = backend.GetCompatibilityStatus()
+    if not status.compatible then
+        return ReportFailure(record, "mapzeroth_incompatible_fallback")
+    end
+    if job and IsCombatLocked() then
+        return RouteSpecials.CompletePlan(record, "mapzeroth", "deferred", nil, "combat")
+    end
+    local request = BuildPlanningRequest(record, mapID, x, y, title)
+    request.job = job
+    local ok, result, failure = Private.PlanRoute(request)
+    if ok == "pending" then return "pending" end
+    if not ok or type(result) ~= "table" then
+        local code = type(failure) == "table" and failure.code or "planner"
+        if code == "no_path" and IsCombatLocked() then
+            return RouteSpecials.CompletePlan(record, "mapzeroth", "deferred", nil, "combat")
+        end
+        return ReportFailure(record, "mapzeroth_" .. tostring(code) .. "_fallback")
+    end
+    local steps = result.steps
+    local last = steps[#steps]
+    if last.ground and not request.instanceRouteIntent and last.nodeID == result.destination.id then
+        local height, continent = RouteSpecials.GetNavigationHeight(record)
+        if continent == last.ground.to.c then last.ground.height = height end
+    end
+    local first = steps[1]
+    if not job or not first.ground then return PublishPlan(record, request, result) end
+    local revision = routeRevision
+    Ground.Draw(job, Addon(), first.ground, result.context, function(points, reason)
+        if IsCombatLocked() then
+            return RouteSpecials.CompletePlan(record, "mapzeroth", "deferred", nil, "combat")
+        end
+        if revision ~= routeRevision or Ground.Moved(Addon(), first.ground, result.start) then
+            if job.restarted then return ReportFailure(record, "mapzeroth_origin_changed") end
+            job.restarted, job.passes = true, 0
+            return job.retry()
+        end
+        if not FinishWalk(first, points, reason) then return ReportFailure(record, "mapzeroth_" .. reason .. "_fallback") end
+        return PublishPlan(record, request, result)
+    end)
+    return "pending"
+end
+
 function backend.BeginPlan(attempt)
-    return PlanRoute(attempt.record, attempt.mapID, attempt.x, attempt.y, attempt.title)
+    local nav = Ground.Active(Addon())
+    local job
+    if nav then
+        job = { nav = nav }
+        attempt.groundJob = job
+        job.current = function()
+            if attempt:IsCurrent() then return true end
+            -- The coordinator also retires a superseded geometry attempt.
+            attempt:Complete({ status = "failed", reason = "geometry_obsolete" })
+            return false
+        end
+        job.failed = function(reason)
+            if NS.Debug then NS.Debug("Mapzeroth ground query failed", reason) end
+            return ReportFailure(attempt.record, "mapzeroth_ground_fallback")
+        end
+        job.retry = function()
+            return PlanRoute(attempt.record, attempt.mapID, attempt.x, attempt.y, attempt.title, job)
+        end
+    end
+    return PlanRoute(attempt.record, attempt.mapID, attempt.x, attempt.y, attempt.title, job)
+end
+
+function backend.CancelPlan(attempt)
+    if attempt.groundJob then
+        Ground.Cancel(attempt.groundJob); attempt.groundJob = nil
+    end
+end
+
+local function ReleaseWalk(record)
+    local state = walkingStates[record]
+    if state and state.job then Ground.Cancel(state.job) end
+    Walking.CancelRecovery(state)
+    walkingStates[record] = nil
 end
 
 function backend.AdoptPlan(attempt, owner)
-    Walking.CancelRecovery(walkingStates[owner])
-    walkingStates[owner] = nil
+    ReleaseWalk(owner)
     owner._routeBackendStateFingerprint = attempt.record._routeBackendStateFingerprint
     owner._mapzerothRouteMode = attempt.record._mapzerothRouteMode
 end
 
 function backend.ReleasePlan(record)
-    Walking.CancelRecovery(walkingStates[record])
-    walkingStates[record] = nil
+    ReleaseWalk(record)
 end
 
 function backend.WantsNavigationProgress(record)
-    return record.backend == "mapzeroth" and record.currentLeg and record.currentLeg.fixedWalkingGeometry == true
+    local leg = record.currentLeg
+    return record.backend == "mapzeroth" and leg and (leg.fixedWalkingGeometry or leg.mapzerothGround ~= nil)
 end
 
-function backend.ReadNavigationProgress()
+function backend.CanRetainOutdoorWalk(record)
+    local walk = record.currentLeg and record.currentLeg.walking
+    return walk and walk.to.ground == true
+end
+
+function backend.ReadNavigationProgress(record)
     local ok, map, x, y = pcall(NS.GetPlayerMapPosition)
-    if ok then return map, x, y end
+    if not ok then return end
+    local leg = record and record.currentLeg
+    local point = leg and leg.walking and leg.walking.to
+    if point and point.ground then return map, x, y, Ground.Height(point.c) end
+    return map, x, y
+end
+
+function backend.CanAdvanceLeg(record, leg)
+    if leg.mapzerothGround then return false end
+    local walk = leg.walking
+    if not walk or not walk.to.ground then return true end
+    local state = walkingStates[record]
+    local z
+    if state and state.leg == leg then z = state.z else z = Ground.Height(walk.to.c) end
+    return Ground.CanAdvance(walk, z)
 end
 
 function backend.CanFlyWalkingSection(record, group)
@@ -1373,26 +1446,87 @@ end
 function backend.StopNavigationProgress(record, generation)
     local s = walkingStates[record]
     if s and (s.generation == nil or s.generation == generation) then
-        Walking.CancelRecovery(s)
-        walkingStates[record] = nil
+        ReleaseWalk(record)
     end
 end
 
-function backend.PollNavigationLeg(record, sampled, map, x, y, _, observedAt)
+-- ============================================================
+-- Walks after a transport or a required crossing
+-- ============================================================
+
+-- Do not load a future continent or replace the itinerary while travelling.
+-- Refine just the active edge from the actual landing, keeping the rest.
+local function RefineWalk(record, leg, state)
+    if state.job or record._corePlanning or UnitOnTaxi and UnitOnTaxi("player") then return end
+    local generation, revision = record._routeAcceptedPlanGeneration, routeRevision
+    local addon = Addon()
+    local job = { nav = Ground.Active(addon) }
+    state.job = job
+    local function Current()
+        return walkingStates[record] == state and state.job == job and record.currentLeg == leg
+            and record._routeAcceptedPlanGeneration == generation and NS.IsActiveRouteRecord(record, false)
+    end
+    local function Replan()
+        if not Current() then return end
+        state.job = nil
+        NS.ScheduleActiveRouteRefresh("mapzeroth_ground_changed")
+    end
+    job.current, job.failed = Current, Replan
+    local function Start()
+        local section = job.nav and Ground.FromPlayer(addon, leg.mapzerothGround)
+        local ctx = section and BuildContext(addon)
+        if not ctx then return Replan() end
+        Ground.Draw(job, addon, section, ctx, function(points, reason)
+            if IsCombatLocked() or NS.Internal.RouteProgress.IsBlocked(record)
+                or UnitOnTaxi and UnitOnTaxi("player") then
+                state.job = nil
+                NS.RequestRouteNavigationProgress(record, "mapzeroth_ground_resume")
+                return
+            end
+            if revision ~= routeRevision or Ground.Moved(addon, section) then return Replan() end
+            local step = { ground = section }
+            if not FinishWalk(step, points, reason) then return Replan() end
+            local endpoint = {}
+            for key, value in pairs(leg) do endpoint[key] = value end
+            endpoint.mapzerothGround, endpoint.routeGeometryKey = nil, nil
+            if endpoint.walkingDescription then
+                local d = endpoint.walkingDescription
+                NS.Internal.RouteWalkingPresentation.Describe(endpoint, d.mode, endpoint, d.name, d.instruction,
+                    d.mounted)
+            end
+            local replacements = Walking.BuildFixedLegs(step.walking, endpoint, "mapzeroth", "Follow the path",
+                record.target)
+            if not NS.ReplaceActiveRouteLegs(record, leg, generation, replacements) then return Replan() end
+            state.job = nil
+            NS.RecomputeCarrier()
+        end)
+    end
+    if not pcall(Start) then Replan() end
+end
+
+function backend.PollNavigationLeg(record, sampled, map, x, y, z, observedAt)
     local leg = record and record.currentLeg
     local walk = leg and leg.walking
     local state = walkingStates[record]
-    if not walk or IsCombatLocked() or NS.State.routing.specialActionCasting
+    if not (walk or leg and leg.mapzerothGround) or IsCombatLocked() or NS.State.routing.specialActionCasting
         or NS.IsRouteEquipmentTransactionActive and NS.IsRouteEquipmentTransactionActive()
         or not NS.IsActiveRouteRecord(record, false) then
         if state then state.progressAt, state.lastRejection = nil, "no_eligible_segment" end
         return false
     end
-    if not sampled then map, x, y = backend.ReadNavigationProgress() end
+    if not sampled then map, x, y, z = backend.ReadNavigationProgress(record) end
     if not state then
         state = {}; walkingStates[record] = state
     end
-    state.leg, state.generation = leg, record._routeAcceptedPlanGeneration
+    if state.job and (state.job.cancelled or state.leg ~= leg or state.generation ~= record._routeAcceptedPlanGeneration) then
+        Ground.Cancel(state.job)
+        state.job = nil
+    end
+    state.leg, state.generation, state.z = leg, record._routeAcceptedPlanGeneration, z
+    if leg.mapzerothGround then
+        RefineWalk(record, leg, state)
+        return false
+    end
     if not map or not x or not y then
         state.progressAt = nil; return false
     end
@@ -1402,24 +1536,27 @@ function backend.PollNavigationLeg(record, sampled, map, x, y, _, observedAt)
     end
     local nextLeg = record.legs[(record.currentLegIndex or 1) + 1]
     local nextWalk = nextLeg and nextLeg.walking
+    if walk.to.transition and Ground.PassedExit(state, record, walk, wx, wy, z) then
+        return NS.AdvanceActiveRouteLeg(record, leg, state.generation, "mapzeroth_" .. walk.to.transition .. "_exit")
+    end
     if not walk.required and nextWalk and nextWalk.group == walk.group and not nextLeg.specialAction
-        and Walking.Progress(state, record, c, wx, wy, nil, observedAt) then
+        and Walking.Progress(state, record, c, wx, wy, z, observedAt) then
         return true
     end
-    local reason = Walking.Deviation(walk, c, wx, wy, nil, 60)
+    local reason = Walking.Deviation(walk, c, wx, wy, z, 60)
     if not reason then
         Walking.CancelRecovery(state); return false
     end
-    local ticket = Walking.BeginRecovery(state, record, c, wx, wy, nil, ROAD_RECOVERY, reason)
+    local ticket = Walking.BeginRecovery(state, record, c, wx, wy, z, WALK_RECOVERY, reason)
     if ticket then
         ticket.cancel = function() NS.CancelRouteGeometryRefresh(record, ticket) end
         local started = NS.RequestRouteGeometryRefresh(record, ticket, function(success, failure)
             Walking.CompleteRecovery(state, ticket, success, failure)
         end, function()
-            local m, px, py = backend.ReadNavigationProgress()
+            local m, px, py, pz = backend.ReadNavigationProgress(record)
             if not m or not px or not py then return false end
             local valid, cc, xx, yy = pcall(NS.GetWorldPositionFromMapCoords, m, px, py)
-            return valid and Walking.OriginMatches(ticket, cc, xx, yy, nil, 25)
+            return valid and Walking.OriginMatches(ticket, cc, xx, yy, pz, 25)
         end)
         if not started then Walking.CompleteRecovery(state, ticket, false, "planner_busy") end
     end
@@ -1428,13 +1565,12 @@ end
 
 function backend.Clear(record, reason)
     if type(record) ~= "table" then return end
-    Walking.CancelRecovery(walkingStates[record])
-    walkingStates[record] = nil
+    ReleaseWalk(record)
     NS.ClearAcceptedRoutePlan(record, reason or "mapzeroth_clear")
 end
 
 function backend.GetWalkingDiagnostics()
-    local c = Private.roadCounters
+    local c = Private.walkCounters
     local record = NS.GetActiveAuthorityRecord and NS.GetActiveAuthorityRecord()
     local leg = record and record.currentLeg
     local s = record and walkingStates[record]
@@ -1442,7 +1578,10 @@ function backend.GetWalkingDiagnostics()
     local addon = Addon()
     local ok, routeMode = Call(addon and addon.Options, "Get", "routeMode")
     return string.format(
-            "roads expanded=%d points=%d failed=%d leg=%s radius=%s required=%s distance=%s lastMoveAge=%s advance=%s rejected=%s mode=%s acceptedMode=%s caughtUp=%s movementLimit=%s",
+            "walking=%s crossing=%s expanded=%d points=%d failed=%d leg=%s radius=%s required=%s distance=%s lastMoveAge=%s advance=%s rejected=%s mode=%s acceptedMode=%s caughtUp=%s movementLimit=%s",
+            leg and leg.mapzerothGround and "pending" or leg and leg.walking and leg.walking.to.ground and "mesh" or
+            "graph",
+            tostring(leg and leg.walking and (leg.walking.to.transition or leg.walking.to.departure)),
             c.expanded, c.points, c.failed, tostring(record and record.currentLegIndex),
             tostring(leg and leg.arrivalRadius),
             tostring(leg and leg.walking and leg.walking.required), tostring(distance),
@@ -1478,6 +1617,7 @@ function backend.OnLifeStateChanged()
     local ghost = IsGhost()
     if wasGhost == ghost then return end
     wasGhost = ghost
+    routeRevision = routeRevision + 1
     backend.OnPlanInvalidated("mapzeroth_ghost_changed")
 end
 
@@ -1496,7 +1636,7 @@ end
 
 -- Quick Search rows may represent several entrances or inns. Price just the
 -- row's candidates before AWP plans and owns the trip to the chosen point.
-local function ResolveSearchEntry(addon, entry)
+local function ResolveSearchEntry(addon, entry, job)
     if type(entry) ~= "table" or entry.hostile or type(entry.name) ~= "string" or entry.name == "" then return end
     local nodeIDs = type(entry.nodeIDs) == "table" and entry.nodeIDs or { entry.nodeID }
     local points, ids = {}, {}
@@ -1519,6 +1659,7 @@ local function ResolveSearchEntry(addon, entry)
     end
     local built, session = Call(addon.Journey, "Build", ctx, start)
     if not built or not session then return end
+    if job and Ground.WaitForPrices(job) then return end
     local priced, costs = Call(addon.Journey, "CostsTo", session, ids)
     if not priced or type(costs) ~= "table" then return end
     local best, bestCost
@@ -1608,18 +1749,30 @@ local function InstallNativeNavigationGuards(addon)
         return NS.Internal.BlizzardTakeovers.RouteFollowedQuest(questID, "mapzeroth")
     end
     local routeToEntry = panel.RouteToEntry
-    if type(routeToEntry) == "function" then
-        panel.RouteToEntry = function(self, entry, ...)
-            if not ownsNativeNavigation then return routeToEntry(self, entry, ...) end
-            local point = ResolveSearchEntry(addon, entry)
+    panel.RouteToEntry = function(self, entry, ...)
+        if not ownsNativeNavigation then return routeToEntry(self, entry, ...) end
+        local search = NS.Internal.ServiceSearch
+        search.Cancel()
+        local revision, generation = search.Revision(), ownershipGeneration
+        local function Publish(point)
+            if not ownsNativeNavigation or generation ~= ownershipGeneration or search.Revision() ~= revision then
+                return false
+            end
             if not point then
                 NS.Msg("Could not find a usable destination for that Mapzeroth search result.")
                 return false
             end
             point.title = entry.name
             point.meta = { sourceAddon = "Mapzeroth" }
-            return NS.Internal.ServiceSearch.Publish(point, "mapzeroth")
+            return search.Publish(point, "mapzeroth")
         end
+        local function Lookup(job)
+            if search.Revision() == revision and generation == ownershipGeneration then
+                return ResolveSearchEntry(addon, entry, job)
+            end
+        end
+        local point = Ground.Search(addon, Lookup, Publish)
+        return point == "pending" or Publish(point)
     end
 
     local waypointChanged = prompt.OnWaypointChanged
@@ -1733,6 +1886,7 @@ function backend.RefreshNativeNavigationOwnership()
 end
 
 local function OnRouteOptionChanged(key)
+    routeRevision = routeRevision + 1
     backend.OnPlanInvalidated("MAPZEROTH_OPTION_" .. key)
 end
 

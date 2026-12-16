@@ -9,7 +9,7 @@ _G.AzerothWaypointNS = {
     CanExecuteRouteEquipmentItem = function(itemID) return tonumber(itemID) ~= 999 end,
     RouteSpecials = {},
 }
-local mapzerothVersion = "2.3.0"
+local mapzerothVersion = "2.7.0"
 _G.C_AddOns = {
     IsAddOnLoaded = function(name) return name == "Mapzeroth" end,
     GetAddOnMetadata = function(_, field) return field == "Version" and mapzerothVersion or nil end,
@@ -26,25 +26,25 @@ local nodes = {
     STORMWIND_PORTAL_ROOM_LOWER = { id = "STORMWIND_PORTAL_ROOM_LOWER", mapID = 84, x = 0.46, y = 0.90 },
 }
 local fixtureSteps = {
-    { method = "walk", fromID = "A", nodeID = "B", path = { nodes.A, nodes.B }, text = "Walk" },
-    { method = "transition", fromID = "A", nodeID = "B", path = { nodes.A, nodes.B }, text = "Transition" },
-    { method = "fly", fromID = "A", nodeID = "B", path = { nodes.A, nodes.B }, text = "Fly" },
-    { method = "phaseswitch", fromID = "A", nodeID = "B", path = { nodes.A, nodes.B }, text = "Phase" },
-    { method = "taxi", fromID = "A", nodeID = "TAXI_77", path = { nodes.A, nodes.TAXI_77 }, text = "Taxi" },
-    { method = "ship", fromID = "A", nodeID = "B", path = { nodes.A, nodes.B }, text = "Ship" },
-    { method = "zeppelin", fromID = "A", nodeID = "B", path = { nodes.A, nodes.B }, text = "Zeppelin" },
-    { method = "tram", fromID = "A", nodeID = "B", path = { nodes.A, nodes.B }, text = "Tram" },
-    { method = "portal", fromID = "A", nodeID = "B", path = { nodes.A, nodes.B }, text = "Click portal", clickPortal = true },
-    { method = "teleport", fromID = "A", nodeID = "B", path = { nodes.A, nodes.B }, text = "Teleport", source = { spellID = 42, to = "B" } },
-    { method = "hearthstone", fromID = "A", nodeID = "B", path = { nodes.A, nodes.B }, text = "Hearth", source = { itemID = 6948, spellID = 8690, to = "B" } },
-    { method = "equip", fromID = "A", nodeID = "A", path = {}, text = "Equip", source = { itemID = 123, equipSeconds = 30 } },
+    { method = "walk",        fromID = "A", nodeID = "B",       path = { nodes.A, nodes.B },       text = "Walk" },
+    { method = "transition",  fromID = "A", nodeID = "B",       path = { nodes.A, nodes.B },       text = "Transition" },
+    { method = "fly",         fromID = "A", nodeID = "B",       path = { nodes.A, nodes.B },       text = "Fly" },
+    { method = "phaseswitch", fromID = "A", nodeID = "B",       path = { nodes.A, nodes.B },       text = "Phase" },
+    { method = "taxi",        fromID = "A", nodeID = "TAXI_77", path = { nodes.A, nodes.TAXI_77 }, text = "Taxi" },
+    { method = "ship",        fromID = "A", nodeID = "B",       path = { nodes.A, nodes.B },       text = "Ship" },
+    { method = "zeppelin",    fromID = "A", nodeID = "B",       path = { nodes.A, nodes.B },       text = "Zeppelin" },
+    { method = "tram",        fromID = "A", nodeID = "B",       path = { nodes.A, nodes.B },       text = "Tram" },
+    { method = "portal",      fromID = "A", nodeID = "B",       path = { nodes.A, nodes.B },       text = "Click portal", clickPortal = true },
+    { method = "teleport",    fromID = "A", nodeID = "B",       path = { nodes.A, nodes.B },       text = "Teleport",     source = { spellID = 42, to = "B" } },
+    { method = "hearthstone", fromID = "A", nodeID = "B",       path = { nodes.A, nodes.B },       text = "Hearth",       source = { itemID = 6948, spellID = 8690, to = "B" } },
+    { method = "equip",       fromID = "A", nodeID = "A",       path = {},                         text = "Equip",        source = { itemID = 123, equipSeconds = 30 } },
 }
 
 local graph = {
     adjacency = {
         A = {
-            { from = "A", to = "B", method = "portal", cost = 5 },
-            { from = "A", to = "TAXI_77", method = "taxi", cost = 10, fare = 2 },
+            { from = "A", to = "B",       method = "portal", cost = 5 },
+            { from = "A", to = "TAXI_77", method = "taxi",   cost = 10, fare = 2 },
         },
         YOU_1_1_1 = { { from = "YOU_1_1_1", to = "A", method = "walk", cost = 99 } },
     },
@@ -52,10 +52,14 @@ local graph = {
     phase = { tirisfal = 123 },
 }
 ---@type {cost: integer|table, [string]: unknown}[]
-local availableActions = {{
-    to = "B", cost = 10, method = "teleport", loadingScreens = 1, bias = 0.01,
+local availableActions = { {
+    to = "B",
+    cost = 10,
+    method = "teleport",
+    loadingScreens = 1,
+    bias = 0.01,
     ability = { id = "fixture", spellID = 42, to = "B", cost = 10, cooldown = 60 },
-}}
+} }
 local edgeAvailable = true
 local journeyBuildCalls = 0
 
@@ -67,7 +71,7 @@ _G.MapzerothAddon = {
     },
     TravelGraph = { Build = function() return graph end },
     Abilities = { GroundForms = {} },
-    Edges = {{ from = "A", to = "B", method = "portal", requirements = { quest = 1 } }},
+    Edges = { { from = "A", to = "B", method = "portal", requirements = { quest = 1 } } },
     Options = {
         Get = function(_, key) return ({ loadingScreenTax = 5, maxCooldown = 8, assumeFlightsFound = true })[key] end,
         OnChange = function(_, fn) _G.__mapzerothOptionListener = fn end,
@@ -76,8 +80,14 @@ _G.MapzerothAddon = {
     PlaceAt = function(_, mapID, x, y) return { id = "AWP_" .. mapID, mapID = 2, x = x + 0.01, y = y + 0.01 } end,
     GetPlayerContext = function()
         return {
-            faction = "Alliance", class = "MAGE", race = "Human", raceID = 1, level = 80,
-            loadingScreenTax = 5, maxCooldown = 28800, money = 100,
+            faction = "Alliance",
+            class = "MAGE",
+            race = "Human",
+            raceID = 1,
+            level = 80,
+            loadingScreenTax = 5,
+            maxCooldown = 28800,
+            money = 100,
             isEquippable = function() return true end,
             knowsSpell = function() return true end,
             talentRank = function() return 0 end,
@@ -111,34 +121,42 @@ assert(loadfile("bridge/routing/shared.lua"))()
 AzerothWaypointNS.Internal = AzerothWaypointNS.Internal or {}
 assert(loadfile("bridge/routing/walking.lua"))()
 assert(loadfile("bridge/routing/walking_presentation.lua"))()
+assert(loadfile("bridge/routing/backends/mapzeroth_ground.lua"))()
 assert(loadfile("bridge/routing/backends/mapzeroth.lua"))()
-local plannerFixture = assert(loadfile("tests/planner_attempt_fixture.lua"))().Install(AzerothWaypointNS.RoutingBackend_Mapzeroth)
+local plannerFixture = assert(loadfile("tests/planner_attempt_fixture.lua"))().Install(AzerothWaypointNS
+.RoutingBackend_Mapzeroth)
 local backend = _G.AzerothWaypointNS.RoutingBackend_Mapzeroth
 local nativePlanner
 for index = 1, 32 do
     local name, value = debug.getupvalue(backend.BeginPlan, index)
-    if name == "PlanRoute" then nativePlanner = value; break end
+    if name == "PlanRoute" then
+        nativePlanner = value; break
+    end
 end
 local private
 for index = 1, 32 do
     local name, value = debug.getupvalue(nativePlanner, index)
     if not name then break end
-    if name == "Private" then private = value; break end
+    if name == "Private" then
+        private = value; break
+    end
 end
 expect(type(private) == "table", "backend compatibility helpers were not found")
 local status = private.GetCompatibilityStatus()
-expect(status.compatible and status.version == "2.3.0", "complete current Mapzeroth fixture was rejected")
-mapzerothVersion = "1.6.0"
+expect(status.compatible and status.version == "2.7.0", "complete current Mapzeroth fixture was rejected")
+mapzerothVersion = "2.0.0"
 status = private.GetCompatibilityStatus()
-expect(status.compatible and status.version == "1.6.0", "current Forever Mapzeroth fixture was rejected")
-mapzerothVersion = "2.3.0"
+expect(status.compatible and status.version == "2.0.0", "current Forever Mapzeroth fixture was rejected")
+mapzerothVersion = "2.7.0"
 
 local ok, plan = private.PlanRoute({ mapID = 9, x = 0.2, y = 0.3, title = "Fixture" })
 expect(ok and #plan.steps == #fixtureSteps, "readable steps were not normalized")
-expect(plan.steps[1] ~= fixtureSteps[1] and plan.steps[1].path[1] ~= fixtureSteps[1].path[1], "backend retained mutable upstream tables")
+expect(plan.steps[1] ~= fixtureSteps[1] and plan.steps[1].path[1] ~= fixtureSteps[1].path[1],
+    "backend retained mutable upstream tables")
 inCombat = true
 local combatOK, combatPlan = private.PlanRoute({ mapID = 9, x = 0.2, y = 0.3 })
-expect(combatOK and combatPlan.stateFingerprint == AzerothWaypointNS.RouteSpecials.COMBAT_TRAVEL_STATE, "Missing combat itinerary")
+expect(combatOK and combatPlan.stateFingerprint == AzerothWaypointNS.RouteSpecials.COMBAT_TRAVEL_STATE,
+    "Missing combat itinerary")
 inCombat = false
 expect(type(plan.stateFingerprint) == "string", "accepted plan lacks a state fingerprint")
 expect(#plan.stateFingerprint < 64, "accepted state fingerprint is not compact")
@@ -183,7 +201,7 @@ do
         return state
     end
     local initial = snapshot()
-    for _, id in ipairs({"A", "B", "C"}) do
+    for _, id in ipairs({ "A", "B", "C" }) do
         assert(foundReads[id] == 1 and usableReads[id] == 1, "Taxi node facts were read per edge")
     end
     assert(fareReads.A == 1 and fareReads.B == 1 and fareReads.C == nil)
@@ -233,7 +251,8 @@ _G.MapzerothAddon.GetKnownTeleports = workingAbilities
 local savedBuild = _G.MapzerothAddon.Journey.Build
 _G.MapzerothAddon.Journey.Build = nil
 local incomplete = private.GetCompatibilityStatus()
-expect(not incomplete.compatible and incomplete.missing == "Journey.Build", "incomplete Mapzeroth capability set was accepted")
+expect(not incomplete.compatible and incomplete.missing == "Journey.Build",
+    "incomplete Mapzeroth capability set was accepted")
 _G.MapzerothAddon.Journey.Build = savedBuild
 
 -- Backend translation fixture.
@@ -247,7 +266,8 @@ NS.RouteSpecials.PlayerNeedsWizardsSanctumEntry = function() return needsSanctum
 NS.ResolveInstanceRouteIntent = function(mapID, x, y, title)
     if mapID ~= 999 then return nil end
     return {
-        travelType = "dungeon", instanceName = title,
+        travelType = "dungeon",
+        instanceName = title,
         entrance = { mapID = 2, x = 0.4, y = 0.5 },
         final = { mapID = mapID, x = x, y = y, title = title },
     }
@@ -268,8 +288,10 @@ for _, leg in ipairs(accepted.legs) do
     if leg.kind == "hearthstone" then hearth = leg end
 end
 expect(taxi and taxi.taxi.nodeID == 77 and taxi.taxi.final, "numeric taxi-node extraction failed")
-expect(equip and equip.specialAction.executionType == "equip" and equip.specialAction.itemID == 123, "equip step translation failed")
-expect(hearth and hearth.specialAction.secureType == "item" and hearth.specialAction.securePayload == 6948, "hearth item translation failed")
+expect(equip and equip.specialAction.executionType == "equip" and equip.specialAction.itemID == 123,
+    "equip step translation failed")
+expect(hearth and hearth.specialAction.secureType == "item" and hearth.specialAction.securePayload == 6948,
+    "hearth item translation failed")
 expect(not hearth.specialAction.readCooldownEnd, "Mapzeroth's ordinary Hearthstone gained a wait")
 local final = accepted.legs[#accepted.legs]
 expect(final.mapID == 9 and final.x == 0.2 and final.y == 0.3, "exact final coordinates were not preserved")
@@ -289,7 +311,9 @@ do
         return 130
     end
     local equipped, savedItemAPI = false, C_Item
-    _G.C_Item = { IsEquippedItem = function(id) assert(id == 32757); return equipped end }
+    _G.C_Item = { IsEquippedItem = function(id)
+        assert(id == 32757); return equipped
+    end }
     backend.PlanRoute(record, 9, 0.2, 0.3, "Use teleport item")
     local use = assert(accepted.legs[2].specialAction)
     assert(not accepted.legs[1].specialAction.readCooldownEnd and not use.readyAt and calls == 0)
@@ -313,11 +337,16 @@ NS.RouteSpecials.EnsureMageTowerEntryBeforeWizardsSanctumLeg = function(legs, so
 end
 private.PlanRoute = function(_target)
     return true, {
-        start = nodes.A, destination = nodes.STORMWIND_PORTAL_ROOM_LOWER, stateFingerprint = "sanctum",
-        steps = {{
-            method = "walk", fromID = "A", nodeID = "STORMWIND_PORTAL_ROOM_LOWER",
-            path = { nodes.A, nodes.STORMWIND_PORTAL_ROOM_LOWER }, text = "Enter the portal room",
-        }},
+        start = nodes.A,
+        destination = nodes.STORMWIND_PORTAL_ROOM_LOWER,
+        stateFingerprint = "sanctum",
+        steps = { {
+            method = "walk",
+            fromID = "A",
+            nodeID = "STORMWIND_PORTAL_ROOM_LOWER",
+            path = { nodes.A, nodes.STORMWIND_PORTAL_ROOM_LOWER },
+            text = "Enter the portal room",
+        } },
     }
 end
 backend.PlanRoute(record, 84, 0.46, 0.90, "Sanctum")
@@ -341,9 +370,18 @@ do
     for _, pair in ipairs({ { outer, inner }, { inner, outer } }) do
         local from, to = pair[1], pair[2]
         replaceMethod(journey, "PlanEntry", function()
-            return { cost = 6, goal = endpoint.id, raw = { { method = "walk", from = from, to = to, cost = 0 } },
-                steps = { { method = "walk", fromID = to, nodeID = endpoint.id,
-                    path = { nodes[to], endpoint }, text = "Continue" } } }
+            return {
+                cost = 6,
+                goal = endpoint.id,
+                raw = { { method = "walk", from = from, to = to, cost = 0 } },
+                steps = { {
+                    method = "walk",
+                    fromID = to,
+                    nodeID = endpoint.id,
+                    path = { nodes[to], endpoint },
+                    text = "Continue"
+                } }
+            }
         end)
         backend.PlanRoute(record, 1453, .49, .86, "Forever")
         local crossing = accepted.legs[1]
@@ -353,9 +391,18 @@ do
         expect(accepted.legs[#accepted.legs].routeLegKind == "destination")
 
         replaceMethod(journey, "PlanEntry", function()
-            return { cost = 6, goal = endpoint.id, raw = { { method = "walk", from = from, to = to, cost = 0 } },
-                steps = { { method = "walk", fromID = from, nodeID = endpoint.id,
-                    path = { nodes[from], nodes[to], endpoint }, text = "Merged walk" } } }
+            return {
+                cost = 6,
+                goal = endpoint.id,
+                raw = { { method = "walk", from = from, to = to, cost = 0 } },
+                steps = { {
+                    method = "walk",
+                    fromID = from,
+                    nodeID = endpoint.id,
+                    path = { nodes[from], nodes[to], endpoint },
+                    text = "Merged walk"
+                } }
+            }
         end)
         backend.PlanRoute(record, 1453, .49, .86, "Forever")
         expect(accepted.legs[1].sanctumCrossing and accepted.legs[1].x == nodes[from].x,
@@ -377,7 +424,8 @@ expect(record._fixtureResult.status == "success" and final.mapID == 10 and final
 local replaceMethod = dofile("tests/replace_method.lua")
 local originalPlan = replaceMethod(MapzerothAddon.Journey, "PlanEntry", function() return nil end)
 backend.PlanRoute(record, 10, .4, .5, "No eligible path")
-expect(record._fixtureResult.status == "deferred" and record._fixtureResult.reason == "combat", "Missing combat path was discarded")
+expect(record._fixtureResult.status == "deferred" and record._fixtureResult.reason == "combat",
+    "Missing combat path was discarded")
 replaceMethod(MapzerothAddon.Journey, "PlanEntry", function() error("fixture failure") end)
 backend.PlanRoute(record, 10, .4, .5, "Broken planner")
 expect(record._fixtureResult.status == "failed", "Planner error waited for combat")
@@ -391,4 +439,5 @@ expect(final.mapID == 999 and final.x == 0.7 and final.y == 0.8 and final.routeT
 
 print("mapzeroth_backend_test: ok")
 
-return { backend = backend, private = private, nodes = nodes, setSteps = function(steps) fixtureSteps = steps end, setCombat = function(value) inCombat = value end }
+return { backend = backend, private = private, nodes = nodes, setSteps = function(steps) fixtureSteps = steps end, setCombat = function(
+    value) inCombat = value end }

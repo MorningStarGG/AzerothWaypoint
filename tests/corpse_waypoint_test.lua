@@ -125,7 +125,7 @@ for _, forever in ipairs { false, true } do
     end
     TomTom:AddWaypoint(2, .8, .9, { title = "Corpse", corpse = true, persistent = false }); f.drain()
     assert(routing.manualAuthority.identity.destinationKind == "corpse" and
-    routing.carrierState.title == "Follow the path")
+        routing.carrierState.title == "Follow the path")
     assert(routing.tomTomArrowTarget == routing.carrierState.uid, "Corpse walking pointed TomTom at another stop")
     local destination = assert(routing.presentationState.corpseDestination)
     assert(destination.mapID == 2 and destination.x == .8 and destination.y == .9
@@ -176,7 +176,7 @@ for _, forever in ipairs { false, true } do
         local entry = NS.RouteQueueInternal.BuildProjectionEntry({ id = "corpse" }, record.currentLeg, 1, record,
             "final_destination")
         assert(entry.iconHintKind == "corpse" and
-        overlay.ResolveWaypointIconSpec(entry) == overlay.Config.ICON_SPECS.corpse)
+            overlay.ResolveWaypointIconSpec(entry) == overlay.Config.ICON_SPECS.corpse)
         TomTom:RemoveWaypoint(uid); f.drain()
         assert(routing.manualAuthority == nil, "Native corpse removal did not clear its route")
     end
@@ -273,6 +273,7 @@ for _, forever in ipairs { false, true } do
     -- Mapzeroth joins the corpse lifecycle before opening its native panel or
     -- adding a second external destination. Keep the test planner installed.
     local planner = NS.RoutingBackend_Mapzeroth
+    assert(loadfile("bridge/routing/backends/mapzeroth_ground.lua"))()
     assert(loadfile("bridge/routing/backends/mapzeroth.lua"))()
     local syncOwnership = NS.RoutingBackend_Mapzeroth.RefreshNativeNavigationOwnership
     NS.RoutingBackend_Mapzeroth = planner
@@ -342,4 +343,4 @@ for _, forever in ipairs { false, true } do
     debugstack = originalProbe
 end
 print(
-"Retail/Forever corpse adoption, all planners, overlay/queue icons, transient lifecycle and manual-queue restoration passed")
+    "Retail/Forever corpse adoption, all planners, overlay/queue icons, transient lifecycle and manual-queue restoration passed")

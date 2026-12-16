@@ -4,10 +4,12 @@ local NativePath = dofile("tests/native_path.lua")
 assert(loadfile("tests/mapzeroth_navigation_ownership_test.lua"))()
 local NS, backend = AzerothWaypointNS, AzerothWaypointNS.RoutingBackend_Mapzeroth
 local complete = dofile("tests/mapzeroth_navigation_fixture.lua")
-local root = NativePath("forever", "Mapzeroth/")
+local root
 local enabled, timers, clock = false, {}, 0
 NS.IsRoutingEnabled = function() return enabled end
-debugprofilestop = function() clock = clock + 100; return clock end
+debugprofilestop = function()
+    clock = clock + 100; return clock
+end
 C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
 local function drain()
     local n = 0
@@ -24,7 +26,9 @@ local function make()
     a.Navigation.ReplanTarget = function() return active end
     a.Navigation.CurrentPlan = function() return plan end
     a.Navigation.IsActive = function() return plan ~= nil end
-    a.Navigation.Start = function(_, entry, value) active, plan = entry, value; starts = starts + 1 end
+    a.Navigation.Start = function(_, entry, value)
+        active, plan = entry, value; starts = starts + 1
+    end
     a.Navigation.Stop = function() active, plan = nil, nil end
     a.Journey.PlanFromHere = function(_, _, _, yield)
         for _ = 1, 3 do yield() end
@@ -35,13 +39,17 @@ local function make()
     local restart
     for i = 1, 30 do
         local key, value = debug.getupvalue(a.Navigator.Resume, i)
-        if key == "restart" then restart = value; break end
+        if key == "restart" then
+            restart = value; break
+        end
     end
     assert(type(restart) == "function", "Native Resume contract changed")
     local seated = false
     for i = 1, 30 do
         local key = debug.getupvalue(restart, i)
-        if key == "ui" then debug.setupvalue(restart, i, {}); seated = true; break end
+        if key == "ui" then
+            debug.setupvalue(restart, i, {}); seated = true; break
+        end
     end
     assert(seated, "Native restart UI boundary changed")
     a.Navigator.Tick = function() end
@@ -62,6 +70,7 @@ local function own(a, value)
 end
 
 for _, forever in ipairs({ false, true }) do
+    root = NativePath(forever and "forever" or "retail", "Mapzeroth/")
     NS.IsWoWForever = function() return forever end
     local a, original, counts = make()
     own(a, false)
@@ -92,8 +101,12 @@ for _, forever in ipairs({ false, true }) do
     a.Navigation.CurrentPlan = currentPlan
     own(a, true)
     local previews = 0
-    a.MultiRoute:Run(function(yield) yield(); return "preview" end,
-        function(result) assert(result == "preview"); previews = previews + 1 end)
+    a.MultiRoute:Run(function(yield)
+            yield(); return "preview"
+        end,
+        function(result)
+            assert(result == "preview"); previews = previews + 1
+        end)
     assert(a.Navigator:Resume(original) == false)
     drain(); assert(previews == 1 and counts() == before + 1)
 

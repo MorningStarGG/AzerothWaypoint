@@ -331,6 +331,8 @@ local function GuideDestinationReached(record, radius)
     end
     local leg = record.legs[record.currentLegIndex]
     if not leg or leg.guideBoarding or leg.specialAction or NS.RouteArrivalGateMatches and not NS.RouteArrivalGateMatches(leg) then return end
+    local backend = NS.GetRoutingBackend and NS.GetRoutingBackend(record.backend)
+    if backend and backend.CanAdvanceLeg and backend.CanAdvanceLeg(record, leg) == false then return end
     local distance = NS.GetPlayerWaypointDistance and NS.GetPlayerWaypointDistance(target.mapID, target.x, target.y)
     if type(distance) ~= "number" or type(issecretvalue) == "function" and issecretvalue(distance) then return end
     return distance >= 0 and distance <= radius and intent or nil
