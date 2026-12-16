@@ -2,6 +2,53 @@ local NS = _G.AzerothWaypointNS
 
 NS.CHANGELOG_DATA = {
     {
+        version = "5.3.0",
+        sections = {
+            {
+                title = "Tracker Viewers",
+                entries = {
+                    { text = "Choose **Header Background** for each guide. **Match Tracker** follows the docked tracker, **Transparent** removes the strip behind the controls, and **Framed** gives the controls a background.",                                                                                                                                         level = 1 },
+                    { text = "**Text Style** controls fonts and sizes independently of **Text Colors**. Match the tracker, use your selected UI Style, or choose **Custom** for your own font, outline, shadow, and four text sizes. Existing custom sizes carry over, and your custom settings stay saved when you switch styles.",                                      level = 1 },
+                    { text = "Guide text follows the docked tracker's font settings where available.",                                                                                                                                                                                                                                                                    level = 1 },
+                    { text = "The guide name and controls are centered as a single row. The name uses available space before shortening, and the progress and guide-menu tooltips show the full name when it does. Guide text and action buttons follow the host's usable width and quest columns as the tracker is resized.",                                            level = 1 },
+                    { text = "Added dedicated **Syling Tracker** docking. Choose where **AzerothWaypoint Guides** appears under Syling's **Contents Tracked**. The guides scroll with the tracker and can be shown without tracked quests. **Navigation Compatibility** can turn off Syling's TomTom integration so AWP controls the arrow.",                             level = 1 },
+                    { text = "**Ellesmere UI 10.1.8** supports dedicated docking with EUI Quest Tracker on Retail and Forever. Guides can keep an otherwise empty tracker visible according to Ellesmere's visibility settings. On Retail, pending guide layout changes wait until combat ends when a visible **Find Group** or quest-item button would lose alignment.", level = 1 },
+                }
+            },
+            {
+                title = "Mapzeroth 2.0.0 (WoW Forever) and 2.7.0 (Retail)",
+                entries = {
+                    { text = "On Forever, AWP follows Mapzeroth's new ground paths around obstacles and through tunnels or across bridges. Directions call out lifts, ledge drops, and gate crossings. Corpse runs use the fastest path.",                                                                                             level = 1 },
+                    { text = "AWP waits for walking costs before choosing a route or comparing nearby services, reuses path geometry when it can, and resolves later walks from where you actually arrive. If ground data is missing, it can use Mapzeroth's route points. If a walk is blocked, AWP can try another Travel Planner.", level = 1 },
+                    { text = "Both clients respect Mapzeroth's cooldown savings and Deeprun Tram settings. On Forever, the route also updates when you change **Safest**, **Fastest**, or **Drops off ledges**.",                                                                                                                      level = 1 },
+                    { text = "Charged engineering transporters stay in the route even when they lead somewhere on the same map. The travel button becomes unavailable when the item has no charges left, even if it is still in your bags.",                                                                                           level = 1 },
+                    { text = "Manual and guide routes replan once after you land if you took a different flight. Zone changes during a flight no longer trigger repeated searches.",                                                                                                                                                   level = 1 },
+                }
+            },
+            {
+                title = "Polestar 0.5.0 through 0.5.0.3 (WoW Forever)",
+                entries = {
+                    { text = "The Tracker Viewer shows bag-space warnings, bank and mail pickup instructions, and gathering areas when Polestar supplies them.",                                                                                                                                                                                      level = 1 },
+                    { text = "Guide Actions follow **Lite Mode** and Polestar's current targeting and Group Finder rules. Hearthstone buttons follow the current actionable step.",                                                                                                                                                                   level = 1 },
+                    { text = "**Search Nearby** can use Polestar to find anvils, pet trainers, and friendly or neutral auction houses when available. Specific auction-house searches use providers that can distinguish them.",                                                                                                                      level = 1 },
+                    { text = "With AWP following map waypoints, Ctrl-clicking the minimap through Polestar starts an AWP route. Ctrl-click the same spot again to clear that trip. AWP pauses Polestar's game waypoint marker while it owns navigation and restores when it releases control. **Navigation Compatibility** shows the current state.", level = 1 },
+                    { text = "Polestar routes respect its Hearthstone setting and use measured walking costs sooner when comparing overland travel with flights. AWP reuses costs it already has and avoids repeating the full search when only the route's starting point needs updating.",                                                          level = 1 },
+                    { text = "Flight Map Assist and Taxi List hover highlights follow reachable pins in **OpenMap**, including when the pins are rebuilt or the map view switches. Redrawing pins does not trigger another automatic flight selection.",                                                                                              level = 1 },
+                    { text = "Pausing Polestar also pauses AWP's Polestar guide navigation and Guide Actions. When Polestar resumes, guide navigation can pick up at the latest step. Manual routes keep their place.",                                                                                                                               level = 1 },
+                    { text = "When Polestar offers **Resume earlier steps**, you can select it from the Tracker Viewer. The guide can revisit unfinished steps while keeping completed quests.",                                                                                                                                                      level = 1 },
+                    { text = "Polestar can choose a shorter walk across certain zone borders after checking the terrain. The current route stays in place while that check runs.",                                                                                                                                                                    level = 1 },
+                }
+            },
+            {
+                title = "DaylightUI 3.0 (WoW Forever)",
+                entries = {
+                    { text = "AWP's appearance settings are searchable in DaylightUI's rebuilt options window. Opening the corresponding AWP settings page from DaylightUI hands off controller focus to AWP.", level = 1 },
+                    { text = "Appearance changes made in AWP update DaylightUI's open settings. Rapid slider and color changes are grouped so the page can refresh while you edit.",                            level = 1 },
+                }
+            },
+        },
+    },
+    {
         version = "5.2.2",
         sections = {
             {

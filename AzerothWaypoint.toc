@@ -2,7 +2,7 @@
 ## Title: AzerothWaypoint
 ## Notes: Unified navigation with smart travel routing, integrated guide viewers, waypoint queues, and customizable 3D world markers powered by TomTom.
 ## Author: MorningStarGG
-## Version: 5.2.2
+## Version: 5.3.0
 ## IconTexture: Interface\AddOns\AzerothWaypoint\media\icon.png
 ## SavedVariables: AzerothWaypointDB
 ## SavedVariablesPerCharacter: AzerothWaypointCharDB
@@ -114,6 +114,7 @@ bridge/routing/walking.lua
 bridge/routing/walking_presentation.lua
 bridge/routing/backends/direct.lua
 bridge/routing/backends/zygor.lua
+bridge/routing/backends/mapzeroth_ground.lua
 bridge/routing/backends/mapzeroth.lua
 bridge/routing/backends/farstrider.lua
 bridge/routing/backends/polestar.lua

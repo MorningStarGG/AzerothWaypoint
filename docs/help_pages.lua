@@ -513,7 +513,8 @@ NS.HELP_PAGES = {
                 "Dedicated tracker integrations:",
                 "- Kaliel's Tracker (Retail and Forever)",
                 "- GW2 UI Tracker (Retail and Forever)",
-                "- Ellesmere UI Quest Tracker (Forever, with custom tracker enabled)",
+                "- Ellesmere UI Quest Tracker (Retail and Forever)",
+                "- Syling Tracker (Retail and Forever)",
                 "- DaylightUI Quests (Forever)",
                 "- Questie Tracker (Forever)",
                 "",
@@ -521,12 +522,14 @@ NS.HELP_PAGES = {
                 "",
                 "Experimental tracker integrations:",
                 "- Blizzard Objective Tracker (Retail and Forever)",
-                "- Ellesmere UI Quest Tracker (Retail, or Forever with custom tracker disabled)",
+                "- ElvUI's Quest Tracker (Retail and Forever)",
                 "",
-                "In shared scrolling trackers, Guide Viewers appear above quests. Scroll back up to return to your guides. On Forever, Ellesmere hides its custom tracker when no quests are tracked. To review your tracker choice, see "
-                .. Link("Navigation Compatibility", "customization", "navigation_compatibility")
-                ..
-                ". With Questie, enable Show Header For Empty Tracker to keep Guides visible when no quests are tracked when using Tracker Viewer.",
+                "In shared scrolling trackers, Guide Viewers appear above quests. Scroll back up to return to your guides.",
+                "",
+                "In Syling Tracker, open the settings for the tracker you want and enable AzerothWaypoint Guides under Contents Tracked. Use Content Order to choose where the guides appear.",
+                "",
+                "With Questie, enable Show Header For Empty Tracker to keep guides visible when no quests are tracked. To review tracker settings that can affect AWP, see "
+                .. Link("Navigation Compatibility", "customization", "navigation_compatibility") .. ".",
             }),
             Note(
                 "Experimental Blizzard docking can cause blocked actions or other UI errors. This also applies when UI addons such as ElvUI style Blizzard's tracker rather than replace it. For the best experience, use a tracker with dedicated docking support. Show Native Docking Warning Popup controls the reminder."),
@@ -566,7 +569,7 @@ NS.HELP_PAGES = {
             }, 12),
             Heading("Guide fonts and text sizes", "text_sizes"),
             Text({
-                "Open the guide's AWP settings > Tracker Viewer Text Style controls the font, outline, shadow and sizes. Match Tracker follows the tracker you docked to where supported. Default follows your selected UI Style. Choose Custom to pick a font, outline and shadow and adjust these four sizes independently:",
+                "Open the guide's AWP settings > Tracker Viewer and find Text Style. Match Tracker follows the docked tracker's text when available. Use UI Style follows that style directly. Choose Custom to pick a font, outline and shadow and adjust these four sizes independently:",
                 "- Heading: guide titles and headings.",
                 "- Goal: main instructions and objectives.",
                 "- Notes / context: supporting information and tips.",
@@ -783,9 +786,9 @@ NS.HELP_PAGES = {
             }),
             Heading("Navigation Compatibility", "navigation_compatibility"),
             Text({
-                "Type /awp compatibility or select Navigation Compatibility at the bottom of AWP Settings. Use it to choose which guide arrows and world markers to show. On Forever, you can also review Ellesmere's custom tracker, which hides docked Guide Viewers when the tracker is empty.",
+                "Type /awp compatibility or select Navigation Compatibility at the bottom of AWP Settings. Use it to choose which guide arrows and world markers to show.",
                 "",
-                "Turn off Kaliel's TomTom integration to let AWP handle navigation while your Guide Viewers stay docked in Kaliel's Tracker.",
+                "If Kaliel's Tracker or Syling Tracker also controls the TomTom arrow, turn off its TomTom integration here. AWP can then handle navigation while your Guide Viewers stay docked.",
                 "",
                 "Choose the changes you want, then select Apply. The review shows which settings need a reload. Expand Previously reviewed or No overlap sections to revisit an earlier choice.",
             }),
@@ -841,7 +844,7 @@ NS.HELP_PAGES = {
             }),
             Heading("Tracker hosting"),
             Text({
-                "UI Style controls how AWP looks. The installed tracker determines where Guide Viewers appear. DaylightUI's tracker requires DaylightUI_Quests, its appearance can work with other hosts. ElvUI uses Blizzard's tracker and retains its experimental docking limitation. Ellesmere UI's custom tracker is supported on Forever. GW2 UI's custom tracker is supported on both clients.",
+                "UI Style controls how AWP looks. The installed tracker determines where Guide Viewers appear. DaylightUI's tracker requires DaylightUI_Quests, and its appearance can work with other hosts. ElvUI uses Blizzard's tracker and retains its experimental docking limitation. Ellesmere UI, GW2 UI and Syling Tracker support dedicated docking on both clients.",
                 "",
                 "With GW2 UI's map skin enabled, Waypoint Queues opens beside the map where possible and keeps the quest pane accessible on narrow maps.",
             }),
@@ -1066,7 +1069,7 @@ NS.HELP_PAGES = {
             Heading("Guide colors or text sizes are not what I expected"),
             Text({
                 "Open the guide's Tracker Viewer settings. Auto keeps AWP's contextual colors, even with UI text-color matching on. Choose UI colors to use the selected style's text colors, or select a fixed color.",
-                "Set Text Style to Custom to choose the font, outline, shadow and sizes for this guide. Choose Match Tracker to follow the docked tracker's typography where supported, or Default to follow the selected UI Style.",
+                "Use Text Style to match the docked tracker, follow your selected UI Style, or customize this guide's font, outline, shadow and sizes. Reset on Text Style selects Match Tracker. Your Custom values are saved when you switch styles.",
             }),
             Heading("The appearance is not what I selected"),
             Text({

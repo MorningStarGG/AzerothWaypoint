@@ -317,11 +317,20 @@ local INTEGRATIONS = {
         name = "Ellesmere UI Quest Tracker",
         addons = { "EllesmereUIQuestTracker" },
         url = "https://www.curseforge.com/wow/addons/ellesmereui",
-        summary =
-        "Dedicated Tracker Viewer support on Forever with the custom tracker enabled, experimental Blizzard docking otherwise.",
+        summary = "Dock Guide Viewers in the EUI Quest Tracker on Retail and Forever.",
         bullets = {
-            "On Forever, with custom tracker enabled guides and quests use the custom tracker.",
-            "On Retail, or on Forever with the custom tracker disabled, AWP uses Blizzard docking, which can cause blocked actions or other UI errors.",
+            "Guides and quests scroll together. Guides can keep the tracker visible when they are the only content, subject to Ellesmere's visibility settings.",
+        },
+    },
+    {
+        category = "Objective Trackers",
+        name = "Syling Tracker",
+        addons = { "SylingTracker" },
+        url = "https://www.curseforge.com/wow/addons/sylingtracker",
+        summary = "Dedicated Tracker Viewer support on Retail and Forever.",
+        bullets = {
+            "Enable AzerothWaypoint Guides under Contents Tracked in the Syling tracker you want to use. Use Content Order to choose where the guides appear.",
+            "Use Navigation Compatibility to turn off Syling Tracker's TomTom integration so AWP can properly control the arrow.",
         },
     },
     {

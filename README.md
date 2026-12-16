@@ -144,7 +144,7 @@ Unavailable integrations are skipped. Existing guidance remains visible while a 
 
 Supported planners can guide you along actual roads or terrain paths rather than pointing straight at the final destination.
 
-- **Mapzeroth:** Follows terrain-aware paths and capital streets on Forever. Choose **Safest** or **Fastest** in Mapzeroth to change the active route.
+- **Mapzeroth:** Follows Mapzeroth's walking directions, including lifts and ledge drops on Forever. Choose **Safest**, **Fastest** and **Drops off ledges** in Mapzeroth. Both clients respect your cooldown savings and Deeprun Tram settings.
 - **Polestar and QuestieRouter:** Offer optional terrain-aware walking on Forever when the appropriate navigation packs are installed.
 - The arrow, world marker, and active map pin follow the current route point and advance as you travel.
 - The original destination is preserved, including its quest information and arrival behavior.
@@ -428,13 +428,14 @@ AzerothWaypoint supports several objective trackers for displaying Guide Viewers
 | Tracker | Availability | Docking Support | Notes |
 |---|---|---|---|
 | **Kaliel's Tracker** | Retail / Forever | Dedicated | Automatically preferred when available. |
-| **Ellesmere UI Quest Tracker** | Retail / Forever | Dedicated (Forever only) | Uses experimental Blizzard docking on Retail or when the custom tracker is disabled. |
+| **Syling Tracker** | Retail / Forever | Dedicated | Supports Syling quest tracker tabs. |
+| **Ellesmere UI Quest Tracker** | Retail / Forever | Dedicated | Enable EUI Quest Tracker. When disabled, its Blizzard tracker uses experimental docking. |
 | **DaylightUI Quests** | Forever | Dedicated | Guides share the tracker alongside native quest sections. |
 | **Questie Tracker** | Forever | Dedicated | Guides appear above quests in the shared scroll area. |
 | **GW2 UI Tracker** | Retail / Forever | Dedicated | Guides share the custom tracker's scroll area above quests. |
 | **Blizzard Objective Tracker** | Retail / Forever | Experimental | No additional tracker addon required. |
 
-When using a shared scrolling tracker, scroll back up to return to your guides. On Forever, Ellesmere hides its docked guides when no quests or recipes are tracked. Questie users can enable **Show Header For Empty Tracker** to keep Guide Viewers visible when no quests are tracked.
+When using a shared scrolling tracker, scroll back up to return to your guides. Docked guides can keep the Ellesmere tracker visible when they are the only content, subject to Ellesmere's visibility settings. Questie users can enable **Show Header For Empty Tracker** to keep Guide Viewers visible when no quests are tracked.
 
 > **Compatibility warning:** Experimental Blizzard docking can cause blocked actions or other UI errors. For the best experience, use a tracker with dedicated docking support. See [Compatibility and Known Limitations](#compatibility-and-known-limitations).
 
@@ -751,7 +752,7 @@ Check that your chosen appearance addon and any required modules are enabled. Ve
 - **Blizzard tracker docking:** Experimental on both clients. It can cause protected-action or secret-value errors due to Blizzard's shared tracker and world map code. Future game updates may break this feature or require its removal. The native-docking warning can be restored under **Zygor > Tracker Viewer > Show Native Docking Warning Popup**. See [Supported Objective Trackers](#supported-objective-trackers) for custom tracker options.
 - **Addon compatibility:** AWP reads your chosen route planner's route data to display it through TomTom. If that data is unavailable, AWP tries another planner. Farstrider requires its data library.
 - **Travel availability:** A calculated route cannot guarantee that every connection is usable in your character's current phase or circumstances.
-- **Walking coverage:** Mapzeroth's terrain-aware guidance on Forever depends on its map coverage. Polestar and QuestieRouter terrain guidance requires compatible navigation packs and map coverage.
+- **Walking coverage:** On Forever, keep Mapzeroth's ground data addons enabled for the Eastern Kingdoms, Kalimdor and Zephras Isle. Polestar and QuestieRouter terrain guidance requires compatible navigation packs and map coverage.
 - **Combat restrictions:** Some guide actions, layout changes, routing updates, and appearance changes must wait until combat or other protected game transitions finish.
 - **Quest information:** Available detail varies by client, guide addon, and quest data. AWP uses normal guidance when richer information is unavailable.
 - **Overlay text:** Dynamic text resizing is subject to Blizzard's font-rendering limitations.
