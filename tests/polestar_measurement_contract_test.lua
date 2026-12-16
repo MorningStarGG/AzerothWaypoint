@@ -24,6 +24,8 @@ local path = { manyCap = 100, manyShare = 2, manyShareMin = 60000 }
 local env = setmetatable({
     Safe = safe,
     Path = path,
+    Costs = { Style = function(style) return style or "balanced" end },
+    dangerOf = function() return nil, "" end,
     huge = math.huge,
     Expansions = function() return expansions end,
     tick = function() end

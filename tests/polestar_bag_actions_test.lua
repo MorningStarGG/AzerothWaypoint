@@ -140,6 +140,10 @@ native.LiteMode = function() return true end
 assert(not A.IsCurrent("polestar", item) and #select(2, Collect()).actions == 0,
     "Lite Mode kept the old item action or published a replacement")
 native.LiteMode = function() return false end
+native.PauseHides = function(part) return part == "window" end
+assert(not A.IsCurrent("polestar", item) and #select(2, Collect()).actions == 0,
+    "Polestar pause kept a guide action current or published a replacement")
+native.PauseHides = nil
 held = 0
 assert(not A.IsCurrent("polestar", item))
 local _, empty = Collect()

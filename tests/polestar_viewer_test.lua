@@ -434,4 +434,40 @@ lite = true
 escort()
 line._awpMoreMenu(line)
 assert(opened == 4 and not entries["Find players on this quest"], "Lite mode allowed an old Group Finder action")
+do
+    local ended, combat, resumed, started = true, false, 0, 0
+    snapshot.state, snapshot.rawCurrent, snapshot.resumeEarlier = "complete", 0, true
+    raw = 0
+    InCombatLockdown = function() return combat end
+    runtime.Engine.EndedOpen = function() return ended end
+    runtime.Engine.ResetProgress = function(...)
+        assert(select("#", ...) == 0, "Resume unexpectedly reset all guide progress")
+        resumed = resumed + 1
+    end
+    runtime.Engine.NextGuide = function() return "next" end
+    runtime.Guides = { Get = function() return { title = "Next Guide" } end }
+    runtime.Engine.StartNext = function(id)
+        assert(id == snapshot.id); started = started + 1
+    end
+    module:LayoutContents()
+    local status = module.blocks.AwpPolestarStatus.rows[1]
+    assert(status.row.text == "Resume earlier steps" and status.hoverTips[1].text:find("manual check%-offs"),
+        "The completion row did not explain what can be reset")
+    status.scripts.OnMouseUp(status, "RightButton")
+    local resume = assert(entries["Resume earlier steps"])
+    local nextGuide = assert(entries["Start Next Guide"])
+    local selectRow = function() status.scripts.OnMouseUp(status, "LeftButton") end
+    tab = 2; resume(); selectRow(); nextGuide()
+    tab, combat = 1, true; resume(); selectRow()
+    module:LayoutContents()
+    assert(module.blocks.AwpPolestarStatus.rows[1].row.text == "Resume earlier steps",
+        "A combat layout hid the completion action after combat")
+    combat, ended = false, false; resume(); selectRow()
+    assert(resumed == 0 and started == 0, "A stale or combat click changed guide progress")
+    ended = true; resume(); selectRow(); nextGuide()
+    assert(resumed == 2 and started == 1, "A valid completion action did not call Polestar")
+    ended, snapshot.resumeEarlier = false, false
+    module:LayoutContents()
+    assert(module.blocks.AwpPolestarStatus.rows[1].row.text == "Start Next Guide")
+end
 print("Polestar grouped viewer hover, exact goal click ownership and native menu choices passed")

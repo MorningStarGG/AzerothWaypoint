@@ -55,7 +55,8 @@ end
 _G.CreateFrame = function()
     local f = {
         scripts = {},
-        RegisterEvent = function() end,
+        events = {},
+        RegisterEvent = function(self, event) self.events[event] = true end,
         SetScript = function(self, key, fn)
             self.scripts[key] = fn; if key == "OnEvent" then self.event = fn end
         end,
@@ -324,6 +325,33 @@ local beforeRoute = selections
 check(API.Action("route", guide.id, 1, 1), "Could not route the selected goal")
 drain()
 check(selections > beforeRoute and routeOptions.explicit, "Explicit goal routing lost navigation ownership")
+do
+    local paused = false
+    r.PauseHides = function(part) return part == "arrow" and paused end
+    local provider, manual, selectedBefore = providers.polestar, NS.manual, selections
+    local onPause = assert(listeners.POLESTAR_PAUSED)
+    API.Schedule("explicit", true)
+    paused = true
+    check(provider.extractTarget() == nil and provider.hasGuide(), "Pause removed the guide or exposed a stale target")
+    check(not API.Action("active") and not API.Action("route", guide.id, 1, 1))
+    onPause("dungeon"); drain()
+    check(API.GetSnapshot().destinationReason == "paused" and routeOptions.presentationRefresh
+        and not routeOptions.explicit and not routeOptions.allowProviderSwitch,
+        "Pause dispatched pending route ownership")
+    wp.goalIndex = 2
+    onPause("stayed"); listeners.WAYPOINT_CHANGED(); drain()
+    check(provider.extractTarget() == nil and API.GetSnapshot().destinationReason == "paused",
+        "A changed goal replaced the route while the pause stayed in effect")
+    paused = false
+    onPause(nil); drain()
+    local resumed = provider.extractTarget()
+    check(resumed and resumed.polestarAction == "collect" and routeOptions.presentationRefresh
+        and not routeOptions.explicit and selections == selectedBefore and NS.manual == manual,
+        "Resume did not use the latest goal or tried to take ownership")
+    wp.goalIndex = 1
+    r.PauseHides = nil
+    listeners.WAYPOINT_CHANGED(); drain()
+end
 local old = API.GetSnapshot()
 for i = 1, 20 do API.Schedule("STEP_UPDATED") end
 drain(); check(API.GetSnapshot() == old, "Unchanged snapshot replaced")
@@ -480,6 +508,11 @@ check(b.CanAdvanceLeg(NS.record, NS.record.currentLeg) ~= false, "Completed sear
 print("Polestar provider, presentation, backend and walking fixtures passed")
 return {
     runtime = r,
+    sendFrameEvent = function(event)
+        for _, frame in ipairs(frames) do
+            if frame.event and frame.events and frame.events[event] then frame.event(frame, event) end
+        end
+    end,
     provider = providers.polestar,
     backend = b,
     settings = settings,

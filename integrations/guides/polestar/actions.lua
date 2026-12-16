@@ -59,7 +59,7 @@ local function Identity()
     local s = API.GetSnapshot()
     local r = API.GetRuntime()
     local p = NS.Internal.PolestarPresentation
-    if s and s.state == "ready" and r then
+    if s and s.state == "ready" and r and not P.Call(r, "PauseHides", "window") then
         local guide = p.Call(r.Engine, "GetGuide")
         return guide and guide.id, p.Call(r.Engine, "GetStepIndex")
     end
@@ -163,7 +163,7 @@ local function GuideHearth(buttons)
     local step = snapshot.steps and snapshot.steps[1]
     if step and step.index == snapshot.rawCurrent and not step.sticky and P.Call(buttons, "WantsHearth", step) then
         return
-        hearth
+            hearth
     end
 end
 
@@ -272,7 +272,7 @@ A.Register("polestar", {
         local guide, index = Identity()
         local builder = A.CreateBuilder("polestar", guide, index)
         local r = API.GetRuntime()
-        local buttons = not P.Call(r, "LiteMode") and Buttons(r) or nil
+        local buttons = not (P.Call(r, "LiteMode") or P.Call(r, "PauseHides", "window")) and Buttons(r) or nil
         if buttons then
             local selected = CollectItem(builder, r, buttons, guide, index)
             CollectRowItems(builder, r, guide, index, selected)

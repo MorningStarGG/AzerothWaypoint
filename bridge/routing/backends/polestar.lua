@@ -19,6 +19,7 @@ local measures, measureOrder = {}, {}
 local pendingMeasure, deferredMeasure
 local MEASURE_AGAIN_SECONDS = 30
 local WALK_REPRICE_ORIGIN = 25
+local NEAR_CROSSING_REACH = 400 -- Polestar's native nearProbe range.
 local graphEpoch, graphFingerprint = 0, nil
 local hookedGraphs = setmetatable({}, { __mode = "k" })
 local walkingFlags = { "nav.travel", "nav.teleports", "nav.navRouting", "nav.routeStyle" }
@@ -498,7 +499,8 @@ local function MeasureKey(r, context, options)
     local t = context.target
     return table.concat({ tostring(t.map), t.c, t.wx, t.wy, context.faction, tostring(context.walkOnly),
         tostring(options.profile), tostring(options.style), tostring(options.walkLevel), graphEpoch,
-        tostring(t.z), tostring(context.z), tostring(context.level), context._liftOrigin or "-", signature }, ":")
+        tostring(t.z), tostring(context.z), tostring(context.level), context._liftOrigin or "-", signature,
+        context.nearProbe and "crossing" or "-" }, ":")
 end
 
 -- Physical-floor ownership stays with Polestar. A native unknown remains
@@ -675,9 +677,13 @@ local function WalkingStages(r, state)
     backend.counters.stages = backend.counters.stages + #state.stages
 end
 
+local function PositionMatches(point, x, y, z)
+    return math.abs(point.x - x) < .01 and math.abs(point.y - y) < .01
+        and (point.z == z or Finite(point.z) and Finite(z) and math.abs(point.z - z) < .01)
+end
+
 local function SamePosition(a, b)
-    return math.abs(a.x - b.x) < .01 and math.abs(a.y - b.y) < .01
-        and (a.z == b.z or Finite(a.z) and Finite(b.z) and math.abs(a.z - b.z) < .01)
+    return PositionMatches(a, b.x, b.y, b.z)
 end
 
 local function SameOrigin(a, b)
@@ -688,8 +694,7 @@ local function CostLookup(measure)
     return function(c, x, y, start, z)
         if c ~= measure.c then return nil end
         for i, point in ipairs(measure.points) do
-            if math.abs(point.x - x) < .01 and math.abs(point.y - y) < .01
-                and (point.z == z or Finite(point.z) and Finite(z) and math.abs(point.z - z) < .01)
+            if PositionMatches(point, x, y, z)
                 and not not point.start == not not start then
                 local cost = measure.costs[i]
                 if Finite(cost) and cost >= 0 then return cost, measure.yards[i], measure.checked end
@@ -700,11 +705,11 @@ local function CostLookup(measure)
 end
 
 local function CancelMeasure()
-    if pendingMeasure then
-        if pendingMeasure.job then pcall(pendingMeasure.path.Cancel, pendingMeasure.job) end
-        pendingMeasure = nil
-        backend.counters.cancelled = backend.counters.cancelled + 1
-    end
+    local request = pendingMeasure
+    if not request then return end
+    pendingMeasure = nil
+    if request.job then pcall(request.path.Cancel, request.job) end
+    backend.counters.cancelled = backend.counters.cancelled + 1
 end
 
 local function CancelDeferredMeasure(owner)
@@ -752,11 +757,28 @@ local function WatchFlightCosts(batch, flight)
     end
 end
 
+local function RememberMeasure(key, measure)
+    if not measures[key] then measureOrder[#measureOrder + 1] = key end
+    measures[key] = measure
+    if #measureOrder > 4 then measures[table.remove(measureOrder, 1)] = nil end
+end
+
+local function HasNearCrossing(context)
+    local probe = context and context.nearProbe
+    return probe and Finite(probe.yards) and probe.yards < NEAR_CROSSING_REACH
+end
+
+local function NearbyMeasurementMatches(point, x, y, z)
+    return point ~= nil and point.z == z and (point.x - x) ^ 2 + (point.y - y) ^ 2 < WALK_REPRICE_ORIGIN ^ 2
+end
+
 local function Measure(r, record, state, context, route)
     local path = Path(r)
     local t = context.target
+    local crossing = HasNearCrossing(context)
     if not path or type(path.FindMany) ~= "function" or context.c ~= t.c
-        or (context.wx - t.wx) ^ 2 + (context.wy - t.wy) ^ 2 < 400 ^ 2 then
+        or ((context.wx - t.wx) ^ 2 + (context.wy - t.wy) ^ 2 < NEAR_CROSSING_REACH ^ 2 and not crossing)
+        or (crossing and P.Call(path, "Available", t.c) == false) then
         if pendingMeasure and pendingMeasure.record == record then CancelMeasure() end
         CancelDeferredMeasure(record)
         return
@@ -765,10 +787,12 @@ local function Measure(r, record, state, context, route)
     local key = MeasureKey(r, context, options)
     if not key then return end
     state.measureKey = key
-    local flight = FlightLanding(route)
+    local flight = not crossing and FlightLanding(route) or nil
     if flight and flight.c ~= t.c then flight = nil end
     if pendingMeasure and pendingMeasure.path == path and pendingMeasure.key == key
         and pendingMeasure.record == record
+        and (not crossing or pendingMeasure.origin and
+            NearbyMeasurementMatches(pendingMeasure.origin, context.wx, context.wy, context.z))
         and (not flight or pendingMeasure.flight and SamePosition(flight, pendingMeasure.flight)) then
         pendingMeasure.state = state
         WatchFlightCosts(pendingMeasure, flight)
@@ -778,7 +802,7 @@ local function Measure(r, record, state, context, route)
     local pick, start = {}, nil
     for _, point in ipairs(context.places) do
         local distance = (point.wx - t.wx) ^ 2 + (point.wy - t.wy) ^ 2
-        if distance <= 3000 ^ 2 then
+        if distance <= 3000 ^ 2 and (not crossing or point.start) then
             pick[#pick + 1] = {
                 x = point.wx,
                 y = point.wy,
@@ -789,6 +813,7 @@ local function Measure(r, record, state, context, route)
             if point.start then
                 start = pick[#pick]
                 start.bound = true
+                if crossing then break end
             end
         end
     end
@@ -799,7 +824,7 @@ local function Measure(r, record, state, context, route)
     end
     local last = route and route[#route]
     local landing = last and last.kind == "walk" and last.from
-    if landing and landing.c == t.c and (landing.wx - t.wx) ^ 2 + (landing.wy - t.wy) ^ 2 <= 6000 ^ 2 then
+    if not crossing and landing and landing.c == t.c and (landing.wx - t.wx) ^ 2 + (landing.wy - t.wy) ^ 2 <= 6000 ^ 2 then
         local entry = { x = landing.wx, y = landing.wy, z = landing.z, first = true }
         local found
         for _, point in ipairs(pick) do
@@ -811,7 +836,14 @@ local function Measure(r, record, state, context, route)
         if not found then pick[#pick + 1] = entry end
     end
     if #pick == 0 then return end
+    local crossingOrigin = crossing and start or nil
+    if crossing and not crossingOrigin then return end
     local cached = measures[key]
+    if crossingOrigin and cached
+        and NearbyMeasurementMatches(cached.points[1], crossingOrigin.x, crossingOrigin.y, crossingOrigin.z) then
+        backend.counters.reused = backend.counters.reused + 1
+        return
+    end
     local startIndex, otherPriced, missingAnchor, missingChosen
     local previous = {}
     local followup
@@ -885,6 +917,7 @@ local function Measure(r, record, state, context, route)
         record = record,
         state = state,
         flight = flight,
+        origin = crossingOrigin,
         query = not followup and query or nil
     }
     WatchFlightCosts(token, flight)
@@ -916,16 +949,42 @@ local function Measure(r, record, state, context, route)
             NS.ScheduleActiveRouteRefresh("polestar_measurement_ready")
         end
     end
-    local ok, job = pcall(path.FindMany, t.c, { x = t.wx, y = t.wy, z = t.z, reach = t.z ~= nil and 10 or nil }, query,
-        function(costs, _, answer)
+    local goal = { x = t.wx, y = t.wy, z = t.z }
+    if not crossing and t.z ~= nil then goal.reach = 10 end
+    local ok, job = pcall(path.FindMany, t.c, goal, query,
+        function(costs, reason, answer)
             if pendingMeasure ~= token then
                 backend.counters.stale = backend.counters.stale + 1; return
             end
             pendingMeasure = nil
-            if Combat() or not Current(record, token.state) then
+            if not Current(record, token.state) then
+                backend.counters.stale = backend.counters.stale + 1; return
+            end
+            if Combat() then
+                if crossingOrigin then token.state.nearMeasureOwed = true end
                 backend.counters.stale = backend.counters.stale + 1; return
             end
             local report = type(answer) == "table" and answer or {}
+            if crossingOrigin then
+                -- The single reverse search prices a transfer from the sampled
+                -- player position. Keep the itinerary on a partial or unjoined path.
+                local cost = type(costs) == "table" and costs[1]
+                local yards = type(report.yards) == "table" and report.yards[1]
+                local valid = not reason and report.walkChecked == true and not (report.blockedReason or report.reached
+                        or report.capped or report.unjoined or report.pruned or report.dry)
+                    and Finite(cost) and cost >= 0 and Finite(yards) and yards >= 0
+                local copy = { c = t.c, points = { crossingOrigin }, costs = {}, yards = {}, checked = valid, retried = {} }
+                if valid then copy.costs[1], copy.yards[1] = cost, yards end
+                RememberMeasure(key, copy)
+                if valid then
+                    local c, x, y = P.Call(r.Compat, "GetPlayerWorldPosition")
+                    if c == t.c and Finite(x) and Finite(y)
+                        and PositionMatches(crossingOrigin, x, y, Floor(r, token.state, c, x, y)) then
+                        NS.ScheduleActiveRouteRefresh("polestar_measurement_ready")
+                    end
+                end
+                return
+            end
             if retriedLanding then
                 cached.retried[retriedLanding] = true
                 if type(costs) ~= "table" then return end
@@ -1008,11 +1067,9 @@ local function Measure(r, record, state, context, route)
                     end
                 end
             end
-            if not measures[key] then measureOrder[#measureOrder + 1] = key end
-            measures[key] = copy
-            if #measureOrder > 4 then measures[table.remove(measureOrder, 1)] = nil end
+            RememberMeasure(key, copy)
             NS.ScheduleActiveRouteRefresh("polestar_measurement_ready")
-        end, options, true, not followup and Partial or nil)
+        end, options, true, not crossing and not followup and Partial or nil)
     if pendingMeasure == token then
         if ok and job then
             token.job = job
@@ -1342,6 +1399,12 @@ local function PlanRoute(record, mapID, x, y, title)
         end
     end
     if context and backend.IsAvailable() and P.Call(r, "Get", "nav.travel") then
+        local t = context.target
+        if state.walking and context.c == t.c and not intent and not context._liftOrigin
+            and (context.z ~= nil or not context.floors or #context.floors <= 1)
+            and (context.wx - t.wx) ^ 2 + (context.wy - t.wy) ^ 2 < NEAR_CROSSING_REACH ^ 2 then
+            context.nearProbe = { reach = NEAR_CROSSING_REACH }
+        end
         local key = not combat and MeasureKey(r, context)
         state.measureKey = key
         local cached = key and measures[key]
@@ -1365,9 +1428,9 @@ local function PlanRoute(record, mapID, x, y, title)
             and Walking.OriginMatches(priced, context.c, context.wx, context.wy, context.z, originRadius or 25) then
             state.walkReprice = priced
         end
-        local measure = cached and CostLookup(cached)
+        local measure = cached and CostLookup(cached) or nil
         local batch = pendingMeasure
-        if batch and batch.record == record._routePlanAttempt.owner and batch.key == key and batch.partial then
+        if batch and batch.record == owner and batch.key == key and batch.partial then
             local partial, previousCosts = CostLookup(batch.partial), measure
             measure = function(...)
                 local cost, yards, checked = partial(...)
@@ -1409,6 +1472,7 @@ local function PlanRoute(record, mapID, x, y, title)
     if r then legs, failure = Translate(r, route, destination, intent, context and context.target, context) end
     if context and failure == "expired_flight_offer" then
         context.liveTaxi, state.taxiOfferKey = nil, nil
+        if context.nearProbe then context.nearProbe.yards = nil end
         local ok, result = pcall(r.Nav.PlanRoute, context)
         route = ok and type(result) == "table" and #result > 0 and result or nil
         legs = Translate(r, route, destination, intent, context.target)
@@ -1419,9 +1483,10 @@ local function PlanRoute(record, mapID, x, y, title)
     if type(legs) ~= "table" then return end
     local owner = record._routePlanAttempt.owner
     local retained = owner.backend == "polestar" and states[owner]
-    local liftOriginChanged = route and retained and retained.context and
-        retained.context._liftOrigin ~= context._liftOrigin
-    if retained and not liftOriginChanged and not record._routePlanAttempt.geometry and route and retained.walking == state.walking
+    local liftOriginChanged = route and context and retained and retained.context
+        and retained.context._liftOrigin ~= context._liftOrigin
+    if retained and context and route and not liftOriginChanged and not record._routePlanAttempt.geometry
+        and retained.walking == state.walking
         and retained.destination.mapID == mapID and retained.destination.x == x and retained.destination.y == y
         and retained.context and SameRemainingItinerary(owner, retained, legs) then
         state.refreshGeometry = record._coreResetLegOnNextPlan or retained.context._style ~= context._style
@@ -1475,6 +1540,16 @@ function backend.AllowsGuideFlight(record)
         and not P.Call(r.Engine, "EscortRunning")
 end
 
+local function MeasureAcceptedPlan(owner, state, plan)
+    state.nearMeasureOwed = nil
+    if not plan.walking or not plan.context then return end
+    if Combat() then
+        state.nearMeasureOwed = HasNearCrossing(plan.context)
+    elseif plan.route then
+        Measure(Runtime(), owner, state, plan.context, plan.route)
+    end
+end
+
 function backend.AdoptPlan(attempt, owner, result)
     owner._routeDestinationAreaState = attempt.record._routeDestinationAreaState
     local s = states[attempt.record]
@@ -1490,7 +1565,7 @@ function backend.AdoptPlan(attempt, owner, result)
             old.portal = s.portal
             old.graphEpoch, old.level = s.graphEpoch, s.level
             old.areaRefreshPending = nil
-            if s.route and s.walking and not Combat() then Measure(Runtime(), owner, old, s.context, s.route) end
+            MeasureAcceptedPlan(owner, old, s)
         end
         states[attempt.record] = nil
     else
@@ -1503,7 +1578,7 @@ function backend.AdoptPlan(attempt, owner, result)
                 s.intermediateWalk.leg, s.intermediateWalk.group = owner.currentLeg, nil
             end
             s.generation = owner._routeAcceptedPlanGeneration
-            if not Combat() and s.context and s.route and s.walking then Measure(Runtime(), owner, s, s.context, s.route) end
+            MeasureAcceptedPlan(owner, s, s)
         end
     end
     owner._routeBackendStateFingerprint = attempt.record._routeBackendStateFingerprint
@@ -2451,6 +2526,7 @@ function backend.Initialize()
                 ClearWalkBudget(state)
             end
         elseif event == "PLAYER_REGEN_DISABLED" then
+            if pendingMeasure and pendingMeasure.origin then pendingMeasure.state.nearMeasureOwed = true end
             CancelMeasure()
             CancelDeferredMeasure()
             for _, state in pairs(states) do
@@ -2460,8 +2536,15 @@ function backend.Initialize()
             end
         elseif event == "PLAYER_REGEN_ENABLED" then
             local record = NS.GetActiveAuthorityRecord and NS.GetActiveAuthorityRecord()
-            if record and record.backend == backend.id and NS.RequestRouteNavigationProgress then
-                NS.RequestRouteNavigationProgress(record, "polestar_combat_rearm")
+            if record and record.backend == backend.id then
+                local state = states[record]
+                if state and state.nearMeasureOwed then
+                    state.nearMeasureOwed = nil
+                    NS.ScheduleActiveRouteRefresh("polestar_crossing_combat_rearm")
+                end
+                if NS.RequestRouteNavigationProgress then
+                    NS.RequestRouteNavigationProgress(record, "polestar_combat_rearm")
+                end
             end
             return
         else

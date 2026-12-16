@@ -141,4 +141,42 @@ nav.RegisterTravelData({
 assert(hasFlight(plan(target)), "Intermediate walk fixture did not favor flying before repricing")
 assert(not hasFlight(plan(target, { walkLegs = { { start = true, c = 1, tx = 100, ty = 0, yards = 2000 } } })),
     "The native planner ignored a measured detour to the flight master")
+nav.RegisterTravelData({ build = "crossing" }, true)
+nav.RegisterCrossings({
+    complete = true,
+    zones = {
+        [1] = { name = "First", c = 1, top = -1000, bottom = 0, left = 1000, right = -1000 },
+        [2] = { name = "Second", c = 1, top = 0, bottom = 1000, left = 1000, right = -1000 },
+    },
+    crossings = { {
+        id = "far_pass",
+        a = { map = 1, c = 1, wx = -500, wy = 10 },
+        b = { map = 2, c = 1, wx = -500, wy = -10 },
+    } },
+})
+local across = { c = 1, wx = 0, wy = -60, map = 2, label = "Near border" }
+local start = { wy = 60, nearProbe = { reach = 400 } }
+local existing = assert(plan(across, start))
+assert(#existing == 3 and existing[2].crossing == "far_pass" and start.nearProbe.yards == 120,
+    "Native nearProbe no longer discovers a possible crossing while retaining the pass")
+start.walkCost = function(_, x, y, startPoint)
+    if x == 0 and y == 60 and startPoint then return 165, 165, true end
+end
+local measured = assert(plan(across, start))
+assert(#measured == 1 and measured[1].kind == "walk" and measured[1].to.wy == -60,
+    "Native planner did not consider the measured crossing")
+nav.RegisterCrossings({
+    chains = { {
+        id = "required_pass",
+        name = "Required passage",
+        open = "both",
+        nodes = {
+            { map = 1, c = 1, wx = -100, wy = 15,  z = 0 },
+            { map = 2, c = 1, wx = -100, wy = -15, z = 0 },
+        },
+    } }
+})
+start.z, start.nearProbe = 0, { reach = 400 }
+local required = assert(plan(across, start))
+assert(#required > 1 and start.nearProbe.yards == nil, "Nearby terrain costs bypassed an authored passage")
 print("Installed Polestar pure-planner contract passed")

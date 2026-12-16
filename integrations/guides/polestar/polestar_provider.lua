@@ -71,7 +71,7 @@ end
 local function ContentSignature(s, t)
     s.target = t
     local parts = { Source.Signature(s), s.rawCurrent, epoch, s.activeTab or 0,
-        s.destinationReason or "" }
+        s.destinationReason or "", tostring(s.resumeEarlier) }
     for _, step in ipairs(s.steps) do
         parts[#parts + 1] = tostring(step.index) .. (step.sticky and "s" or "")
         for _, item in ipairs(step.materialBagItems or EMPTY) do
@@ -512,7 +512,9 @@ local function Refresh()
     end
     local view = g and P.Call(e, "GetStepView", at, true)
     local along, nearby = P.Call(e, "GetAlong"), P.Call(e, "GetWhileHereList")
-    local wp = P.Call(e, "GetWaypoint")
+    local paused = P.Call(r, "PauseHides", "arrow") == true
+    local wp = not paused and P.Call(e, "GetWaypoint") or nil
+    local resumeEarlier = g ~= nil and at == 0 and P.Call(e, "EndedOpen") == true
     local work = wp
     if wp and wp.via then work = wp.work end
     local owner = g and type(wp) == "table" and wp.stepIndex and
@@ -540,6 +542,7 @@ local function Refresh()
     observation:Begin()
     observation:Push(r ~= nil); observation:Push(g and g.id); observation:Push(g and g.title)
     observation:Push(at); observation:Push(current); observation:Push(total)
+    observation:Push(paused); observation:Push(resumeEarlier)
     observation:Push(type(UnitLevel) == "function" and UnitLevel("player"))
     observation:Push(epoch); observation:Push(presentationRevision)
     observation:Push(quest); observation:Push(questionTitle); observation:Push(escort); observation:Push(escortNote)
@@ -589,7 +592,8 @@ local function Refresh()
         state = not r and "absent" or not g and "empty" or at == 0 and "complete" or "ready",
         steps = {},
         tabs = {},
-        destinationReason = "no_native_waypoint",
+        destinationReason = paused and "paused" or "no_native_waypoint",
+        resumeEarlier = resumeEarlier,
         done = done,
         count = count
     }
@@ -759,6 +763,7 @@ local function Evaluate()
     local intent = explicit
     explicit = false
     local changed = Refresh()
+    intent = intent and snapshot.destinationReason ~= "paused"
     if routeSchedule and (changed or intent) then
         routeSchedule("PolestarUpdated",
             intent and { explicit = true, allowProviderSwitch = true } or { presentationRefresh = true })
@@ -770,14 +775,16 @@ function API.Schedule(reason, intent)
     API.counters.received = API.counters.received + 1
     if reason == "WAYPOINT_CHANGED" then API.counters.waypoint = API.counters.waypoint + 1 end
     if reason == "guide_quest_dialog" then presentationRevision = presentationRevision + 1 end
-    explicit = explicit or intent
+    explicit = explicit or intent and P.Call(API.GetRuntime(), "PauseHides", "arrow") ~= true
     if not refreshQueue:Request() then API.counters.coalesced = API.counters.coalesced + 1 end
 end
 
 if QuestSelection then QuestSelection.Watch(API) end
 function API.Activate()
+    if P.Call(API.GetRuntime(), "PauseHides", "arrow") == true then return false end
     if NS.SelectGuideProvider then NS.SelectGuideProvider("polestar", "PolestarSelected") end
     API.Schedule("explicit", true)
+    return true
 end
 
 local function WireNativeTabs()
@@ -1060,7 +1067,8 @@ local function AimNearby(r, aim, index, entry, fromViewer)
     if not PublicNumber(map) or map <= 0 then return result, false end
     if IsBattleground(r, map) or IsBattleground(r, point.map) then return result, false end
 
-    if NS.IsRoutingEnabled() and not InCombatLockdown() and NS.SelectGuideProvider then
+    if NS.IsRoutingEnabled() and not InCombatLockdown() and NS.SelectGuideProvider
+        and P.Call(r, "PauseHides", "arrow") ~= true then
         -- The click takes precedence over any queued explicit refresh.
         explicit = false
         API.Schedule("nearby_aim")
@@ -1180,9 +1188,11 @@ local function Install()
         })
         for _, event in ipairs({ "GUIDE_CHANGED", "STEP_CHANGED", "STEP_UPDATED", "WAYPOINT_CHANGED", "TABS_CHANGED",
             "GUIDES_REGISTERED", "PACKS_CHANGED", "GUIDE_COMPLETED", "WHILE_HERE_CHANGED", "QUEST_TIMER",
+            "POLESTAR_PAUSED",
             "NAME_LEARNED", "NAMES_LOADED", "QUESTDB_LOADED", "PARTY_PROGRESS", "TIMED_PULL" }) do
             P.Call(r, "On", event, function()
                 if event == "GUIDE_CHANGED" then epoch = epoch + 1 end
+                if event == "POLESTAR_PAUSED" and P.Call(r, "PauseHides", "arrow") == true then explicit = false end
                 -- These helpers can change their text without changing a goal's
                 -- coordinates or scalar view fields (names, timers, party work).
                 if event == "NAME_LEARNED" or event == "NAMES_LOADED" or event == "QUESTDB_LOADED"
@@ -1288,10 +1298,11 @@ function API.Action(action, guideID, stepIndex, goalIndex, expectedEpoch, expect
     local r = API.GetRuntime()
     if not r then return false end
     if action == "active" then
-        API.Activate(); return true
+        return API.Activate()
     end
     local e, ui = r.Engine, r.UI
     local g = P.Call(e, "GetGuide")
+    if (action == "route" or action == "here") and P.Call(r, "PauseHides", "arrow") == true then return false end
     if InCombatLockdown() then
         if action ~= "route" or not g or g.id ~= guideID or expectedEpoch and epoch ~= expectedEpoch then return false end
         local waypoint = P.Call(e, "GetWaypoint")
@@ -1380,7 +1391,8 @@ NS.RegisterGuideTargetProvider("polestar", {
     getActivationToken = function() return (snapshot.id or "") .. ":" .. (snapshot.rawCurrent or 0) end,
     getFlightInstruction = function(owned)
         local r = API.GetRuntime()
-        if not r or snapshot.state ~= "ready" or not target or owned.guideStepIdentity ~= target.guideStepIdentity
+        if not r or P.Call(r, "PauseHides", "arrow") == true
+            or snapshot.state ~= "ready" or not target or owned.guideStepIdentity ~= target.guideStepIdentity
             or P.Call(r.Engine, "EscortRunning") or P.Call(r.Nav, "IsOverride") then
             return
         end
@@ -1408,7 +1420,10 @@ NS.RegisterGuideTargetProvider("polestar", {
             if leg.kind ~= "walk" or leg.crossing or leg.passes then return end
         end
     end,
-    extractTarget = function() return target, target == nil end,
+    extractTarget = function()
+        if P.Call(API.GetRuntime(), "PauseHides", "arrow") == true then return nil, true end
+        return target, target == nil
+    end,
     installHooks = function(schedule)
         routeSchedule = schedule; return Install()
     end,

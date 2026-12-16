@@ -359,4 +359,81 @@ assert(current().noDirect, "A verified unreachable walk was considered again at 
 plan(unreachable, .68)
 assert(not current().noDirect, "Unreachable evidence escaped its destination")
 
+do
+    local originX, floor, inCombat = 0, 20, false
+    local probe, done, calls, cancellations, refresh = true, nil, 0, 0, nil
+    local close = { navigationHeight = 28, navigationContinent = 1 }
+    local function closePlan()
+        NS.record = close
+        backend.PlanRoute(close, 1, .12, 0, "Nearby zone")
+    end
+    r.Compat.GetPlayerWorldPosition = function() return 1, originX, 0 end
+    r.Compat.GetPlayerUnitPosition = function() return originX, 0, floor, 1 end
+    InCombatLockdown = function() return inCombat end
+    NS.ScheduleActiveRouteRefresh = function(reason)
+        assert(not refresh, "More than one near-crossing refresh was scheduled")
+        refresh = reason
+    end
+    Polestar_NavEngine.FindMany = function(_, goal, pick, callback, options, reverse, partial)
+        assert(#pick == 1 and pick[1].start and pick[1].bound and pick[1].x == originX and pick[1].z == floor)
+        assert(goal.z == 28 and not goal.reach and reverse and not partial, "Near crossing used an approximate price")
+        assert(options.walkLevel and options.style == "roads")
+        calls, done = calls + 1, callback
+        return {}
+    end
+    Polestar_NavEngine.Cancel = function()
+        cancellations = cancellations + 1
+        done({ 145 }, nil, { yards = { 150 }, walkChecked = true })
+    end
+    r.Nav.PlanRoute = function(value)
+        context = value
+        local source = { c = 1, wx = value.wx, wy = value.wy, z = value.z, map = 1 }
+        value.places[1] = { wx = source.wx, wy = source.wy, z = source.z, start = true }
+        value.places[2] = { wx = 350, wy = 0, z = 28 }
+        if probe then value.nearProbe.yards = 120 end
+        local cost = value.walkCost and value.walkCost(1, source.wx, source.wy, true, source.z)
+        if cost then return { { kind = "walk", from = source, to = value.target } } end
+        local gate = { c = 1, wx = 350, wy = 0, map = 1 }
+        return {
+            { kind = "walk", from = source, to = gate },
+            { kind = "walk", from = gate,   to = value.target, crossing = "far_pass", handmade = true }
+        }
+    end
+    probe = false; closePlan()
+    assert(calls == 0 and #close.legs == 2, "Ordinary nearby routing started an extra search")
+    probe = true
+    Polestar_NavEngine.Available = function() return false end
+    closePlan()
+    assert(calls == 0, "A near crossing searched a continent without walking data")
+    Polestar_NavEngine.Available = function() return true end
+    closePlan(); closePlan()
+    assert(calls == 1 and #close.legs == 2 and not refresh)
+    done({ 145 }, nil, { yards = { 150 }, walkChecked = true, reached = {} })
+    for _ = 1, 5 do closePlan() end
+    assert(calls == 1 and #close.legs == 2 and not refresh, "An incomplete search changed the route or kept retrying")
+    originX = 30; closePlan()
+    local oldDone = assert(done)
+    inCombat = true; f.sendFrameEvent("PLAYER_REGEN_DISABLED"); closePlan()
+    oldDone({ 145 }, nil, { yards = { 150 }, walkChecked = true })
+    assert(calls == 2 and cancellations == 1 and #close.legs == 2 and not refresh)
+    inCombat = false; f.sendFrameEvent("PLAYER_REGEN_ENABLED")
+    assert(refresh == "polestar_crossing_combat_rearm")
+    refresh = nil; closePlan()
+    assert(calls == 3 and #close.legs == 2)
+    floor = 25
+    done({ 145 }, nil, { yards = { 150 }, walkChecked = true })
+    assert(not refresh, "A result from the previous floor requested a refresh")
+    closePlan()
+    assert(calls == 4 and #close.legs == 2)
+    done({ 140 }, nil, { yards = { 148 }, walkChecked = true })
+    assert(refresh == "polestar_measurement_ready" and #close.legs == 2,
+        "Verified path bypassed the planner or never requested a refresh")
+    refresh = nil; closePlan(); closePlan()
+    assert(calls == 4 and #close.legs == 1 and not refresh)
+    assert(prices()(1, 30, 0, true, 25) == 140 and not prices()(1, 30, 0, true, 20),
+        "The verified price escaped its origin floor")
+    f.sendFrameEvent("PLAYER_REGEN_DISABLED")
+    f.sendFrameEvent("PLAYER_REGEN_ENABLED")
+    assert(not refresh, "A completed crossing still requested a post-combat refresh")
+end
 print("Polestar sparse measurements, verified refusals, policy/floor/origin invalidation and bounded reuse passed")

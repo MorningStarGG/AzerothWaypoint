@@ -157,6 +157,20 @@ local function AddNativeChoices(root, resolve, alreadyShown)
     end
 end
 
+local RESUME_DETAIL =
+"This can clear manual check-offs and skips from your last quest progress onward. Completed quests stay completed."
+
+local function ResumeEarlierLabel(s)
+    if s.state ~= "complete" or not s.resumeEarlier then return end
+    local r = API.GetRuntime()
+    return (r and r.L and r.L["Resume earlier steps"]) or "Resume earlier steps"
+end
+
+local function ResumeEarlier(s)
+    local r = CurrentMenuOwner(s)
+    if r and P.Call(r.Engine, "EndedOpen") == true then P.Call(r.Engine, "ResetProgress") end
+end
+
 local function CompletionChoice(s)
     if s.state ~= "complete" then return end
     local r = CurrentMenuOwner(s)
@@ -219,12 +233,19 @@ local function Menu(anchor, titleOnly, step)
         end
         local completionLabel
         if s.state == "complete" then
+            local resume = ResumeEarlierLabel(s)
+            if resume then
+                local item = root:CreateButton(resume, function() ResumeEarlier(s) end)
+                if item.SetTooltip then
+                    item:SetTooltip(function(tooltip) tooltip:AddLine(RESUME_DETAIL, 1, 1, 1, true) end)
+                end
+            end
             local label, _, id = CompletionChoice(s)
             completionLabel = label
             if label then
                 root:CreateButton(label, function()
                     local now, run, key = CompletionChoice(s)
-                    if now == label and key == id then run() end
+                    if run and now == label and key == id then run() end
                 end)
             end
         end
@@ -361,17 +382,19 @@ local function Layout(self)
         Controls.SetBlockHeaderText(block, s.state == "loading" and "Polestar (loading guide...)"
             or s.state == "complete" and "Polestar (guide complete)" or "Polestar (no guide selected)")
         Controls.SetStepCheckbox(block, block.HeaderText, nil)
+        local resume = ResumeEarlierLabel(s)
         local label, _, choiceID = CompletionChoice(s)
         local line = Render.AddObjective(block, 1,
-            { text = label or "Click here to select a guide.", kind = "goal", action = "note", fullHeight = true })
+            { text = resume or label or "Click here to select a guide.", kind = "goal", action = "note", fullHeight = true })
         if line then
-            Render.WireTipTooltip(line, nil, nil)
-            line:EnableMouse(true)
-            line:SetScript("OnMouseUp", function()
+            Render.WireTipTooltip(line, resume, resume and { { text = RESUME_DETAIL, kind = "tip" } })
+            local function selectCompletion()
+                if resume then return ResumeEarlier(s) end
                 if not label then return Run("chooser") end
                 local now, action, id = CompletionChoice(s)
-                if now == label and id == choiceID then action() end
-            end)
+                if action and now == label and id == choiceID then action() end
+            end
+            Common.Actions.BindRowMenu(line, function(anchor) Menu(anchor) end, selectCompletion)
         end
         block.height = math.max(block.height or 0, 42)
         self:LayoutBlock(block); self.hasContents = true; return
