@@ -181,27 +181,32 @@ local function ObjectiveContext(id, objective, index, pinType, targetID)
     return context
 end
 
+local function ReadPinContext(frame)
+    local d = frame.data
+    if type(d) ~= "table" or type(d.QuestData) ~= "table" or not ID(d.Id) or d.QuestData.Id ~= d.Id then return end
+    local objective = d.ObjectiveData
+    if d.Type ~= "available" and d.Type ~= "complete" and (objective or d.ObjectiveIndex ~= nil) then
+        return ObjectiveContext(d.Id, objective, d.ObjectiveIndex, d.Type, d.ObjectiveTargetId)
+    end
+    local starterKind = d.Type == "available" and starterKinds[d.StarterType] or nil
+    local starterName = starterKind and NS.Internal.QuestData.Name(d.Name) or nil
+    if starterName and starterName:find("MissingName (", 1, true) == 1 then starterName = nil end
+    return {
+        questID = d.Id,
+        action = d.Type == "available" and "accept" or d.Type == "complete" and "turnin" or nil,
+        starterKind = starterName and starterKind or nil,
+        starterName = starterName
+    }
+end
+
 local function PinContext(map, x, y)
     if type(GetMouseFoci) ~= "function" then return end
     for _, frame in ipairs(GetMouseFoci()) do
         ---@cast frame any
-        local d = frame.data
-        if type(d) == "table" and type(d.QuestData) == "table" and ID(d.Id) and d.QuestData.Id == d.Id
-            and frame.UiMapID == map and type(frame.x) == "number" and type(frame.y) == "number"
+        if frame.UiMapID == map and type(frame.x) == "number" and type(frame.y) == "number"
             and math.abs(frame.x / 100 - x) < 0.000001 and math.abs(frame.y / 100 - y) < 0.000001 then
-            local objective = d.ObjectiveData
-            if d.Type ~= "available" and d.Type ~= "complete" and (objective or d.ObjectiveIndex ~= nil) then
-                return ObjectiveContext(d.Id, objective, d.ObjectiveIndex, d.Type, d.ObjectiveTargetId)
-            end
-            local starterKind = d.Type == "available" and starterKinds[d.StarterType] or nil
-            local starterName = starterKind and NS.Internal.QuestData.Name(d.Name) or nil
-            if starterName and starterName:find("MissingName (", 1, true) == 1 then starterName = nil end
-            return {
-                questID = d.Id,
-                action = d.Type == "available" and "accept" or d.Type == "complete" and "turnin" or nil,
-                starterKind = starterName and starterKind or nil,
-                starterName = starterName
-            }
+            local context = ReadPinContext(frame)
+            if context then return context end
         end
     end
 end
@@ -233,6 +238,10 @@ NS.RegisterExternalWaypointSource("questie", {
     resolveMetadata = function(map, x, y)
         if not Questie() then return false end
         if questContext ~= nil then
+            if questContext and questContext.pinMap then
+                return questContext.pinMap == map and questContext.pinX == x and questContext.pinY == y and questContext or
+                false
+            end
             if questContext and questContext.objective then return TrackerObjectiveContext(questContext) end
             return questContext
         end
@@ -241,7 +250,7 @@ NS.RegisterExternalWaypointSource("questie", {
 })
 
 -- ============================================================
--- Tracker and Journey TomTom actions
+-- Map, tracker and Journey TomTom actions
 -- ============================================================
 
 local function FinishClick(previous, ok, ...)
@@ -258,6 +267,26 @@ end
 
 local function BindAction(context, callback)
     return function(...) return WithContext(context, callback, ...) end
+end
+
+local function InstallPinActions()
+    local frames = Data.GetLoadedModule("QuestieFrame")
+    local scripts = frames and frames.private
+    if type(scripts) ~= "table" or type(scripts.OnClick) ~= "function" or hooked[scripts] then return end
+    local original = scripts.OnClick
+    -- Questie's pool binds this handler when creating each icon. Patrol clicks
+    -- call it with the path's owner while the cursor is still over the canvas.
+    scripts.OnClick = function(frame, button, ...)
+        if not IsControlKeyDown() then return original(frame, button, ...) end
+        local map, x, y = frame.UiMapID, frame.x, frame.y
+        if not ID(map) or type(x) ~= "number" or type(y) ~= "number" then
+            return original(frame, button, ...)
+        end
+        local context = ReadPinContext(frame)
+        if context then context.pinMap, context.pinX, context.pinY = map, x / 100, y / 100 end
+        return WithContext(context or false, original, frame, button, ...)
+    end
+    hooked[scripts] = true
 end
 
 local function InstallTrackerActions()
@@ -314,6 +343,7 @@ end
 
 local Request = NS.Internal.QuestData.RequestRefresh
 local function Install()
+    InstallPinActions()
     local q = rawget(_G, "Questie")
     local api = q and q.API
     if api and not hooked[api] then
@@ -351,6 +381,8 @@ local function Install()
     end
 end
 if not onForever then return end
+-- Install before Questie's login work allocates the icon pool.
+InstallPinActions()
 local watcher = CreateFrame("Frame")
 watcher:RegisterEvent("ADDON_LOADED"); watcher:RegisterEvent("PLAYER_LOGIN")
 watcher:SetScript("OnEvent", function(_, event, addon)

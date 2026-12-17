@@ -18,6 +18,20 @@ local npc = {
     spawns = { [areaID] = { { 25, 50 }, { 60, 67 } } }
 }
 local object = { id = 52, name = "Supply Crate", spawns = { [areaID] = { { 33, 41 } } } }
+local controlDown, shiftDown = true, false
+local pinScripts = {}
+local pinCallbacks = {
+    _QuestieFrame = pinScripts,
+    WaypointHover = {},
+    WorldMapFrame = { IsShown = function() return true end },
+    IsModifierKeyDown = function() return controlDown or shiftDown end,
+    IsControlKeyDown = function() return controlDown end,
+    IsShiftKeyDown = function() return shiftDown end,
+    ChatEdit_GetActiveWindow = function() end,
+}
+loadMethod("forever", "Questie/Modules/FramePool/QuestieFrame.lua", "_QuestieFrame.OnClick", pinCallbacks)
+loadMethod("forever", "Questie/Modules/Map/Waypoints/WaypointHover.lua", "WaypointHover.Click", pinCallbacks)
+local nativePinClick = pinScripts.OnClick
 local display = { enrichment = quest, Objectives = {} }
 local objectives = { { text = "Wolves slain: 1/6" }, { text = "Hides collected: 2/4" } }
 local function Noop() end
@@ -27,6 +41,7 @@ local function Position() return { 25, 50 }, areaID, npc.name end
 local function OpenMap() mapClicks = mapClicks + 1 end
 local validObjectives = {}
 local modules = {
+    QuestieFrame = { private = pinScripts },
     l10n = function(text) return text end,
     JourneyIcon = { ARROW = "arrow", HIDDEN = "hidden", MAP = "map", Set = Noop },
     JourneyQuestCategories = {
@@ -65,9 +80,12 @@ local modules = {
     JourneyLinks = { Link = function(row) return row end, GetQuestSteps = function() return {}, {} end, GetItemSteps = Empty },
     JourneyNameColors = { Npc = function(_, name) return name end, Object = tostring },
     ManualNotes = { GetMap = function() return mapID end, IsShown = Noop, OpenMap = OpenMap, Show = OpenMap },
-    ZoneDB = { GetUiMapIdByAreaId = function(_, area)
-        assert(area == areaID); return mapID
-    end, GetZoneName = tostring },
+    ZoneDB = {
+        GetUiMapIdByAreaId = function(_, area)
+            assert(area == areaID); return mapID
+        end,
+        GetZoneName = tostring
+    },
     DistanceUtils = { GetNearestObjective = Position, GetNearestSpawnForQuest = Position },
     TrackerUtils = { IsTomTomAvailable = function() return true end },
     TrackerData = { GetQuest = function(id) return id == quest.Id and display or nil end },
@@ -106,7 +124,8 @@ TomTom = {
         published = published + 1
         uid[1], uid[2], uid[3], uid.title, uid.from = map, x, y, opts.title, opts.from
         return uid
-    end
+    end,
+    RemoveWaypoint = Noop,
 }
 for _, method in ipairs({ "TrackerUtils:SetTomTomTarget", "TrackerUtils.SetQuestTomTomTarget" }) do
     loadMethod("forever", "Questie/Modules/Tracker/TrackerUtils.lua", method, modules)
@@ -121,10 +140,13 @@ assert(loadfile("core/quest_data.lua"))()
 assert(loadfile("core/quest_text.lua"))()
 assert(loadfile("integrations/external_waypoint_sources.lua"))()
 assert(loadfile("integrations/questie.lua"))()
+local boundPinClick = assert(pinScripts.OnClick)
+assert(boundPinClick ~= nativePinClick, "Questie icons allocated before login would miss the click context")
 assert(loadfile("bridge/routing/carrier_tomtom.lua"))()
 NS.InstallExternalTomTomHooks()
 f.event("ADDON_LOADED", "AzerothWaypoint")
 f.drain()
+assert(pinScripts.OnClick == boundPinClick, "Questie's icon script was wrapped twice")
 local function Follow(callback)
     local count = published
     callback()
@@ -239,4 +261,65 @@ assert(not ok and reason:find("native click failed", 1, true))
 GetMouseFoci = Empty
 local generic = Follow(function() modules.TrackerUtils:SetTomTomTarget(npc.name, areaID, 25, 50) end)
 assert(generic.manualQuestID == nil, "A failed click leaked its quest into the next waypoint")
-print("Installed Questie Journey and tracker callbacks, TomTom handoff, selected objectives and queue identity passed")
+
+-- The native icon factory binds OnClick once. A patrol forwards through that
+-- same script, and a pooled icon can represent a different objective later.
+IsControlKeyDown = pinCallbacks.IsControlKeyDown
+local pin = {
+    UiMapID = mapID,
+    x = 25,
+    y = 50,
+    data = {
+        Id = 10,
+        Type = "monster",
+        QuestData = quest,
+        Name = npc.name,
+        ObjectiveIndex = 1,
+        ObjectiveData = { questId = 10, Type = "monster", Id = npc.id }
+    },
+    GetScript = function(_, event)
+        assert(event == "OnClick"); return boundPinClick
+    end,
+}
+local function ClickPatrol()
+    Questie.db.char._tom_waypoint = nil
+    pinCallbacks.WaypointHover.Click("LeftButton")
+end
+Questie.db.char._tom_waypoint = nil
+GetMouseFoci = function() return { pin } end
+local direct = Follow(function() boundPinClick(pin, "LeftButton") end)
+assert(direct.manualQuestID == 10 and direct.questContext.objectiveIndex == 1)
+pinCallbacks.hoveredOn, pinCallbacks.hovered = "map", { owner = pin, data = pin.data }
+GetMouseFoci = function() return { pinCallbacks.WorldMapFrame } end
+local patrol = Follow(ClickPatrol)
+assert(patrol.manualQuestID == direct.manualQuestID and patrol.x == direct.x and patrol.y == direct.y)
+assert(patrol.questContext.objectiveIndex == 1 and patrol.questContext.entityID == npc.id
+    and patrol.questContext.objectiveType == "monster" and patrol.questContext.selection == "objective")
+
+-- A recycled icon must be rejected for the old patrol and read at the moment
+-- it is clicked for the new one. The native toggle still clears the waypoint.
+pin.data = { Id = 11, Type = "monster", QuestData = { Id = 11 }, Name = npc.name, ObjectiveIndex = 2 }
+count = published
+ClickPatrol()
+assert(published == count, "Reused icon accepted a stale patrol click")
+pinCallbacks.hovered.data = pin.data
+local recycled = Follow(ClickPatrol)
+assert(recycled.manualQuestID == 11 and recycled.questContext.objectiveIndex == 2)
+pinCallbacks.WaypointHover.Click("LeftButton")
+assert(published == count + 1 and Questie.db.char._tom_waypoint == false, "Native waypoint toggle changed")
+
+-- Non-quest icons must clear the previous handoff's metadata even on a reused
+-- TomTom UID, including when some other quest icon is under the pointer.
+GetMouseFoci = function()
+    return { { UiMapID = mapID, x = 25, y = 50, data = { Id = 10, QuestData = quest } } }
+end
+pin.data = { Type = "manual", Name = npc.name }
+pinCallbacks.hovered.data = pin.data
+assert(Follow(ClickPatrol).manualQuestID == nil and NS.GetExternalWaypointMetadata(uid) == nil)
+-- The click context expires before the next waypoint publisher runs.
+GetMouseFoci = Empty
+assert(Follow(function() modules.TrackerUtils:SetTomTomTarget(npc.name, areaID, 60, 67) end).manualQuestID == nil)
+count, controlDown, shiftDown = published, false, false
+ClickPatrol()
+assert(published == count, "Plain map click published a waypoint")
+print("Installed Questie Journey, tracker and patrol clicks preserve their TomTom handoff and queue identity")
