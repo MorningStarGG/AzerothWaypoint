@@ -48,6 +48,8 @@ function Frame:GetHeight()
     return self.height or 0
 end
 
+function Frame:GetSize() return self:GetWidth(), self:GetHeight() end
+
 function Frame:SetPoint(...) self.points[#self.points + 1] = { ... } end
 
 function Frame:ClearAllPoints() self.points = {} end
@@ -894,7 +896,79 @@ if file then
         return code
     end
     local sections = ReadNativeFile("Sections")
-    local sectionHeight = 90
+    local kept = ReadNativeFile("Kept")
+    local sectionHeight = 110
+    local popupQuestID, popupOpen = 12345, false
+    local popupRow, popupBlock = create("Frame", nil, quest), create("Button", nil, UIParent)
+    popupBlock.questID = popupQuestID
+    function popupRow:GetTop()
+        return scroll:GetVerticalScroll() + quest.points[1][5] - self.listY
+    end
+
+    function scroll:GetTop() return 0 end
+
+    function scroll:GetBottom() return -self:GetHeight() end
+
+    -- Run Ellesmere's pop-up layout and click placement with a simulated quest,
+    -- row pool and Blizzard block. Other native sections keep their fixtures.
+    environment._G = {
+        EUI_CustomQuestTracker = root,
+        QuestObjectiveTracker = { usedBlocks = { AutoQuestPopUpBlockTemplate = { popupBlock } } },
+    }
+    environment.POPUP_TEMPLATE = "AutoQuestPopUpBlockTemplate"
+    environment.IsSecret = noop
+    environment.keptShown = true
+    environment.popRows = {}
+    environment.GetNumAutoQuestPopUps = function() return popupOpen and 1 or 0 end
+    environment.GetAutoQuestPopUp = function() return popupQuestID, "COMPLETE" end
+    environment.Listed = function(id) return id == popupQuestID end
+    environment.C_QuestLog.GetTitleForQuestID = function() return "A quest to turn in" end
+    environment.C_QuestLog.IsQuestTask = function() return false end
+    EllesmereUIQuestTracker.GetTitleRGB = function() return 1, 1, 1 end
+    EllesmereUIQuestTracker.PopupRow = function(id) return environment.popRows[id] end
+    EllesmereUIQuestTracker.KeptMouse = function(block, enabled) block.mouseEnabled = enabled end
+    local popupSpan = 36
+    popupRow.text = { SetTextColor = noop }
+    environment.R = {
+        Title = function(_, _, _, _, y)
+            popupRow.listY = y
+            return popupRow, y + 18, 1
+        end
+    }
+    environment.PopLine = function(_, _, y) return y + 18 end
+    environment.Close = function(_, y) return y end
+    environment.Mark = function(row)
+        row.spanW, row.spanH = 180, popupSpan
+    end
+    environment.NoClick = noop
+    environment.scroll = scroll
+    EllesmereUIQuestTracker.CustomRows = {
+        Mark = function() return 1, held:IsVisible() and 1 or 0 end,
+        InView = LoadNative("return " .. assert(source:match("InView = (function%(l%).-\n    end),")),
+            "installed Ellesmere row clipping"),
+    }
+    environment.PlaceAllPopups = LoadNative(
+        assert(kept:match("(local function PlacedAt%(.-local function PlaceAllPopups%(.-\nend)"))
+        .. "\nreturn PlaceAllPopups", "installed Ellesmere pop-up click placement")
+    local popupRefreshPending
+    function EllesmereUIQuestTracker.KeptPopupsDirty()
+        if popupRefreshPending then return end
+        popupRefreshPending = true
+        C_Timer.After(0, function()
+            popupRefreshPending = nil
+            environment.PlaceAllPopups()
+        end)
+    end
+
+    EllesmereUIQuestTracker.KeptDirty = EllesmereUIQuestTracker.KeptPopupsDirty
+    environment.Popups = LoadNative(assert(sections:match("(local function Popups%(.-\nend)"))
+        .. "\nreturn Popups", "installed Ellesmere pop-up rows")
+    local scrollTo = LoadNative(assert(source:match("(local function ScrollTo%(.-\nend)"))
+        .. "\nreturn ScrollTo", "installed Ellesmere scroll callback")
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+        scrollTo(self:GetVerticalScroll() - delta * 40)
+    end)
+
     environment.listed = {}
     environment.Run = function(draw, y) return draw(y) end
     environment.Achievements = function(y)
@@ -918,10 +992,39 @@ if file then
     expect(quest.points[1][5] == -306 and scroll:GetScrollChild():GetHeight() == 306 + sectionHeight,
         "Retail sections did not share scrolling below the guide")
 
-    local kept = ReadNativeFile("Kept")
+    local baseRange, guideUpdates = custom.GetScrollRange(scroll), a.updates
+    local originalOffset = scroll:GetVerticalScroll()
+    local guideInset = -quest.points[1][5]
+    popupOpen = true
+    render(); flush()
+    expect(EllesmereUIQuestTracker.PopupRow(popupQuestID) == popupRow
+        and quest.points[1][5] == -guideInset
+        and custom.GetScrollRange(scroll) == baseRange + popupRow.listY + popupSpan
+        and scroll:GetVerticalScroll() == originalOffset,
+        "Retail pop-up did not contribute to the native scroll range under the guide")
+    expect(popupBlock.mouseEnabled == false, "Pop-up outside the viewport caught clicks")
+
+    local popupTop = guideInset + popupRow.listY
+    local visibleOffset = popupTop + popupSpan - scroll:GetHeight() + 20
+    custom.SetScrollOffset(scroll, visibleOffset); flush()
+    local _, popupAnchor = popupBlock:GetPoint(1)
+    expect(popupBlock.mouseEnabled and popupAnchor == popupRow,
+        "Scrolling to the pop-up did not align and enable its Blizzard click target")
+    scroll:GetScript("OnMouseWheel")(scroll, 1); flush()
+    expect(not popupBlock.mouseEnabled, "Scrolling the pop-up out of view left its click target enabled")
+    scroll:GetScript("OnMouseWheel")(scroll, -1); flush()
+    expect(popupBlock.mouseEnabled, "Scrolling back to the pop-up did not restore its click target")
+    custom.SetScrollOffset(scroll, custom.GetScrollRange(scroll)); flush()
+    expect(not popupBlock.mouseEnabled, "A partly clipped pop-up caught clicks")
+    popupOpen = false
+    render(); flush()
+    expect(not EllesmereUIQuestTracker.PopupRow(popupQuestID) and not popupBlock.mouseEnabled
+        and custom.GetScrollRange(scroll) == baseRange and scroll:GetVerticalScroll() == baseRange,
+        "Removing the pop-up left its click target or scroll space behind")
+    expect(a.updates == guideUpdates, "Changing native pop-up rows rebuilt the guide")
+
     local push = 0
     local deferred, refreshKeptFrames
-    environment._G = { EUI_CustomQuestTracker = root }
     environment.sweep = {}
     environment.Measure = noop
     environment.Dock = function() return false end
@@ -933,13 +1036,9 @@ if file then
     EllesmereUI.EditModeOpen = function() return false end
     local follow = assert(kept:match("(local function Follow%(%)%s*.-\nend)"))
     environment.Follow = LoadNative(follow .. "\nreturn Follow", "installed Ellesmere preset layout")
-    environment.GetNumAutoQuestPopUps = function() return push > 0 and 1 or 0 end
-    environment.popupEvents = false
-    environment.evt = { RegisterEvent = noop, UnregisterEvent = noop }
     environment.MarkDirty = function() C_Timer.After(0, refreshKeptFrames) end
     environment.ns = { CombatQueue = { Defer = function(_, callback) deferred = callback end } }
     EllesmereUI.IsUnlockAnchored = function() return false end
-    EllesmereUIQuestTracker.CustomRows = { Mark = function() return 1, held:IsVisible() and 1 or 0 end }
     refreshKeptFrames = LoadNative("return function()\n"
         .. assert(kept:match("local function Flush%(%)%s*(.-)\nend"), "Installed kept-frame layout changed")
         .. "\nend", "installed Ellesmere kept-frame layout")

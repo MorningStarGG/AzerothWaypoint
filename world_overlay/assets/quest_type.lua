@@ -1,7 +1,9 @@
 local NS = _G.AzerothWaypointNS
 local M = NS.Internal.WorldOverlay
+local QuestData = NS.Internal.QuestData
 
 local QuestClassification = Enum.QuestClassification or {}
+local QuestFrequency = Enum.QuestFrequency or {}
 local QuestTag = Enum.QuestTag or {}
 local QuestTagType = Enum.QuestTagType or {}
 local questTypeDetailsCache = M.questTypeDetailsCache
@@ -259,6 +261,23 @@ end
 -- Quest type resolution
 -- ============================================================
 
+local function GetQuestLogFrequencyType(questID)
+    if not (C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetInfo) then return end
+
+    local ok, logIndex = pcall(C_QuestLog.GetLogIndexForQuestID, questID)
+    local index = ok and QuestData.ID(logIndex)
+    if not index then return end
+
+    local read, logInfo = pcall(C_QuestLog.GetInfo, index)
+    local info = read and QuestData.Public(logInfo)
+    if type(info) ~= "table" or QuestData.ID(info.questID) ~= questID then return end
+
+    local frequency = QuestData.Public(info.frequency)
+    if type(frequency) ~= "number" then return end
+    if frequency == QuestFrequency.Daily then return "Daily" end
+    if frequency == QuestFrequency.Weekly then return "Weekly" end
+end
+
 local function ResolveQuestTypeDetails(questID)
     if type(questID) ~= "number" then
         return nil
@@ -367,9 +386,15 @@ local function ResolveQuestTypeDetails(questID)
         elseif IsEnumValue(QuestClassification, classification, "Recurring", QUEST_CLASSIFICATION_FALLBACKS) then
             typeKey = "Recurring"
             typeSource = "blizzard-classification"
-        elseif isRepeatable then
-            typeKey = "Repeatable"
-            typeSource = "blizzard-repeatable"
+        else
+            local frequencyType = GetQuestLogFrequencyType(questID)
+            if frequencyType then
+                typeKey = frequencyType
+                typeSource = "blizzard-quest-log-frequency"
+            elseif isRepeatable then
+                typeKey = "Repeatable"
+                typeSource = "blizzard-repeatable"
+            end
         end
     end
 
