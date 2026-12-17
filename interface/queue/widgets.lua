@@ -300,7 +300,7 @@ function M.CreateRowDeleteButton(row, label, onClick)
     return button
 end
 
-function M.ReflowFooterButtons(viewMode, selectedQueue, queueType)
+function M.ReflowFooterButtons(isDetail, isManual)
     if not ui.content then
         return 0
     end
@@ -314,8 +314,8 @@ function M.ReflowFooterButtons(viewMode, selectedQueue, queueType)
         end
     end
 
-    if viewMode == "detail" and type(selectedQueue) == "table" then
-        if queueType == "manual" then
+    if isDetail then
+        if isManual then
             addButton(ui.content.useButton, 96)
         end
         addButton(ui.content.clearButton, 60)

@@ -46,6 +46,27 @@ end
 -- List rows and bulk selection
 -- ============================================================
 
+function M.ReflowListPage()
+    local content = ui.content
+    content.listChild:SetWidth(M.GetScrollContentWidth(content.listScroll, 1))
+    local totalHeight = 0
+    for index = 1, content.listRowCount do
+        local row = content.rows[index]
+        -- Measure after the row's final font and horizontal anchors are set.
+        local height = math.max(ui.rowHeight, row.text:GetStringHeight() + 6)
+        row:SetHeight(height)
+        totalHeight = totalHeight + height + (index > 1 and 2 or 0)
+    end
+    local empty = content.emptyText
+    if empty:IsShown() then
+        empty:ClearAllPoints()
+        empty:SetPoint("TOPLEFT", content.listChild, "TOPLEFT", 4, -totalHeight - 8)
+        empty:SetPoint("RIGHT", content.listChild, "RIGHT", -4, 0)
+        totalHeight = totalHeight + 8 + empty:GetStringHeight()
+    end
+    content.listChild:SetHeight(math.max(1, totalHeight))
+end
+
 function M.RenderListPage(snapshot, rows, selectedKey)
     if not ui.content then
         return
@@ -53,13 +74,10 @@ function M.RenderListPage(snapshot, rows, selectedKey)
 
     rows = rows or {}
     local queueCount = M.CountQueues(rows)
-    local listWidth = M.GetScrollContentWidth(ui.content.listScroll, 1)
-    ui.content.listChild:SetWidth(listWidth)
 
     ui.content.emptyText:SetShown(queueCount == 0)
     ui.content.emptyText:SetText(queueCount == 0 and "No queues available." or "")
 
-    local totalHeight = 0
     for index = 1, #rows do
         local row = ui.content.rows[index]
         if not row then
@@ -188,22 +206,12 @@ function M.RenderListPage(snapshot, rows, selectedKey)
                 row.text:SetPoint("RIGHT", row, "RIGHT", bulkSelectable and -28 or -26, 0)
             end
         end
-        -- The text's final font and horizontal anchors own its natural height.
-        -- Fixed row strides let wrapped queue names overlap adjacent sections.
-        row:SetHeight(math.max(ui.rowHeight, row.text:GetStringHeight() + 6))
-        totalHeight = totalHeight + row:GetHeight() + (index > 1 and 2 or 0)
     end
 
     for index = #rows + 1, #ui.content.rows do
         ui.content.rows[index]:Hide()
     end
 
-    if queueCount == 0 then
-        local empty = ui.content.emptyText
-        empty:ClearAllPoints()
-        empty:SetPoint("TOPLEFT", ui.content.listChild, "TOPLEFT", 4, -totalHeight - 8)
-        empty:SetPoint("RIGHT", ui.content.listChild, "RIGHT", -4, 0)
-        totalHeight = totalHeight + 8 + empty:GetStringHeight()
-    end
-    ui.content.listChild:SetHeight(math.max(1, totalHeight))
+    ui.content.listRowCount = #rows
+    M.ReflowListPage()
 end

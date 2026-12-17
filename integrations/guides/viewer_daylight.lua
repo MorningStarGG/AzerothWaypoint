@@ -443,9 +443,11 @@ local function InstallReadyEvents()
         RefreshHost()
         if viewerStyleChanged then viewerStyleChanged() end
     end)
-    api.On("SettingChanged", function(scope)
-        if scope == "Quests" then
+    api.On("SettingChanged", function(scope, path)
+        if scope ~= "Quests" then return end
+        if path == "tracker" then
             RefreshHost()
+        elseif path == "sizes" or path == "sizes.header" or path == "sizes.title" or path == "sizes.objective" then
             if viewerStyleChanged then viewerStyleChanged() end
         end
     end)

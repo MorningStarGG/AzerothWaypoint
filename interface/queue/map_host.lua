@@ -15,6 +15,7 @@ local GAP = 8
 local watched = setmetatable({}, { __mode = "k" })
 local subscribed = false
 local watchedMapzeroth
+local watchedDaylightMapMove
 
 local function GetMapzerothFrame()
     return rawget(_G, "MapzerothRebuildPanel")
@@ -86,6 +87,28 @@ local function WatchMapzeroth(requestLayout)
     end
 end
 
+local function WatchDaylightMapScale(worldMap, requestLayout)
+    local daylight = rawget(_G, "DaylightUI")
+    local skins = daylight and type(daylight.GetModule) == "function" and daylight:GetModule("Skins")
+    local mapMove = skins and skins.ns and skins.ns.MapMove
+    if not mapMove or mapMove == watchedDaylightMapMove or type(mapMove.Apply) ~= "function"
+        or type(hooksecurefunc) ~= "function" then
+        return
+    end
+
+    -- The resize grip changes the map's scale, leaving its local dimensions alone.
+    local scale = worldMap:GetEffectiveScale()
+    if pcall(hooksecurefunc, mapMove, "Apply", function()
+            if not worldMap:IsVisible() then return end
+            local current = worldMap:GetEffectiveScale()
+            if current == scale then return end
+            scale = current
+            requestLayout()
+        end) then
+        watchedDaylightMapMove = mapMove
+    end
+end
+
 function MapHost.Watch(worldMap, questMap, requestLayout, onMapHide)
     if MapHost.UsesDetachedControls() then return end
     local forever = NS.IsWoWForever()
@@ -94,6 +117,7 @@ function MapHost.Watch(worldMap, questMap, requestLayout, onMapHide)
     local api = forever and daylight and daylight.GetAPI()
     if not worldMap or not (journal or api or HasGW2MapSkin(worldMap)) then return end
 
+    if forever then WatchDaylightMapScale(worldMap, requestLayout) end
     if WatchFrame(worldMap, requestLayout, "OnSizeChanged") then
         worldMap:HookScript("OnHide", onMapHide)
         -- Map skins can move the map from a separate drag handle.
@@ -337,7 +361,7 @@ local function LargestStrip(rects, left, right, top, bottom)
     return bestLeft, bestWidth
 end
 
-local function SetDetachedPosition(frame, anchor, rect, left, top, uiScale)
+local function PlaceAt(frame, anchor, rect, left, top, uiScale)
     local scale = frame:GetEffectiveScale() / uiScale
     local x, y = (left - rect.left) / scale, (top - rect.top) / scale
     local point, relative, target, oldX, oldY = frame:GetPoint(1)
@@ -349,7 +373,7 @@ local function SetDetachedPosition(frame, anchor, rect, left, top, uiScale)
     frame:SetPoint("TOPLEFT", anchor, "TOPLEFT", x, y)
 end
 
-local function FitDetachedPanel(panel, width, height, floating)
+local function FitPanel(panel, width, height, floating)
     if math.abs(panel:GetWidth() - width) >= 0.01 or math.abs(panel:GetHeight() - height) >= 0.01 then
         panel:SetSize(width, height)
     end
@@ -370,9 +394,9 @@ function MapHost.PlaceStandalone(panel)
     local height = math.min(650, screen.top - screen.bottom - 2 * GAP)
     if width <= 0 or height <= 0 then return end
     FollowMapLayer(panel, UIParent, 10)
-    FitDetachedPanel(panel, width, height, true)
+    FitPanel(panel, width, height, true)
     if not panel._awpMoved then
-        SetDetachedPosition(panel, UIParent, screen, (screen.left + screen.right - width) / 2,
+        PlaceAt(panel, UIParent, screen, (screen.left + screen.right - width) / 2,
             (screen.top + screen.bottom + height) / 2, scale)
     end
 end
@@ -397,7 +421,7 @@ local function PlaceDetachedTab(tab, worldMap, screen, map, insideLeft, insideRi
     if not left or not top then
         tab:Hide(); return
     end
-    SetDetachedPosition(tab, worldMap, map, left, top, uiScale)
+    PlaceAt(tab, worldMap, map, left, top, uiScale)
     if not tab:IsShown() then tab:Show() end
     return { left = left, right = left + width, top = top, bottom = top - height }
 end
@@ -509,8 +533,8 @@ function MapHost.LayoutDetached(worldMap, questMap, tab, host, panelOpen, observ
     local left = FitDock(obstacles, edge + GAP, width, minimum, maximum, top, bottom, 1)
         or FitDock(obstacles, map.left - GAP - width, width, minimum, maximum, top, bottom, -1)
     if left then
-        FitDetachedPanel(host, width, height, false)
-        SetDetachedPosition(host, worldMap, map, left, top, uiScale)
+        FitPanel(host, width, height, false)
+        PlaceAt(host, worldMap, map, left, top, uiScale)
         observation.floating = false
         return false
     end
@@ -518,19 +542,13 @@ function MapHost.LayoutDetached(worldMap, questMap, tab, host, panelOpen, observ
     local stripLeft, stripWidth = LargestStrip(obstacles, insideLeft, insideRight, top, bottom)
     if stripWidth >= math.min(width, 320) then
         width = math.min(width, stripWidth)
-        FitDetachedPanel(host, width, height, true)
-        SetDetachedPosition(host, UIParent, screen, stripLeft + (stripWidth - width) / 2, top, uiScale)
+        FitPanel(host, width, height, true)
+        PlaceAt(host, UIParent, screen, stripLeft + (stripWidth - width) / 2, top, uiScale)
     else
         MapHost.PlaceStandalone(host)
     end
     observation.floating = true
     return true
-end
-
-local function PlaceAt(frame, relative, rect, left, top, uiScale)
-    local scale = frame:GetEffectiveScale() / uiScale
-    frame:ClearAllPoints()
-    frame:SetPoint("TOPLEFT", relative, "TOPLEFT", (left - rect.left) / scale, (top - rect.top) / scale)
 end
 
 local function CollectSideTabs(worldMap, questMap, tab, panel, edge, uiScale)
@@ -568,6 +586,7 @@ function MapHost.Layout(worldMap, questMap, tab, panel)
     local map = GetRect(worldMap, uiScale)
     if not screen or not map then return end
 
+    FollowMapLayer(tab, worldMap, math.max(worldMap:GetFrameLevel(), questMap:GetFrameLevel()) + 10)
     local quest = GetRect(questMap, uiScale)
     local canvas = GetRect(worldMap.ScrollContainer, uiScale) or map
     local canvasLeft = math.max(canvas.left, screen.left + GAP)
@@ -596,7 +615,7 @@ function MapHost.Layout(worldMap, questMap, tab, panel)
     PlaceAt(tab, worldMap, map, tabLeft, tabTop, uiScale)
 
     if not panel then return end
-    if panel._awpDragging then return true end
+    if panel._awpDragging or panel._awpMoved then return true end
     local width = quest and (quest.right - quest.left) or 360
     width = math.min(math.max(width, 320), screen.right - screen.left - 2 * GAP)
     local height = math.min(map.top - map.bottom, screen.top - screen.bottom - 2 * GAP)
@@ -623,7 +642,7 @@ function MapHost.Layout(worldMap, questMap, tab, panel)
     end
 
     local floating = (worldMap.IsMaximized and worldMap:IsMaximized()) or left < screen.left + GAP
-    if floating and not panel._awpMoved then
+    if floating then
         -- In a narrow layout Mapzeroth can dock inside the map. Center an
         -- automatically placed queue in the largest remaining strip.
         if mapzeroth and Overlaps(mapzeroth, canvasLeft, canvasRight, top, top - height) then
@@ -638,18 +657,14 @@ function MapHost.Layout(worldMap, questMap, tab, panel)
     end
     local parent = floating and UIParent or worldMap
     if panel:GetParent() ~= parent then panel:SetParent(parent) end
-    panel:SetScale(uiScale / parent:GetEffectiveScale())
-    panel:SetFrameStrata(worldMap:GetFrameStrata())
-    panel:SetFrameLevel(worldMap:GetFrameLevel() + 10)
-    panel:SetSize(width, height)
-    panel:SetClampedToScreen(floating)
+    local panelScale = uiScale / parent:GetEffectiveScale()
+    if panel:GetScale() ~= panelScale then panel:SetScale(panelScale) end
+    FollowMapLayer(panel, worldMap, worldMap:GetFrameLevel() + 10)
+    FitPanel(panel, width, height, floating)
     if floating then
-        if not panel._awpMoved then
-            left = math.max(canvasLeft, (canvasLeft + canvasRight - width) / 2)
-            PlaceAt(panel, UIParent, screen, left, top, uiScale)
-        end
+        left = math.max(canvasLeft, (canvasLeft + canvasRight - width) / 2)
+        PlaceAt(panel, UIParent, screen, left, top, uiScale)
     else
-        panel._awpMoved = nil
         PlaceAt(panel, worldMap, map, left, top, uiScale)
     end
     return floating

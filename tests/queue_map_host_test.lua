@@ -256,6 +256,7 @@ local ReflowFooterButtons = M.ReflowFooterButtons
 M.ReflowFooterButtons = function() return 0 end
 M.StyleQueueButton = NoOp
 for _, name in ipairs({ "PruneBulkSelections", "BuildQueueRows", "RenderListPage", "RenderDetailPage", "BuildDetailRows",
+    "ReflowListPage", "ReflowDetailPage",
     "UpdateBulkDeleteButton", "SetContentPageBounds", "OpenImportWindow", "IsManualQueueActive" }) do
     M[name] = NoOp
 end
@@ -400,7 +401,6 @@ Flush()
 assert(ui.companion:GetLeft() > tab:GetRight() * tab:GetEffectiveScale(), "The dock must account for the map scale")
 WorldMapFrame:SetScale(1)
 
--- Mapzeroth builds its panel on demand and can change docks while it is shown.
 function hooksecurefunc(object, method, callback)
     local original = object[method]
     object[method] = function(...)
@@ -409,6 +409,91 @@ function hooksecurefunc(object, method, callback)
     end
 end
 
+-- Daylight can load its skins after the map and journal are already in use.
+local mapMove = {}
+function mapMove.Apply(scale) WorldMapFrame:SetScale(scale) end
+
+DaylightUI = {
+    GetModule = function(_, name)
+        if name == "Skins" then return { ns = { MapMove = mapMove } } end
+    end
+}
+initializer:Fire("OnEvent", "ADDON_LOADED", "DaylightUI_Skins")
+Flush()
+local apply = mapMove.Apply
+initializer:Fire("OnEvent", "ADDON_LOADED", "DaylightUI_Skins")
+Flush()
+assert(mapMove.Apply == apply, "Map scale hook was registered twice")
+
+local snapshots, detailReflows, listReflows = 0, 0, 0
+NS.GetQueuePanelSnapshot = function()
+    snapshots = snapshots + 1
+    return { manualQueues = { queue } }
+end
+M.ReflowDetailPage = function()
+    detailReflows = detailReflows + 1
+    assert(content:GetWidth() == ui.companion:GetWidth())
+end
+M.ReflowListPage = function()
+    listReflows = listReflows + 1
+    assert(content:GetWidth() == ui.companion:GetWidth())
+end
+local oldWidth = ui.companion:GetWidth()
+mapMove.Apply(1.12)
+mapMove.Apply(1.15)
+mapMove.Apply(1.15)
+assert(#timers == 1)
+Flush()
+assert(ui.companion:GetWidth() ~= oldWidth and detailReflows == 1 and snapshots == 0)
+assert(ui.companion:GetLeft() > tab:GetRight() * tab:GetEffectiveScale(),
+    "Scale-only resize left the queue at its old dock")
+mapMove.Apply(1.15)
+assert(#timers == 0)
+
+local oldHeight = ui.companion:GetHeight()
+WorldMapFrame:SetSize(WorldMapFrame:GetWidth(), 710)
+WorldMapFrame:Fire("OnSizeChanged")
+Flush()
+assert(ui.companion:GetHeight() > oldHeight and detailReflows == 1 and snapshots == 0)
+WorldMapFrame:SetSize(WorldMapFrame:GetWidth(), 700)
+WorldMapFrame:Fire("OnSizeChanged")
+Flush()
+
+M.SetViewMode("list")
+M.Refresh()
+mapMove.Apply(1.2)
+Flush()
+assert(listReflows == 1 and detailReflows == 1 and snapshots == 1)
+
+content.closeButton:Fire("OnClick")
+local tabTop = tab:GetTop() * tab:GetEffectiveScale()
+mapMove.Apply(1)
+Flush()
+assert(tab:IsVisible() and not content:IsShown() and tab:GetTop() * tab:GetEffectiveScale() ~= tabTop)
+assert(snapshots == 1 and detailReflows == 1 and listReflows == 1)
+tab:Fire("OnMouseUp", "LeftButton", true)
+M.SetViewMode("detail")
+Flush()
+assert(content.detailPage:IsShown() and snapshots == 2, "Reopening the queue did not render fresh data")
+WorldMapFrame.maximized = true
+mapMove.Apply(1.1)
+Flush()
+assert(ui.companion:GetParent() == UIParent and content.dragHandle:IsShown())
+content.dragHandle:Fire("OnDragStart")
+ui.companion:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 120, -90)
+content.dragHandle:Fire("OnDragStop")
+local movedPoint = ui.companion.point
+WorldMapFrame.maximized = false
+mapMove.Apply(1)
+Flush()
+assert(ui.companion.point == movedPoint and content.dragHandle:IsShown(), "Resize reset a manually moved companion")
+-- Return to automatic placement for the dock tests.
+ui.companion._awpMoved = nil
+WorldMapFrame:Fire("OnSizeChanged")
+Flush()
+NS.GetQueuePanelSnapshot = nil
+
+-- Mapzeroth builds its panel on demand and can change docks while it is shown.
 local nativePanel = {}
 local function GetMapzerothFrame()
     return rawget(_G, "MapzerothRebuildPanel")

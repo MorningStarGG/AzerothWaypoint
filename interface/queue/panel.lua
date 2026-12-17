@@ -203,6 +203,12 @@ local function UpdateHeader(selectedQueue, queueType, viewMode)
     end
 end
 
+local function LayoutFooter(isDetail, isManual)
+    local footerHeight = M.ReflowFooterButtons(isDetail, isManual)
+    local bottomInset = footerHeight > 0 and (footerHeight + 20) or 12
+    M.SetContentPageBounds(isDetail and ui.content.detailPage or ui.content.listPage, bottomInset)
+end
+
 local function UpdateFooterState(selectedQueue, queueType, viewMode, snapshot)
     if not ui.content then
         return
@@ -248,14 +254,6 @@ local function UpdateFooterState(selectedQueue, queueType, viewMode, snapshot)
     ui.content.questsButton:SetShown(not isDetail and not ui.companionHost)
 
     M.UpdateBulkDeleteButton(selectedQueue, queueType, viewMode)
-    local footerHeight = M.ReflowFooterButtons(viewMode, selectedQueue, queueType)
-    local bottomInset = footerHeight > 0 and (footerHeight + 20) or 12
-
-    if isDetail then
-        M.SetContentPageBounds(ui.content.detailPage, bottomInset)
-    else
-        M.SetContentPageBounds(ui.content.listPage, bottomInset)
-    end
 end
 
 local function ClearQuestLogDisplayMode(questMapFrame)
@@ -365,10 +363,10 @@ local function SyncQueueHost(worldMap, questMap)
     end
 
     if companionHost and not detached and worldMap:IsVisible() then
-        ui.tab:SetFrameStrata(worldMap:GetFrameStrata())
-        ui.tab:SetFrameLevel(math.max(worldMap:GetFrameLevel(), questMap:GetFrameLevel()) + 10)
         local floating = MapHost.Layout(worldMap, questMap, ui.tab, ui.content:IsShown() and ui.companion or nil)
-        ui.content.dragHandle:SetShown(floating == true)
+        if ui.content.dragHandle:IsShown() ~= (floating == true) then
+            ui.content.dragHandle:SetShown(floating == true)
+        end
     end
 end
 
@@ -376,13 +374,25 @@ local function OnQueueMapHide()
     if ui.companionHost and not MapHost.UsesDetachedControls() then HideQueueTab() end
 end
 
+local companionNeedsRefresh
+local renderedCompanion, renderedWidth, renderedDetail, renderedManual
 local hostLayout = NS.Internal.Scheduling.CreateCoalescer(function()
     if MapHost.UsesDetachedControls() or ui.detachedHost then return end
     local worldMap, questMap = WorldMapFrame, M.GetWorldMapFrame()
     if not questMap then return end
-    local wasCompanionHost = ui.companionHost
     SyncQueueHost(worldMap, questMap)
-    if (ui.companionHost or wasCompanionHost) and ui.content and ui.content:IsVisible() then M.Refresh() end
+    local content = ui.content
+    if not content or not content:IsVisible() then return end
+    if companionNeedsRefresh or ui.companionHost ~= renderedCompanion then
+        M.Refresh()
+    elseif ui.companionHost then
+        -- Only a width change affects row wrapping and the footer's button rows.
+        local width = content:GetWidth()
+        if width == renderedWidth then return end
+        renderedWidth = width
+        LayoutFooter(renderedDetail, renderedManual)
+        if renderedDetail then M.ReflowDetailPage() else M.ReflowListPage() end
+    end
 end)
 
 local function RequestHostLayout()
@@ -484,6 +494,7 @@ local function ShowQueueTabContent(options)
         -- measuring the scroll child and laying out the footer.
         detachedReflow:Request()
     elseif ui.companionHost then
+        companionNeedsRefresh = true
         RequestHostLayout()
     else
         M.Refresh()
@@ -543,18 +554,23 @@ function M.Refresh()
         M.SetViewMode(viewMode)
     end
 
+    local isDetail = viewMode == "detail" and type(selectedQueue) == "table"
+    local isManual = queueType == "manual"
     UpdateHeader(selectedQueue, queueType, viewMode)
     UpdateFooterState(selectedQueue, queueType, viewMode, snapshot)
+    LayoutFooter(isDetail, isManual)
 
     ui.content.listPage:SetShown(viewMode == "list")
-    ui.content.detailPage:SetShown(viewMode == "detail" and type(selectedQueue) == "table")
-
+    ui.content.detailPage:SetShown(isDetail)
     M.RenderListPage(snapshot, rows, selectedKey)
-    if viewMode == "detail" and type(selectedQueue) == "table" then
+    if isDetail then
         M.RenderDetailPage(selectedQueue, queueType, M.BuildDetailRows(selectedQueue, queueType))
     else
         M.RenderDetailPage(nil, nil, nil)
     end
+    companionNeedsRefresh = false
+    renderedCompanion, renderedWidth = ui.companionHost, ui.content:GetWidth()
+    renderedDetail, renderedManual = isDetail, isManual
     if NS.Internal.Controller then NS.Internal.Controller.Request(ui.content) end
 end
 
@@ -1035,7 +1051,8 @@ initializer:SetScript("OnEvent", function(_, event, arg1)
         return
     end
 
-    local hostLoaded = arg1 == "DaylightUI" or arg1 == "DaylightUI_Quests" or arg1 == "Spoken_Places"
+    local hostLoaded = arg1 == "DaylightUI" or arg1 == "DaylightUI_Quests" or arg1 == "DaylightUI_Skins"
+        or arg1 == "Spoken_Places"
         or arg1 == "GW2_UI" or arg1 == "Mapzeroth"
     if arg1 ~= "Blizzard_WorldMap" and not hostLoaded then return end
     if MapHost.UsesDetachedControls() then

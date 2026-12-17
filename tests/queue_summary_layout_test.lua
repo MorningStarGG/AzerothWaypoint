@@ -74,7 +74,7 @@ end
 Render()
 CheckLayout()
 assert(details:GetText() ==
-"Type: Destination Queue\nSource: manual_click\nRoute Steps: 1\nQueued Destinations: 1\nFinal: Mulgore 51, 42")
+    "Type: Destination Queue\nSource: manual_click\nRoute Steps: 1\nQueued Destinations: 1\nFinal: Mulgore 51, 42")
 local shortHeight = panel:GetHeight()
 destination.title = string.rep("Azeroth ", 12) .. "Camp"
 Render()
@@ -94,7 +94,7 @@ ns.GetRoutingBackend = function()
 end
 Render(); CheckLayout()
 assert(details:GetText():find("The last steps here aren't mapped", 1, true) and
-details:GetText():find("Hostile town:", 1, true))
+    details:GetText():find("Hostile town:", 1, true))
 ns.State.routing.activeQueueKey = "another-queue"
 Render(); CheckLayout()
 assert(not details:GetText():find("Walking:", 1, true), "Another queue inherited active walking qualifications")
@@ -127,7 +127,7 @@ content.useButton:SetSize(96, 24)
 queueUI.SetQueueItemSelected(queue.id, 1, true)
 queueUI.UpdateBulkDeleteButton(queue, "manual", "detail")
 assert(content.bulkDeleteButton:GetText() == "Remove Selected (1)" and content.bulkDeleteButton.queueKey == queue.id)
-assert(queueUI.ReflowFooterButtons("detail", queue, "manual") == 54, "Narrow footer did not wrap")
+assert(queueUI.ReflowFooterButtons(true, true) == 54, "Narrow footer did not wrap")
 assert(content.bulkDeleteButton.anchors.BOTTOMLEFT[4] > content.clearButton.anchors.BOTTOMLEFT[4])
 Render()
 CheckLayout()
@@ -136,6 +136,21 @@ queueUI.UpdateBulkDeleteButton(queue, "guide", "detail")
 assert(not content.bulkDeleteButton:IsShown(), "Guide detail inherited the queue selection")
 Render()
 assert(details:GetWidth() == summaryWidth, "Footer selection changed the summary width")
+
+local rowTitle = string.rep("Long destination name ", 5)
+content.detailScroll:SetWidth(320)
+queueUI.RenderDetailPage(queue, "manual", {
+    { rowType = "destination", title = rowTitle, detail = "Near the crossroads" },
+})
+local routeRow = content.detailRows[1]
+local routeHeight = routeRow:GetHeight()
+content.detailScroll:SetWidth(200)
+queueUI.ReflowDetailPage()
+assert(routeRow:GetHeight() > routeHeight and routeRow.title:GetText() == rowTitle)
+assert(content.detailChild:GetHeight() == routeRow:GetHeight() + 2)
+content.detailScroll:SetWidth(320)
+queueUI.ReflowDetailPage()
+assert(routeRow:GetHeight() == routeHeight and content.detailRows[1] == routeRow)
 
 local nativeCreateTexture = Frame.CreateTexture
 function Frame:CreateTexture(...)

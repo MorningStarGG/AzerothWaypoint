@@ -215,6 +215,33 @@ local function TickRideSummary(frame, elapsed)
     if UpdateRideSummary(frame:GetParent(), elapsed) == false then frame:SetScript("OnUpdate", nil) end
 end
 
+function M.ReflowDetailPage()
+    local content = ui.content
+    M.LayoutDetailHeaderIdentity(content, content.detailIcon:IsShown())
+
+    local width = M.GetScrollContentWidth(content.detailScroll, 160)
+    content.detailChild:SetWidth(width)
+    local totalHeight = 0
+    for index = 1, content.detailRowCount do
+        local row = content.detailRows[index]
+        local height = 28
+        if row.rowType ~= "section" then
+            local textWidth = width - row.textInsets
+            row.title:SetWidth(textWidth)
+            row.detail:SetWidth(textWidth)
+            height = row.title:GetStringHeight() + 10
+            if row.detail:IsShown() then
+                height = height + row.detail:GetStringHeight() + 4
+            end
+            height = math.max(height, 30)
+        end
+        row:SetHeight(height)
+        totalHeight = totalHeight + height + 2
+    end
+    content.detailEmptyText:SetWidth(width - 16)
+    content.detailChild:SetHeight(math.max(totalHeight, 1))
+end
+
 function M.RenderDetailPage(selectedQueue, queueType, detailRows)
     if not ui.content then
         return
@@ -230,9 +257,8 @@ function M.RenderDetailPage(selectedQueue, queueType, detailRows)
         ui.content.detailHint:SetText(hint or "")
         ui.content.detailHint:SetShown(type(hint) == "string" and hint ~= "")
 
-        local detailIconShown = M.ApplyQueueIcon(ui.content.detailIcon,
+        M.ApplyQueueIcon(ui.content.detailIcon,
             M.GetQueueDetailHeaderIcon(selectedQueue, queueType), M.DETAIL_HEADER_ICON_SIZE)
-        M.LayoutDetailHeaderIdentity(ui.content, detailIconShown)
 
         ui.content.focusButton:SetShown(hasFinalDestination)
         ui.content.focusButton:SetEnabled(hasFinalDestination)
@@ -243,12 +269,8 @@ function M.RenderDetailPage(selectedQueue, queueType, detailRows)
         local counting = UpdateRideSummary(ui.content, 0)
         ui.content.detailPage:SetScript("OnUpdate", counting and TickRideSummary or nil)
         detailRows = detailRows or M.BuildDetailRows(selectedQueue, queueType)
-        local detailChildWidth = M.GetScrollContentWidth(ui.content.detailScroll, 160)
-        ui.content.detailChild:SetWidth(detailChildWidth)
-        local detailWidth = detailChildWidth
         local contentTop = 2
 
-        local totalDetailHeight = 0
         local previousRow
         for index = 1, #detailRows do
             local row = ui.content.detailRows[index]
@@ -365,7 +387,6 @@ function M.RenderDetailPage(selectedQueue, queueType, detailRows)
                 row.title:SetText(string.format("%s (%d)", tostring(rowData.label), tonumber(rowData.count) or 0))
                 row.detail:SetText("")
                 row.detail:Hide()
-                row:SetHeight(28)
             else
                 local bulkSelectable = rowData.removableDestination == true
                     and type(rowData.queueKey) == "string"
@@ -393,19 +414,12 @@ function M.RenderDetailPage(selectedQueue, queueType, detailRows)
                 row.title:SetWordWrap(true)
                 row.detail:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, -2)
                 row.detail:SetPoint("RIGHT", row, "RIGHT", -rightInset, 0)
-                row.title:SetWidth(detailWidth - leftInset - rightInset)
-                row.detail:SetWidth(detailWidth - leftInset - rightInset)
+                row.textInsets = leftInset + rightInset
                 row.title:SetText(tostring(rowData.title or "Entry"))
                 row.detail:SetText(tostring(rowData.detail or ""))
                 row.detail:SetShown(rowData.detail ~= nil and rowData.detail ~= "")
-                local height = row.title:GetStringHeight() + 10
-                if row.detail:IsShown() then
-                    height = height + row.detail:GetStringHeight() + 4
-                end
-                row:SetHeight(math.max(height, 30))
             end
 
-            totalDetailHeight = totalDetailHeight + row:GetHeight() + 2
             previousRow = row
         end
 
@@ -414,10 +428,10 @@ function M.RenderDetailPage(selectedQueue, queueType, detailRows)
         end
 
         ui.content.detailEmptyText:SetShown(#detailRows == 0)
-        ui.content.detailEmptyText:SetWidth(detailWidth - 16)
         ui.content.detailEmptyText:SetText("No route details available.")
 
-        ui.content.detailChild:SetHeight(math.max(totalDetailHeight, 1))
+        ui.content.detailRowCount = #detailRows
+        M.ReflowDetailPage()
     else
         ui.content.detailHeadline:SetText("")
         ui.content.detailSubline:SetText("")
@@ -434,6 +448,7 @@ function M.RenderDetailPage(selectedQueue, queueType, detailRows)
         for index = 1, #ui.content.detailRows do
             ui.content.detailRows[index]:Hide()
         end
+        ui.content.detailRowCount = 0
         ui.content.detailChild:SetHeight(1)
     end
 end
