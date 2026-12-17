@@ -15,9 +15,12 @@ local observedGoto, observedMap = rxp.UpdateGotoSteps, rxp.UpdateMap
 local routed = 0
 provider.installHooks(function() routed = routed + 1 end)
 local roots = { NativePath("retail", "RXPGuides/"), NativePath("forever", "RXPGuides/") }
-local guideSource = read(roots[1] .. "Guides/Retail/Endgame/Midnight/Storylines.lua")
-local reported = assert(guideSource:match("#loop\n(%.goto 2405,46%.78,56%.55,10,0.-)\nstep"))
-expect(reported:find(".complete 91145,2", 1, true), "Reported loop/objective association changed")
+-- Reproduce the reported hidden-arrow loop with authored radius and optional arguments.
+local waypoints = {
+    { "2405", "46.78", "56.55", "10", "0" },
+    { "2405", "46.95", "56.75", "10", "0" },
+    { "2405", "47.15", "57.05", "10", "0" },
+}
 assert(loadfile("core/scheduling.lua"))()
 assert(loadfile("core/routing_backends.lua"))()
 assert(loadfile("bridge/routing/guide.lua"))()
@@ -71,7 +74,8 @@ for _, root in ipairs(roots) do
     _G.issecretvalue = function(value) return value == "secret distance" end
     local mapSource, functions = read(root .. "map.lua"), read(root .. "functions.lua")
     expect(mapSource:find("if not af:IsShown() then", 1, true), "Native reset precondition changed; review fixture")
-    local constructor = assert(functions:match('(addon%.functions%["goto"%] = function%(self, %.%.%.%).-\nend)'))
+    local constructor = assert(functions:match('(addon%.functions%["goto"%] = function%(self, %.%.%.%).-\nend)'),
+        "Missing native RestedXP .goto constructor in " .. root .. "functions.lua")
     local nativeParser = {
         functions = {},
         mapConversion = {},
@@ -81,8 +85,10 @@ for _, root in ipairs(roots) do
     assert(loadstring("local addon,HBD,L=...;local fmt=string.format;\n" .. constructor))(
         nativeParser, hbd, function(value) return value end)
     local arrowSource = assert(mapSource:match("(function addon%.UpdateArrowData%(%).-\nend)")
-        or mapSource:match("(local function updateArrowData%(%).-\nend)"))
-    local gotoSource = assert(mapSource:match("(function addon%.UpdateGotoSteps%(%).-\nend)"))
+        or mapSource:match("(local function updateArrowData%(%).-\nend)"),
+        "Missing native RestedXP arrow update in " .. root .. "map.lua")
+    local gotoSource = assert(mapSource:match("(function addon%.UpdateGotoSteps%(%).-\nend)"),
+        "Missing native RestedXP waypoint progression in " .. root .. "map.lua")
     local af = { shown = false }
     function af:IsShown() return self.shown end
 
@@ -132,17 +138,16 @@ for _, root in ipairs(roots) do
     rxp.UpdateMap = function(reset) if reset then rebuild() else rxp.updateMap = true end end
     local function setup(disabled)
         step = { index = 1, stepId = 50, active = true, loop = "", arrowtext = "Click on the Bodies", elements = {} }
-        for args in reported:gmatch("%.goto ([^\n]+)") do
-            local values = {}; for value in args:gmatch("[^,]+") do values[#values + 1] = value end
-            local element = nativeParser.functions["goto"]("reported guide", nil, unpack(values))
-            element.tag, element.step, element.wpHash = "goto", step, #step.elements + 1
+        for index, args in ipairs(waypoints) do
+            local element = nativeParser.functions["goto"]("loop fixture", nil, unpack(args))
+            element.tag, element.step, element.wpHash = "goto", step, index
             -- GuideLoader resolves the constructor's parent=true marker to
-            -- the preceding actionable element (none in this reported step).
+            -- the preceding actionable element, which is absent here.
             element.parent = nil
-            step.elements[#step.elements + 1] = element
+            step.elements[index] = element
         end
-        expect(#step.elements == 3 and step.elements[1].textOnly and step.elements[1].radius == 10,
-            "Reported goto was not parsed through the installed native constructor")
+        expect(step.elements[1].textOnly and step.elements[1].radius == 10,
+            "Native .goto did not preserve the loop waypoint flags")
         step.elements[4] = {
             tag = "complete",
             questId = 91145,
@@ -304,7 +309,7 @@ for _, root in ipairs(roots) do
     expect(held and provider.extractTarget() == held and routed == routeCount and API.counters.received == received,
         "Single-point loop spun or manufactured repeated routing")
     print(root ..
-    " AWP loop cursor: stable ticks, ordered arrivals, cycles, ownership, native preference and fallbacks passed")
+        " AWP loop cursor: stable ticks, ordered arrivals, cycles, ownership, native preference and fallbacks passed")
 end
 
 _G.LibStub = originalLibStub

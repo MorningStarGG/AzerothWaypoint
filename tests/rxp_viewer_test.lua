@@ -1,5 +1,4 @@
 local replaceMethod = dofile("tests/replace_method.lua")
-local NativePath = dofile("tests/native_path.lua")
 local sourceFixture = assert(loadfile("tests/rxp_integration_test.lua"))()
 local NS = AzerothWaypointNS
 local API = NS.Internal.RXPProvider
@@ -337,11 +336,6 @@ do
     API.Schedule("guide_link_reset"); drain()
 end
 NS.ResolveQuestTitle = function(id) return id == 91822 and "The Regent's Request" or nil end
-local file = assert(io.open(NativePath("retail", "RXPGuides/Guides/Retail/Endgame/Midnight/Storylines.lua"), "rb"))
-local guideSource = file:read("*a"); file:close()
-expect(guideSource:find("#label AdventureModeTheRegentsRequestA", 1, true)
-    and guideSource:find(".accept 91822 >>Accept The Regent's Request", 1, true)
-    and guideSource:find(".hs >>Hearth to Silvermoon City", 1, true), "Reported native guide content changed")
 local talk = {
     index = 51,
     stepId = 51,

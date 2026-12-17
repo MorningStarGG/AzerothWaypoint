@@ -140,25 +140,17 @@ expect(routed and routed.map == 2393 and routed.x == inferred.x and routed.y == 
     and routed.title == inferred.title and routed.opts.guideProvider == "rxp" and not inferred.specialAction,
     "Inferred arrival bypassed the normal selected-backend route or forced a hearth cast")
 
-local guideFile = assert(io.open(NativePath("retail", "RXPGuides/Guides/Retail/Endgame/Midnight/Storylines.lua"), "rb"))
-local guideSource = guideFile:read("*a"):gsub("\r\n", "\n"); guideFile:close()
-local reportAt = assert(guideSource:find("#label AdventureModeTheRegentsRequestA", 1, true))
-local report = guideSource:sub(reportAt, reportAt + 1600)
-local label = assert(report:match("^#label ([^\n]+)"))
-local hsLabel = assert(report:match("#completewith ([^\n]+)\n%.hs"))
-local requirement = assert(report:match("#requires ([^\n]+)"))
-local map, x, y = report:match("%.goto ([%d]+),([%d%.]+),([%d%.]+)")
-local qid = tonumber(assert(report:match("%.accept (%d+)")))
-expect(label == hsLabel and label == requirement, "Reported guide link changed")
-for _, root in ipairs({ NativePath("retail", "RXPGuides/"), NativePath("forever", "RXPGuides/") }) do
-    local file = assert(io.open(root .. "functions.lua", "rb"))
+-- Repeat the linked quest and arrival with elements from the installed constructors.
+local label, qid = "RegentsRequest", 91822
+local loadNative = dofile("tests/guide_parity/native_function.lua")
+local functionsFile = "RXPGuides/functions.lua"
+for _, client in ipairs({ "retail", "forever" }) do
+    local path = NativePath(client, functionsFile)
+    local file = assert(io.open(path, "rb"))
     local source = file:read("*a"):gsub("\r\n", "\n"); file:close()
-    local first = assert(source:find("function addon.functions.hs(self, ...)", 1, true))
-    local last = assert(source:find("events.hsbatching", first, true))
     local completed = false
     local addon = { functions = {}, SetElementComplete = function() completed = true end }
-    local env = setmetatable({ addon = addon, class = "MAGE" }, { __index = _G })
-    local chunk = assert(loadstring(source:sub(first, last - 1))); setfenv(chunk, env); chunk()
+    loadNative(client, functionsFile, "addon.functions.hs", { addon = addon, class = "MAGE" })
     local parsed = addon.functions.hs(".hs", "Hearth to Silvermoon City")
     expect(parsed.text and not parsed.x and not parsed.zone and not parsed.arrow,
         "Native hearth contract unexpectedly provides a waypoint")
@@ -168,7 +160,8 @@ for _, root in ipairs({ NativePath("retail", "RXPGuides/"), NativePath("forever"
     addon.functions.hs({ element = parsed }, "UNIT_SPELLCAST_SUCCEEDED", "player", nil, 8690)
     expect(completed, "Native hearth completion contract changed")
 
-    local gotoSource = assert(source:match('(addon%.functions%["goto"%] = function%(self, %.%.%.%).-\nend)'))
+    local gotoSource = assert(source:match('(addon%.functions%["goto"%] = function%(self, %.%.%.%).-\nend)'),
+        "Missing native RestedXP .goto constructor in " .. path)
     local native = {
         functions = {},
         mapConversion = {},
@@ -179,22 +172,23 @@ for _, root in ipairs({ NativePath("retail", "RXPGuides/"), NativePath("forever"
     local hbd = { GetWorldCoordinatesFromZone = function(_, px, py) return px * 1000, py * 1000, 0 end }
     assert(loadstring("local addon,HBD,L=...;local fmt,lastZone=string.format,nil;\n" .. gotoSource))(
         native, hbd, function(text) return text end)
-    local point = native.functions["goto"]("guide fixture", nil, map, x, y)
+    local point = native.functions["goto"]("guide fixture", nil, "2393", "52.55", "78.26")
     local anchor = { index = 51, active = true, label = label, elements = { { tag = "accept", questId = qid } } }
-    local travel = { index = 52, active = true, completewith = hsLabel, elements = { { tag = "hs", text = parsed.text } } }
+    local travel = { index = 52, active = true, completewith = label, elements = { parsed } }
+    parsed.tag = "hs"
     local arrival = {
         index = 53,
-        requires = requirement,
+        requires = label,
         arrowtext = "Talk to |cRXP_FRIENDLY_Valeera Sanguinar|r",
         elements = { point,
             { text = "Talk to |cRXP_FRIENDLY_Valeera Sanguinar|r.", textOnly = true },
-            { tag = "accept",                                     questId = qid,                 text = "Accept The Regent's Request" },
-            { tag = "target",                                     targets = { "Valeera Sanguinar" }, textOnly = true } }
+            { tag = "accept",                                       questId = qid,                     text = "Accept The Regent's Request" },
+            { tag = "target",                                       targets = { "Valeera Sanguinar" }, textOnly = true } }
     }
     point.tag, point.step = "goto", arrival
     for _, s in ipairs({ anchor, travel, arrival }) do for _, e in ipairs(s.elements) do e.step = s end end
     steps[51], steps[52], steps[53] = anchor, travel, arrival
-    rxp.currentGuide = { group = "Reported", name = root, steps = steps, labels = { [label] = 51 } }
+    rxp.currentGuide = { group = "Hearth fixture", name = client, steps = steps, labels = { [label] = 51 } }
     rxp.RXPFrame.activeSteps = { anchor, travel }; rxp.arrowFrame.element = nil; rxp.activeWaypoints = {}
     guideProgress = 53
     API.Schedule("reported_guide_native_parser"); drain()
