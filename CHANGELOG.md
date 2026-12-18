@@ -1,5 +1,30 @@
 # Changelog
 
+## 5.3.1
+
+This update improves Questie patrol waypoints, keeps Waypoint Queues aligned when resizing DaylightUI's world map, and improves daily and weekly quest icons.
+
+### Questie 12.21.0 (WoW Forever)
+
+- Ctrl-clicking a patrol line now preserves the same quest, objective, and destination as clicking its matching Questie icon.
+- Fixed incorrect quest information carrying over when Questie reuses map icons or multiple icons overlap.
+
+### DaylightUI 3.0.1 (WoW Forever)
+
+- The **Waypoint Queues** tab and docked panel follow the world map as you resize it. Queue names, destination details, and buttons adjust to the available space. Manually positioned panels stay where you placed them.
+- Resizing the map no longer unnecessarily rebuilds queue contents.
+- Tracker Viewers respond to relevant tracker and text size changes without refreshing when unrelated quest log settings change.
+
+### World Overlay
+
+- Daily and weekly quests can now use their corresponding icons when Blizzard's quest log identifies their frequency. Existing campaign, legendary, important, and other specialized quest icons retain priority.
+
+### Compatibility and Testing
+
+- Expanded RestedXP testing for walking loops, waypoint instructions, and Tracker Viewer presentation on Retail and WoW Forever.
+- Updated Ellesmere UI 10.2 testing for quest pop-ups, scrolling, and clickable quest rows alongside docked Tracker Viewers.
+
+
 ## 5.3.0
 
 This update adds dedicated Syling Tracker docking, adds support Ellesmere's new quest tracker on Retail, and gives each Tracker Viewer its own header and text style. Mapzeroth now uses its new ground paths on WoW Forever, and Polestar and DaylightUI support their latest versions.
