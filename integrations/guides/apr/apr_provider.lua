@@ -95,11 +95,9 @@ end
 
 local P = NS.Internal.GuidePresentation
 local serviceRecords, trainersByNPC
-local function ResolveTrainingIcon(apr, step, destination)
+local function ResolveTrainingIcon(apr, step, record)
     local rule = type(step.LearnSkill) == "table" and step.LearnSkill or nil
     if not rule and not step.LearnProfession then return end
-    local record = Navigation and Navigation.GetGuideTrainingService
-        and Navigation.GetGuideTrainingService(apr, step, destination)
     if not record and rule and rule.npcID then
         local data = Navigation and Navigation.GetData(apr)
         local records = R.Call(data, "GetServiceLocations")
@@ -107,7 +105,8 @@ local function ResolveTrainingIcon(apr, step, destination)
             if records ~= serviceRecords then
                 serviceRecords, trainersByNPC = records, {}
                 for _, row in ipairs(records) do
-                    if row.npcID and (row.service == "class" or row.service == "trainer" or row.service == "riding") then
+                    if row.npcID and (row.service == "class" or row.service == "trainer"
+                            or row.service == "pet" or row.service == "riding") then
                         local previous = trainersByNPC[row.npcID]
                         if previous == nil then
                             trainersByNPC[row.npcID] = row
@@ -121,7 +120,9 @@ local function ResolveTrainingIcon(apr, step, destination)
         end
     end
     if record then
-        if record.service == "class" and record.class then return P.ClassTrainerIcon(record.class) end
+        if (record.service == "class" or record.service == "pet") and record.class then
+            return P.ClassTrainerIcon(record.class)
+        end
         if record.service == "riding" then return "npc_trainer_riding" end
         if record.service == "trainer" then return P.ProfessionIcon(P.Profession(record.skill)) end
         return
@@ -131,14 +132,63 @@ local function ResolveTrainingIcon(apr, step, destination)
     return P.TrainingSpellIcon(spell) or step.LearnProfession and P.ProfessionIcon(P.Profession(nil, spell))
 end
 
-local function ExtractNativeTarget(APR, step, stepIndex, presentation)
+local function Height(z)
+    z = R.Scalar(z)
+    if type(z) == "number" and math.abs(z) < math.huge then return z end
+end
+
+local function LessonKnown(apr, step)
+    local rule = type(step.LearnSkill) == "table" and step.LearnSkill
+    local spell = step.LearnProfession or rule and rule.spellID
+    if spell then return R.Call(apr, "IsSpellKnown", spell) == true end
+    if rule and rule.spellIDs and #rule.spellIDs > 0 then
+        for _, id in ipairs(rule.spellIDs) do
+            if not R.Call(apr, "IsSpellKnown", id) then return false end
+        end
+        return true
+    end
+end
+
+-- APR fills a missing runtime Coord once. Subsequent POI refreshes can
+-- move that site. Authored positions still belong to the route.
+local function EventSite(a, route, step)
+    local id = route and route.schedule and route.schedule.areaPoiID
+    local runtime = a.runtimeRouteStep
+    local original = runtime and runtime.step == step and runtime.source
+    if not id or not original or original.Coord or original.Coords or type(step.DoScenario) ~= "table"
+        or not route.mapID or step.DoScenario.mapID ~= route.mapID then
+        return
+    end
+    local points = a.EventRoutes and a.EventRoutes.pois
+    local point = points and points[id]
+    if point and type(point.x) == "number" and point.x >= 0 and point.x <= 100
+        and type(point.y) == "number" and point.y >= 0 and point.y <= 100 then
+        return point
+    end
+end
+
+local function ExtractNativeTarget(APR, step, stepIndex, presentation, route)
     if step.NoArrow and (APR.IsInRouteZone or step.Dungeon) then return nil, true end
 
-    local mapID, x, y, height
+    local mapID, x, y, height, source
     local destination = Navigation and Navigation.GetGuideDestination(APR)
+    local owner = Navigation and Navigation.PeekTraining(APR, step, destination)
+    local site = not step.NoArrow and EventSite(APR, route, step)
+    if site then
+        mapID, x, y, source = route.mapID, site.x / 100, site.y / 100, "event"
+        destination = nil
+    elseif APR.Services and APR.Services.PeekTraining and
+        (step.LearnSkill or step.LearnProfession and not step.Coord and not step.Coords) then
+        if not owner or LessonKnown(APR, step) then return nil, true end
+        destination, source = owner.target, "trainer"
+    elseif route and route.schedule and route.schedule.areaPoiID and step.DoScenario and step.Coord then
+        -- The event site can move before the previous navigation result is retired.
+        destination, source = nil, "event"
+    end
     if destination and not step.NoArrow and not (destination.instanceEntrance and (step.Coord or step.Coords)) then
-        mapID, x, y = Navigation.Project(Navigation.GetData(APR), destination)
-        if mapID then height = R.Scalar(destination.z) end
+        local data = Navigation.GetData(APR)
+        if data then mapID, x, y = Navigation.Project(data, destination) end
+        if mapID then height, source = Height(destination.z), source or "navigation" end
     end
     if not mapID then
         local fallbackMapID = GetRouteFallbackMapID(APR)
@@ -150,6 +200,7 @@ local function ExtractNativeTarget(APR, step, stepIndex, presentation)
             return nil, true
         end
         x, y = APR:GetPlayerMapPos(mapID, coord.y, coord.x)
+        height, source = Height(coord.z), source or "step"
     end
     if type(x) ~= "number" or type(y) ~= "number" or x < 0 or y < 0 or x > 1 or y > 1 then
         return nil, true
@@ -173,7 +224,9 @@ local function ExtractNativeTarget(APR, step, stepIndex, presentation)
         navigationHeight = height,
         iconHintKind = kind,
         iconHintQuestID = questID,
-        destinationServiceIcon = not kind and ResolveTrainingIcon(APR, step, destination) or nil,
+        destinationServiceIcon = not kind and ResolveTrainingIcon(APR, step, owner and owner.record) or nil,
+        aprDestinationSource = source,
+        aprTrainerID = owner and owner.record and owner.record.npcID,
         authoredFlight = presentation.stepKey == "UseFlightPath" and not step.GetFP or nil,
         aprStepKey = presentation.stepKey,
         aprQuestIDs = presentation.questIDs,
@@ -213,6 +266,25 @@ local ObserveQuestFacts = R.CreateQuestFactObserver(function(push, id)
     if apr.Contains then push(apr:Contains(apr.BonusObj, id)) end
 end)
 
+local eventReset = 0
+local function EventRun(a, route)
+    local events, key = a.EventRoutes, a.ActiveRoute
+    if not route or not route.schedule or not events or not events.IsActive then return end
+    if not R.Call(events, "IsActive", key) then return "inactive" end
+    local saved = events.saved and events.saved[key]
+    local reset = route.schedule.reset
+    local deadline = (reset == "daily" or reset == "weekly") and saved and saved.deadline
+    return "active:" .. tostring(saved and saved.start or "") .. ":" .. tostring(deadline or "") .. ":" .. eventReset
+end
+
+local function ObservePoint(point)
+    observation:Push(point and (point.uiMapID or point.mapID))
+    observation:Push(point and point.instanceID)
+    observation:Push(point and point.x)
+    observation:Push(point and point.y)
+    observation:Push(point and point.z)
+end
+
 local function Changed(checkQuests)
     local a = GetAPR()
     local profile = a and a.settings and a.settings.profile
@@ -228,17 +300,31 @@ local function Changed(checkQuests)
     observation:Push(R.Call(a, "IsTemporaryRouteActive"))
     local runtime = a and a.runtimeRouteStep and a.runtimeRouteStep.step
     observation:Push(runtime and runtime.NoArrow)
+    local route = a and a.RouteQuestStepList and a.RouteQuestStepList[a.ActiveRoute]
+    if route and route.schedule then
+        observation:Push(EventRun(a, route))
+        observation:Push(route.label)
+        observation:Push(route.mapID)
+        observation:Push(runtime and runtime.Zone)
+        ObservePoint(runtime and runtime.Coord)
+        ObservePoint(runtime and EventSite(a, route, runtime))
+    end
+    if runtime and (runtime.SelfFoundNote ~= nil or runtime.SkillGoal or runtime.LootItems) then
+        observation:Push(R.Call(a, "IsSelfFoundCharacter"))
+    end
     if Navigation then
         local point = Navigation.GetGuideDestination(a)
-        observation:Push(point and point.uiMapID)
-        observation:Push(point and point.instanceID)
-        observation:Push(point and point.x)
-        observation:Push(point and point.y)
-        observation:Push(point and point.z)
+        ObservePoint(point)
         observation:Push(a and a.navigationGeometryRevision)
-        local training = a and a.Services and a.Services.training
-        local service = training and point and Navigation.GetGuideTrainingService
-            and Navigation.GetGuideTrainingService(a, GetCurrentStep(a), point)
+        local training = a and a.Services and
+            (a.Services.training or runtime and (runtime.LearnSkill or runtime.LearnProfession))
+            and Navigation.PeekTraining(a, runtime or GetCurrentStep(a), point)
+        local service = training and training.record
+        if training then ObservePoint(training.target) end
+        observation:Push(training and training.signature)
+        observation:Push(service and service.expansion)
+        observation:Push(service and service.npcID)
+        observation:Push(service and service.name)
         observation:Push(service and service.service)
         observation:Push(service and service.class)
         observation:Push(service and service.skill)
@@ -410,11 +496,13 @@ local function AppendProfessionRows(a, step, rows)
     local rule = step.LearnSkill
     if rule then
         local id = LearnSkillSpell(rule)
-        append(R.Call(a, "GetRouteActionText", "LearnSkill", rule, true), "learn", "LearnSkill-LearnSkill", "spell", id)
+        append(R.Call(a, "GetRouteActionText", "LearnSkill", rule, true, nil, step),
+            "learn", "LearnSkill-LearnSkill", "spell", id)
     end
     if step.LearnProfession then
         local name = R.Call(a, "GetSpellName", step.LearnProfession) or UNKNOWN or "?"
-        append((labels and labels.LEARN_PROFESSION_DETAILS or "Learn %s"):format(name), "learn",
+        local text = (labels and labels.LEARN_PROFESSION_DETAILS or "Learn %s"):format(name)
+        append(R.Call(a, "GetTrainingStepText", text, step) or text, "learn",
             "LEARN_PROFESSION-" .. name, "spell", step.LearnProfession, nil,
             R.Call(a, "IsSpellKnown", step.LearnProfession))
     end
@@ -443,6 +531,7 @@ local function ReadSnapshot()
     local data = R.Call(a, "GetRouteData", id)
     local s = {
         state = state,
+        runKey = EventRun(a, data),
         id = id,
         current = index,
         rawCurrent = index,
@@ -450,12 +539,15 @@ local function ReadSnapshot()
         steps = {}
     }
     if state ~= "ready" then return s end
+    if s.runKey == "inactive" then
+        s.state = "empty"; return s
+    end
     local step = GetCurrentStep(a)
     observedNativeStep = step
     if not step then
         s.state = "loading"; return s
     end
-    local presentation = APRPresentation.ResolveStep(a, step)
+    local presentation = APRPresentation.ResolveStep(a, step, data)
     local questFacts = {}
     s.questFactIDs = questFacts
     AddQuestFactID(questFacts, presentation.primaryQuestID)
@@ -484,6 +576,7 @@ local function ReadSnapshot()
             row.tooltipKind, row.tooltipID = kind, id
             if native and (tonumber(nativeQuest) or R.Scalar(native.isScenario) == true) then
                 row.hoverStepKey, row.hoverRoute, row.nativeQuest = index, s.id, nativeQuest
+                row.isScenario = R.Scalar(native.isScenario) == true
             end
             row.objectiveKey, row.questID = entry.key, questID; main.rows[#main.rows + 1] = row
         end
@@ -507,7 +600,8 @@ local function ReadSnapshot()
         if not professionPrimary then
             local note = presentation.subtext
             if contact then note = nil end
-            main.rows = R.Rows(presentation.title, note, actionNames[key] or "goal", nil, nil, "instruction")
+            main.rows = R.Rows(presentation.title, note, actionNames[key] or "goal",
+                presentation.achievementDone and "complete" or nil, nil, "instruction")
             if contact then table.insert(main.rows, 1, contact) end
         end
         for _, row in ipairs(main.rows) do
@@ -520,8 +614,26 @@ local function ReadSnapshot()
                 for _, row in ipairs(R.Rows(nil, presentation.subtext)) do main.rows[#main.rows + 1] = row end
             end
         end
-        if #main.rows == 0 then main.rows = R.Rows(presentation.title, presentation.subtext, "goal", nil, nil,
-                "instruction") end
+        if #main.rows == 0 then
+            main.rows = R.Rows(presentation.title, presentation.subtext, "goal", nil, nil,
+                "instruction")
+        end
+        if presentation.noteText then
+            if (step.LootItems or step.SkillGoal) and step.SelfFoundNote == nil and data
+                and a.CATEGORIES and data.category == a.CATEGORIES.Professions
+                and a.EXPANSIONS and data.expansion == a.EXPANSIONS.Forever
+                and ERR_PLAYER_IS_SELF_FOUND_CANNOT_USE_AUCTION_HOUSE and R.Call(a, "IsSelfFoundCharacter") then
+                main.rows[#main.rows + 1] = {
+                    text = ERR_PLAYER_IS_SELF_FOUND_CANNOT_USE_AUCTION_HOUSE,
+                    kind = "tip",
+                    purpose = "warning",
+                    fullHeight = true
+                }
+            end
+            for _, row in ipairs(R.NoteTips(presentation.noteText, presentation.title)) do
+                main.rows[#main.rows + 1] = row
+            end
+        end
     else
         local primary = main.rows[#main.rows]
         local notes = {}
@@ -554,7 +666,10 @@ local function ReadSnapshot()
             rows = R.Rows(NativeText(entry.text), nil, "complete")
         }
     end
-    s.target = ExtractNativeTarget(a, step, index, presentation)
+    s.target = ExtractNativeTarget(a, step, index, presentation, data)
+    if s.target then
+        s.decorationSig = s.target.aprDestinationSource .. ":" .. tostring(s.target.aprTrainerID or "")
+    end
     return s
 end
 
@@ -608,7 +723,11 @@ function API.GetRowMenuAction(snapshot, row)
     local context = R.Call(a, "CaptureStepContext")
     if context then
         return {
-            provider = PROVIDER, label = "Recover Missing Quest", context = context, questID = row.recoveryQuestID,
+            provider = PROVIDER,
+            label = "Recover Missing Quest",
+            context = context,
+            questID = row.recoveryQuestID,
+            runKey = snapshot.runKey,
         }
     end
 end
@@ -616,7 +735,9 @@ end
 function API.GetRowActionState(action)
     local a = GetAPR()
     if InCombatLockdown() then return false, "Quest recovery is unavailable during combat." end
-    if not (a and API.GetSnapshot().state == "ready" and R.Call(a, "IsStepContextCurrent", action.context)
+    if not (a and API.GetSnapshot().state == "ready" and action.runKey == API.GetSnapshot().runKey
+            and (not action.runKey or action.runKey == EventRun(a, R.Call(a, "GetRouteData", a.ActiveRoute)))
+            and R.Call(a, "IsStepContextCurrent", action.context)
             and CanRecover(a, GetCurrentStep(a), action.questID)) then
         return false, "This quest no longer needs recovery on the current APR step."
     end
@@ -666,6 +787,7 @@ function API.RunAction(action, expectedGuide, expectedStep, _, expectedEpoch)
             or a.ActiveRoute ~= expectedGuide or GetCurrentStepIndex(a) ~= expectedStep) then
         return false, "stale"
     end
+    if s.runKey and s.runKey ~= EventRun(a, R.Call(a, "GetRouteData", s.id)) then return false, "stale" end
     if s.state ~= "ready" then return false, "unavailable" end
     local method = ({ previous = "PreviousQuestStep", next = "SkipQuestStep", skip = "SkipQuestStep",
         complete = "SkipQuestStep", reload = "UpdateQuestAndStep" })[action]
@@ -737,6 +859,15 @@ local function InstallHooks()
         end)
     end)
     hook(APR.Arrow, "SetCoord", scheduleFor("APRArrowSetCoord"))
+    hook(APR.EventRoutes, "Refresh", scheduleFor("APREventRefresh"))
+    hook(APR, "SetRouteProgress", function(a, key, _, reason)
+        if reason ~= "reset" or key ~= a.ActiveRoute then return end
+        local route = a.RouteQuestStepList and a.RouteQuestStepList[key]
+        if route and route.schedule then
+            eventReset = eventReset + 1
+            API.Schedule("APREventReset")
+        end
+    end)
     hook(APR.RouteCatalog, "ChangePath", function()
         -- Current native callers are route-browser actions. Merely adding a
         -- future route must not take ownership of the currently running guide.
@@ -810,8 +941,10 @@ local function GetDebugLines(genericLines)
     lines[#lines + 1] = table.concat({
         "apr",
         "loaded=" .. tostring(IsLoaded()),
+        "version=" .. tostring(APR.version or "-"),
         "visibility=" .. tostring(GetVisibilityState()),
         "activeRoute=" .. tostring(APR.ActiveRoute or "-"),
+        "event=" .. tostring(EventRun(APR, R.Call(APR, "GetRouteData", APR.ActiveRoute)) or "-"),
         "step=" .. tostring(stepIndex or "-"),
         "fallbackMap=" .. tostring(fallbackMapID or "-"),
         "zoneHint=" .. tostring(zoneHint or "-"),
@@ -826,6 +959,9 @@ local function GetDebugLines(genericLines)
             "subtext=" .. FormatDebugText(target.subtext),
             "source=" .. tostring(target.source),
             "coords=" .. FormatCoords(target.mapID, target.x, target.y),
+            "height=" .. tostring(target.navigationHeight or "-"),
+            "destination=" .. tostring(target.aprDestinationSource or "-"),
+            "trainer=" .. tostring(target.aprTrainerID or "-"),
             "questID=" .. tostring(target.semanticQuestID),
             "questIDs=" .. FormatQuestIDs(target.aprQuestIDs),
             "stepKey=" .. tostring(target.aprStepKey or "-"),
@@ -836,6 +972,11 @@ local function GetDebugLines(genericLines)
         lines[#lines + 1] = "aprTarget=nil suppressed=" .. tostring(suppressed)
     end
 
+    local search = Navigation and Navigation.lastServiceSearch
+    if search then
+        lines[#lines + 1] = ("aprSearch service=%s status=%s callbacks=%d"):format(search.service,
+            tostring(search.status), search.callbacks)
+    end
     if type(genericLines) == "table" then
         for index = 1, #genericLines do
             lines[#lines + 1] = genericLines[index]

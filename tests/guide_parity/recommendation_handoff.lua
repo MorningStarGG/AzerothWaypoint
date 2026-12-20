@@ -19,7 +19,13 @@ local function beeline(f, stop)
         }
     }
     SlashCmdList = {}
-    LibStub = function() return {} end
+    -- Both quests and the player are at the same contact. Beeline checks
+    -- world-space distance before treating an offered pickup as stale.
+    local hbd = {
+        GetWorldCoordinatesFromZone = function(_, x, y, map) return x * 1000, y * 1000, map end,
+        GetPlayerWorldPosition = function() return f.x * 1000, f.y * 1000, f.map end
+    }
+    LibStub = function(name) return name == "HereBeDragons-2.0" and hbd or {} end
     loadModule("Beeline", "Core", r)
     loadModule("Beeline", "Util", r)
     r.Jobs = { Inside = function() return false end }

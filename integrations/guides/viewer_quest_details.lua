@@ -2,8 +2,7 @@
 -- Guide Viewer quest details
 -- ============================================================
 --
--- Resolves the quest ID behind a viewer row and offers its available quest-log
--- action in the row menu.
+-- Resolve the quests behind a row for its tooltip and quest-log actions.
 
 local NS = _G.AzerothWaypointNS
 local Common = NS.Internal.GuideTrackerViewer
@@ -11,8 +10,14 @@ local Details = {}
 Common.QuestDetails = Details
 local sources = {}
 
+local function Public(value)
+    if issecretvalue and issecretvalue(value) or canaccessvalue and not canaccessvalue(value) then return nil end
+    if type(value) == "table" and canaccesstable and not canaccesstable(value) then return nil end
+    return value
+end
+
 local function QuestID(value)
-    if issecretvalue and issecretvalue(value) then return end
+    value = Public(value)
     if type(value) == "number" and value > 0 and value < math.huge and value == math.floor(value) then return value end
 end
 local function Append(ids, id)
@@ -51,9 +56,12 @@ local function Context(frame, key)
 end
 function Details.BindRow(line, block, row, key)
     Details.Clear(line)
-    if not QuestID(row.questID) and (type(row.questIDs) ~= "table" or #row.questIDs == 0) then return end
+    local quests = Public(row.questIDs)
+    if not QuestID(row.questID) and (type(quests) ~= "table" or #quests == 0) then return end
     local ids = {}
-    for _, id in ipairs(row.questIDs or {}) do Append(ids, id) end
+    if type(quests) == "table" then
+        for _, id in ipairs(quests) do Append(ids, id) end
+    end
     Append(ids, row.questID)
     if #ids == 0 then return end
     local context = Context(line, key)
@@ -69,15 +77,75 @@ end
 function Details.BindSection(block, key, rows)
     local context = block._awpQuestDetails or Context(block, key)
     for _, row in ipairs(rows or {}) do
-        for _, id in ipairs(row.questIDs or {}) do Append(context.ids, id) end
+        local quests = Public(row.questIDs)
+        if type(quests) == "table" then
+            for _, id in ipairs(quests) do Append(context.ids, id) end
+        end
         Append(context.ids, row.questID)
     end
     if #context.ids > 0 then block._awpQuestDetails = context end
 end
 
 -- ============================================================
--- Quest-log availability and opening
+-- Hover details and quest-log actions
 -- ============================================================
+
+local function Current(context)
+    local source, revision, valid = ReadSource(context.provider)
+    -- A progress-only update can replace the snapshot while keeping every
+    -- bound row and its quest identity intact.
+    local sameRows = type(source) == "table" and type(context.source) == "table" and source.rowTextSource
+        and source.rowTextSource == context.source.rowTextSource
+    return valid and context.valid and context.anchor._awpQuestDetails == context
+        and (source == context.source or sameRows) and revision == context.revision
+        and (type(source) ~= "table" or source.current == context.current)
+        and (type(context.anchor.IsVisible) ~= "function" or context.anchor:IsVisible())
+end
+
+function Details.HasTooltipQuest(line, row)
+    local context = line._awpQuestDetails
+    return context and #context.ids == 1 and row and row.kind ~= "tip" and not row.isScenario
+        and C_QuestLog and (C_QuestLog.IsEliteQuest or C_QuestLog.GetQuestTimers)
+end
+
+local function RemainingTime(id)
+    local timers = Public(C_QuestLog.GetQuestTimers())
+    if type(timers) ~= "table" then return end
+    for _, timer in ipairs(timers) do
+        if type(Public(timer)) == "table" and Public(timer.questID) == id then
+            local seconds = Public(timer.questTimer)
+            if type(seconds) == "number" and seconds > 0 and seconds < math.huge then
+                return Public(SecondsToTime(math.ceil(seconds)))
+            end
+            return
+        end
+    end
+end
+
+-- Only read live quest data on hover or controller focus. Do not retain
+-- timers on a pooled line or attribute one quest's timer to a group.
+function Details.TooltipFacts(line, row, questLink)
+    if not Details.HasTooltipQuest(line, row) or not Current(line._awpQuestDetails) then return end
+    local id = line._awpQuestDetails.ids[1]
+    local facts
+    if not questLink and ELITE and C_QuestLog.IsEliteQuest then
+        local ok, elite = pcall(C_QuestLog.IsEliteQuest, id)
+        if ok and Public(elite) == true then facts = { { text = ELITE, purpose = "detail" } } end
+    end
+    if TIME_REMAINING and SecondsToTime and C_QuestLog.GetQuestTimers then
+        if questLink then
+            if not C_QuestLog.ShouldDisplayTimeRemaining then return end
+            local ok, native = pcall(C_QuestLog.ShouldDisplayTimeRemaining, id)
+            if not ok or Public(native) ~= false then return end
+        end
+        local ok, time = pcall(RemainingTime, id)
+        if ok and type(time) == "string" and time ~= "" then
+            facts = facts or {}
+            facts[#facts + 1] = { text = TIME_REMAINING, right = time, purpose = "detail" }
+        end
+    end
+    return facts
+end
 
 -- Resolve the active host at invocation, not the selected AWP appearance.
 -- Replacement windows are native addon methods, isolated here as current contracts.
@@ -114,10 +182,7 @@ end
 ---@return string? kindOrReason
 ---@return table? native
 local function Available(context, id)
-    local source, revision, valid = ReadSource(context.provider)
-    if not valid or not context.valid or context.anchor._awpQuestDetails ~= context or source ~= context.source or revision ~= context.revision
-        or type(source) == "table" and source.current ~= context.current
-        or type(context.anchor.IsVisible) == "function" and not context.anchor:IsVisible() then
+    if not Current(context) then
         return false, "The guide entry changed. Open its menu again."
     end
     if not C_QuestLog or not C_QuestLog.GetLogIndexForQuestID then return false, "Quest log is unavailable." end

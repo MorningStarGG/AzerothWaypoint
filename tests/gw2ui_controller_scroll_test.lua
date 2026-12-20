@@ -9,15 +9,25 @@ local function Run(flavor)
     local custom = common.CustomHost
     local frame = getmetatable(UIParent)
     function frame:GetPoint() if self.point then return unpack(self.point) end end
+
     function frame:GetDebugName() return self.name or "native-section" end
-    PixelUtil = {GetNearestPixelSize = function(value) return math.floor(value + 0.5) end}
+
+    PixelUtil = { GetNearestPixelSize = function(value) return math.floor(value + 0.5) end }
     local queued = {}
-    GW2_ADDON = {settings = {objectives = {enabled = true}}, QuestTrackerScrollableContainer = {},
-        QuestTrackerFixedContainer = {}, ObjectiveTrackerContainer = {},
-        CombatQueue = {Queue = function(_, key, callback, args) queued[key] = {callback, args} end},
-        LoadObjectivesTracker = function() end, ApplyObjectivesTrackerModuleOrder = function() end,
-        GetObjectivesFirstObjectiveOffset = function() return 0 end}
+    GW2_ADDON = {
+        settings = { objectives = { enabled = true } },
+        QuestTrackerScrollableContainer = {},
+        QuestTrackerFixedContainer = {},
+        ObjectiveTrackerContainer = {},
+        CombatQueue = { Queue = function(_, key, callback, args) queued[key] = { callback, args } end },
+        LoadObjectivesTracker = function() end,
+        ApplyObjectivesTrackerModuleOrder = function() end,
+        GetObjectivesFirstObjectiveOffset = function() return 0 end
+    }
     local gw = GW2_ADDON
+    function gw.CombatQueue:RunOrQueue(key, callback, args)
+        if InCombatLockdown() then self:Queue(key, callback, args) else callback(unpack(args or {})) end
+    end
 
     -- Execute the installed owner's private scroll path, sticky headers,
     -- indicator, mouse wheel, geometry and secure-item combat queue on BOTH
@@ -29,7 +39,7 @@ local function Run(flavor)
     local wheel = assert(source:find("function GwObjectivesTrackerMixin:CreateTrackerScrollFrame(", last, true))
     local wheelEnd = assert(source:find("function GwObjectivesTrackerMixin:CreateTrackerContainer(", wheel, true))
     local chunk = assert(loadstring(source:sub(first, last - 1) .. source:sub(wheel, wheelEnd - 1)))
-    local env = setmetatable({GW = gw}, {__index = _G})
+    local env = setmetatable({ GW = gw }, { __index = _G })
     setfenv(chunk, env); chunk()
     local root = CreateFrame("Frame", "GwQuestTracker", UIParent)
     root:SetSize(268, 400); root.y = 800
@@ -41,10 +51,13 @@ local function Run(flavor)
     local fixed = CreateFrame("Frame", nil, root); fixed:SetHeight(40)
     gw.QuestTrackerFixedContainer[1] = fixed
     function child:GetTop() return root:GetTop() - fixed:GetHeight() - view.gwStickyInset + view:GetVerticalScroll() end
+
     -- Deliberately expose a larger frame rect than the owner's visible area.
     -- Focus reveal must ask GW's viewport helper rather than this rectangle.
     function view:GetTop() return root:GetTop() end
+
     function view:GetBottom() return -5000 end
+
     local function Section(height, headerHeight)
         local section = CreateFrame("Frame", nil, child); section:SetHeight(height)
         section.blocks, section.numQuests = {}, 0
@@ -56,18 +69,19 @@ local function Run(flavor)
                 top = top - other:GetHeight()
             end
         end
+
         table.insert(gw.QuestTrackerScrollableContainer, section)
         return section
     end
     local firstSection, secondSection = Section(500, 30), Section(400, 20)
-    for _, key in ipairs({"Dungeon", "Zone", "Campaign", "Bonus"}) do gw.ObjectiveTrackerContainer[key] = {blocks = {}} end
+    for _, key in ipairs({ "Dungeon", "Zone", "Campaign", "Bonus" }) do gw.ObjectiveTrackerContainer[key] = { blocks = {} } end
     gw.ObjectiveTrackerContainer.Quests = firstSection
     input = assert(io.open(path(flavor, "GW2_UI/Games/Shared/Mixin/GwObjectivesBlockMixin.lua")))
     source = input:read("*a"); input:close()
     first = assert(source:find("function GwObjectivesBlockTemplateMixin:UpdateObjectiveActionButtonPosition()", 1, true))
     GwObjectivesBlockTemplateMixin = {}
     chunk = assert(loadstring(source:sub(first)))
-    setfenv(chunk, setmetatable({GW = gw}, {__index = _G})); chunk()
+    setfenv(chunk, setmetatable({ GW = gw }, { __index = _G })); chunk()
     local block = CreateFrame("Frame", nil, firstSection)
     block.hasItem, block.fromContainerTopHeight = true, 200
     block.actionButton = CreateFrame("Button", nil, root, "SecureActionButtonTemplate")
@@ -78,6 +92,7 @@ local function Run(flavor)
         assert(not f.combat, "secure item moved during combat")
         itemWrites = itemWrites + 1; setItemPoint(self, ...)
     end
+
     block.UpdateObjectiveActionButtonPosition = GwObjectivesBlockTemplateMixin.UpdateObjectiveActionButtonPosition
     firstSection.blocks[1], firstSection.numQuests = block, 1
 
@@ -86,7 +101,9 @@ local function Run(flavor)
     local container = host.GetContainer()
     local module = CreateFrame("Frame", nil, container)
     local guideUpdates = 0
-    module.Update = function(self) guideUpdates = guideUpdates + 1; self.isDirty = false; return 80 end
+    module.Update = function(self)
+        guideUpdates = guideUpdates + 1; self.isDirty = false; return 80
+    end
     assert(host:SetModuleContainer(module, container)); f.Flush()
     local layouts, originalRange = host.counters.layouts, view.GetVerticalScrollRange
     assert(view.maxScroll == container:GetHeight() + 900 - 360)
@@ -121,8 +138,10 @@ local function Run(flavor)
 
     local row = CreateFrame("Frame", nil, module); row:SetHeight(20)
     function row:GetTop() return 500 + view.gwScroll end
+
     function row:GetBottom() return self:GetTop() - self:GetHeight() end
-    pad.RegisterWindow(module, {manual = true, tracker = true})
+
+    pad.RegisterWindow(module, { manual = true, tracker = true })
     pad.Reveal(row, module)
     assert(view.gwScroll == 120 and view:GetVerticalScroll() == 150, "focus reveal used the unbounded frame rectangle")
     local updatesBeforeIdle = guideUpdates
@@ -134,7 +153,9 @@ local function Run(flavor)
     view:SetVerticalScroll(280)
     assert(view.gwScroll == 250 and itemWrites == beforeItems and next(queued), "native combat queue was bypassed")
     f.combat = false
-    for key, call in pairs(queued) do queued[key] = nil; call[1](unpack(call[2])) end
+    for key, call in pairs(queued) do
+        queued[key] = nil; call[1](unpack(call[2]))
+    end
     assert(itemWrites == beforeItems + 1)
     firstSection:SetHeight(10); secondSection:SetHeight(10)
     root:LayoutChanged()
@@ -148,7 +169,8 @@ local function Run(flavor)
     view:SetVerticalScroll(7); assert(view:GetVerticalScroll() == 7 and view.gwScroll == 0)
     assert(host:SetModuleContainer(module, container)); f.Flush()
     local count = 0
-    for _, hook in ipairs(f.nativeHooks) do if hook.target == view and hook.method == "SetVerticalScroll" then count = count + 1 end end
+    for _, hook in ipairs(f.nativeHooks) do if hook.target == view and hook.method == "SetVerticalScroll" then count =
+            count + 1 end end
     assert(count == 1 and view.SetVerticalScroll == setter, "reattachment added another scroll hook")
     container:RemoveModule(module); f.Flush()
     view.IsProtected = function() return true end
@@ -158,4 +180,5 @@ end
 
 Run("forever")
 Run("retail")
-print("Installed GW2 owners: controller scroll, sticky headers, viewport, items, combat, mouse wheel, idle and detach passed")
+print(
+"Installed GW2 owners: controller scroll, sticky headers, viewport, items, combat, mouse wheel, idle and detach passed")

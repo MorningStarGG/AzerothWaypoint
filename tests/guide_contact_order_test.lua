@@ -47,9 +47,13 @@ local function check(section, questID, key)
 end
 
 local function verify(key, kind, client)
+    -- Release the previous native fixture before loading another guide's
+    -- engine and replacing its private state in this Lua 5.1 process.
+    collectgarbage("collect")
     local case = scenario(kind)
     local f = fixture.setup(client, case)
-    assert(adapters[key](f, case, client))
+    local target = adapters[key](f, case, client)
+    assert(target, client .. "/" .. key .. "/" .. kind .. " did not publish a target")
     local internal = f.NS.Internal
     local id = case.stop.quests[1].id
     local section

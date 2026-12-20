@@ -659,7 +659,7 @@ if file then
     EllesmereUIQuestTracker.FollowMaxH = function() end
     EllesmereUIQuestTracker.HeaderDockBegin = noop
     EllesmereUIQuestTracker.HeaderDockEnd = noop
-    root.hdrX, root.keptPush = 0, 0
+    root.hdrX, root.keptPush, root.listGap = 0, 0, 0
     EllesmereUIQuestTracker.objFold = {}
     EllesmereUIQuestTracker.RefitChrome = noop
     local visibility = assert(source:match("function UpdateVisibility%(%)%s*(.-)\nend"))
@@ -1030,6 +1030,7 @@ if file then
     environment.Dock = function() return false end
     environment.Panels = noop
     EllesmereUIQuestTracker.SkinKeptHeaders = noop
+    EllesmereUIQuestTracker.ListWidth = function() return root:GetWidth() end
     environment.keptShown = true
     environment.Push = function() return push end
     environment.follow = { on = false, due = true, known = nil, scratch = {}, pt = {} }

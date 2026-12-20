@@ -136,7 +136,7 @@ local function BuildActionOrder(APR)
     return order
 end
 
-local function DetectStepKey(APR, step, fallbackKey)
+local function DetectStepKey(APR, step, fallbackKey, note)
     if type(step) ~= "table" then
         return fallbackKey
     end
@@ -149,7 +149,7 @@ local function DetectStepKey(APR, step, fallbackKey)
             end
         end
     end
-    if step.Note ~= nil then
+    if note then
         return "Note"
     end
     return fallbackKey
@@ -460,24 +460,26 @@ local function BuildUseSpellTitle(step, genericTitle)
     return title, "useSpell", questID, questID and { questID } or {}
 end
 
-local function ResolveNoteTitle(APR, step)
-    local note = type(step) == "table" and step.Note or nil
-    if note == nil then
-        return nil
-    end
-    if type(note) == "table" then
-        note = note[1]
-    end
-    if type(APR) == "table" and type(APR.ResolveStepText) == "function" then
-        local text = TrimText(SafeCall(function()
-            local resolved = APR:ResolveStepText(note)
-            return resolved
-        end))
-        if text then
-            return text, "note"
+local function StepNote(APR, step)
+    -- A nil result can deliberately suppress a trade instruction.
+    if APR and APR.GetStepNote then return SafeCall(APR.GetStepNote, APR, step) end
+    return step.Note
+end
+
+local function NoteLines(APR, note)
+    if not note then return end
+    local resolved = SafeCall(APR and APR.ResolveStepTextList, APR, note)
+    local lines = {}
+    for _, entry in ipairs(resolved or (type(note) == "table" and note or { note })) do
+        local text
+        if resolved then
+            text = entry.text
+        else
+            text = SafeCall(APR and APR.ResolveStepText, APR, entry) or entry
         end
+        lines[#lines + 1] = TrimText(text)
     end
-    return TrimText(note), "note"
+    return lines
 end
 
 local function ParseButtonQuestIDs(value)
@@ -630,7 +632,7 @@ end
 -- Step presentation
 -- ============================================================
 
-function M.ResolveStep(APR, step)
+function M.ResolveStep(APR, step, route)
     if type(step) ~= "table" then
         return {
             title = "APR step",
@@ -641,8 +643,11 @@ function M.ResolveStep(APR, step)
     end
 
     local genericTitle, genericKey = GetStepString(APR, step)
-    local stepKey = DetectStepKey(APR, step, genericKey)
-    local title, titleSource, primaryQuestID, questIDs
+    local note = StepNote(APR, step)
+    if not note and genericKey == "Note" then genericTitle, genericKey = nil, nil end
+    local notes = NoteLines(APR, note)
+    local stepKey = DetectStepKey(APR, step, genericKey, note)
+    local title, titleSource, primaryQuestID, questIDs, achievementDone
 
     if stepKey == "PickUp" then
         title, titleSource, primaryQuestID, questIDs = BuildQuestHandoff(APR, step, "accept")
@@ -657,8 +662,20 @@ function M.ResolveStep(APR, step)
     elseif stepKey == "UseSpell" then
         title, titleSource, primaryQuestID, questIDs = BuildUseSpellTitle(step, genericTitle)
     elseif stepKey == "Note" then
-        title, titleSource = ResolveNoteTitle(APR, step)
+        title, titleSource = notes and notes[1], "note"
         questIDs = {}
+    elseif stepKey == "DoScenario" and route and route.schedule and route.schedule.areaPoiID then
+        title, titleSource = TrimText(route.label), "event"
+    elseif (stepKey == "EnterInstance" or stepKey == "LeaveInstance")
+        and type(step[stepKey]) == "table" and step[stepKey].dungeonKey and APR and APR.GetDungeonTravelText then
+        title = TrimText(SafeCall(APR.GetDungeonTravelText, APR, step))
+        titleSource = title and "dungeon" or "aprGeneric"
+    elseif stepKey == "Achievement" and APR and APR.IsAchievementStepComplete then
+        local ok, done, text = pcall(APR.IsAchievementStepComplete, APR, step)
+        if ok and not (issecretvalue and (issecretvalue(done) or issecretvalue(text))) then
+            title, achievementDone = TrimText(text), done == true
+        end
+        titleSource = title and "achievement" or "aprGeneric"
     elseif stepKey == "Scenario" then
         title = TrimText(SafeCall(APR.GetScenarioCriteriaProgressText, APR, step.Scenario))
         titleSource = title and "nativeScenarioCriteria" or "aprGeneric"
@@ -686,6 +703,13 @@ function M.ResolveStep(APR, step)
     end
 
     local subtext, subtextSource = BuildSubtext(APR, step)
+    local firstNote = notes and notes[1] == title and 2 or 1
+    local noteText = notes and #notes >= firstNote and table.concat(notes, "\n", firstNote) or nil
+    if noteText and (stepKey == "Note" or step.SelfFoundNote ~= nil) then
+        subtext = subtext and subtext .. "\n" .. noteText or noteText
+        subtextSource = "aprNote"
+        noteText = nil
+    end
     local handoff = stepKey == "PickUp" and "accept" or stepKey == "Done" and "turnin" or nil
     local variants = handoff == "accept" and step.PickUpDB or handoff == "turnin" and step.DoneDB
     local common = NS.Internal.GuidePresentation
@@ -699,6 +723,8 @@ function M.ResolveStep(APR, step)
         title = title,
         rawTitle = title,
         subtext = subtext,
+        noteText = noteText,
+        achievementDone = achievementDone,
         stepKey = stepKey,
         questIDs = questIDs,
         primaryQuestID = primaryQuestID,

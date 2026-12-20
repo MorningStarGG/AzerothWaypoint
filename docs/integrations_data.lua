@@ -143,11 +143,12 @@ local INTEGRATIONS = {
         name = "Azeroth Pilot Reloaded",
         addons = { "APR" },
         url = "https://www.curseforge.com/wow/addons/azeroth-pilot-reloaded",
-        summary = "Follow APR leveling routes using your chosen AWP travel planner.",
+        summary = "Follow APR routes using your chosen AWP travel planner.",
         bullets = {
             "Show guide instructions and objective progress in an optional Tracker Viewer.",
             "Next and the step checkbox skip the current step, Back uses APR's undo. Open New Guide opens APR's route browser.",
             "Recover a missing quest from its Tracker Viewer menu and route to APR map waypoints through AWP.",
+            "Follow active Retail events, see Self-Found instructions on Forever and go to the trainer APR selects for a lesson.",
             "Search Nearby can use APR's service data. APR can also supply dungeon or Delve entrances when other sources have no verified result.",
             "Use /awp apr help for guide commands.",
         },

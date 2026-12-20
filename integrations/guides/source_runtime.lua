@@ -139,13 +139,15 @@ function Runtime.Signature(snapshot, trackDestination)
             parts[#parts + 1] = row.kind or ""
             parts[#parts + 1] = row.action or ""
             parts[#parts + 1] = row.role or ""
-            if row.purpose or row.sectionGuidance then parts[#parts + 1] = (row.purpose or "") ..
-                "/" .. (row.sectionGuidance or "") end
+            if row.purpose or row.sectionGuidance then
+                parts[#parts + 1] = (row.purpose or "") ..
+                    "/" .. (row.sectionGuidance or "")
+            end
             parts[#parts + 1] = row.colorRole or ""
             parts[#parts + 1] = row.tooltipTitle or ""
             if row.nativeQuest or row.subQuest then
                 parts[#parts + 1] = (row.subQuest and "subquest:" or "quest:") ..
-                tostring(row.subQuest or row.nativeQuest)
+                    tostring(row.subQuest or row.nativeQuest)
             end
             if row.tooltipID then
                 parts[#parts + 1] = tostring(row.tooltipKind) .. ":" .. row.tooltipID
@@ -240,9 +242,11 @@ function Runtime.Create(config)
             config.observeQuestFacts(questIDs)
         end
         nextSnapshot.steps = nextSnapshot.steps or {}
-        if nextSnapshot.id ~= snapshot.id then api.epoch = api.epoch + 1 end
+        -- Recurring guides can restart with the same route ID and step number.
+        local runChanged = nextSnapshot.runKey ~= snapshot.runKey
+        if nextSnapshot.id ~= snapshot.id or runChanged then api.epoch = api.epoch + 1 end
         local signature, routeSignature = Runtime.Signature(nextSnapshot, config.routeFromDestination)
-        local changed = signature ~= snapshot.signature
+        local changed = runChanged or signature ~= snapshot.signature
         local routingChanged = changed and (not config.routeFromDestination or routeSignature ~= snapshot.routeSignature
             or snapshot.state ~= nextSnapshot.state or snapshot.id ~= nextSnapshot.id)
         if changed then

@@ -181,7 +181,7 @@ expect(not routing.specialActionCasting and refreshes == 2, "a click without a c
 
 routing.specialActionState = useAction
 NS.ApplySpecialAction(useAction)
-assert(button.visibility == "[combat] hide, show")
+assert(button.visibility == "[combat] hide; show")
 combat = true
 event(eventFrame, "PLAYER_REGEN_DISABLED")
 assert(not routing.specialActionPresented and routing.pendingSpecialAction == useAction)

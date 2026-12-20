@@ -21,6 +21,8 @@ def main():
     cases.extend(("tests/overlap_appearance_test.lua", style) for style in ("daylight", "gw2ui", "elvui"))
     cases.append(("tests/gw2ui_appearance_test.lua", "retail"))
     cases.append(("tests/addon_load_order_test.lua", "forever"))
+    for client, interface in (("retail", "120107"), ("retail", "120200"), ("forever", "16002")):
+        cases.append(("tests/addon_load_order_test.lua", client, ".", interface))
     cases.append(("tests/syling_viewer_host_test.lua", "retail"))
     cases.append(("tests/ellesmere_viewer_test.lua", "retail"))
     passed = skipped = 0

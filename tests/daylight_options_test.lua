@@ -172,9 +172,11 @@ showing = true
 for size = 15, 24 do assert(d.SetSetting("guide.zygor", "bodySize", size)) end
 assert(d.GetSettings("guide.zygor").bodySize == 24 and apiRefreshes == 0)
 local panelTimers = 0
-for _, delay in ipairs(delays) do if delay ~= 0 then
+for _, delay in ipairs(delays) do
+    if delay ~= 0 then
         panelTimers = panelTimers + 1; assert(delay == 0.05)
-    end end
+    end
+end
 assert(panelTimers == 1)
 f.Flush()
 assert(apiRefreshes == 1 and lastSize == 24 and refreshes == 0)
@@ -221,9 +223,13 @@ if h then
     }
     local motionEnv = {
         Motion = motion,
-        DUI = { Pad = { Leaving = function(frame)
-            assert(frame == nativeFrame); released = true
-        end } },
+        DUI = {
+        Pad = {
+                Leaving = function(frame)
+                    assert(frame == nativeFrame); released = true
+                end
+            }
+        },
         fadeKey = function(frame) return frame end,
         feel = function()
             return { Cancel = function() end, Run = function(_, _, _, _, _, _, _, done) finish = done end }
@@ -321,6 +327,7 @@ if h then
             DUI = dui,
             current = hit.page.id,
             query = "",
+            searching = function() return false end,
             pageFrames = { [hit.page.id] = page },
             scroll = f.Frame(),
             scrollView = 300,

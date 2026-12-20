@@ -162,11 +162,11 @@ Supported wearable teleport items can be equipped, used, and restored as part of
 
 Supported guide integrations provide convenient searches for nearby services such as vendors, repair NPCs, auctioneers, bankers, mailboxes, profession trainers, and workshops.
 
-`/awp search` tries ready Zygor, Dugi and Polestar integrations in **General > Guide Viewer Order**. The guide does not need to be active or have its Viewer enabled. The first matching result uses your selected AWP travel planner.
+`/awp search` searches using available guide providers, in **General > Guide Viewer Order**. The guide does not need to be active or have its Viewer enabled. The first matching result uses your selected AWP travel planner.
 
 Right-click the AWP minimap button and open **Search Nearby** to browse the combined services your available providers support. Vendors, professions, classes, weapon masters and workshops have their own submenus where available. Each entry uses the same fallback as the command. Class choices include every class a provider can explicitly search, providers restricted to your own class are skipped for other classes. Use `/awp search help` for the current list.
 
-On Forever, Mapzeroth adds **Next Profession Rank** and Banks to Search Nearby. Pick a profession you know to find the trainer, book vendor or quest giver for your next rank. You can also use `/awp search next rank first aid`.
+On Forever, hunters can use `/awp search pet trainer` with APR's pet trainer data. Mapzeroth adds **Next Profession Rank** and Banks to Search Nearby. Pick a profession you know to find the trainer, book vendor or quest giver for your next rank. You can also use `/awp search next rank first aid`.
 
 ```text
 /awp search vendor
@@ -327,11 +327,15 @@ Support depends on compatible current addon releases and available game data.
 
 Multiple guide addons can remain visible at the same time, but only one destination controls navigation at a time. A manual route or another guide can become active without deleting your existing guide progress.
 
+Hover over a single quest in a Tracker Viewer or focus it with a controller to see its elite status and remaining time when available. Reopen the tooltip to refresh the time.
+
 ### Azeroth Pilot Reloaded (APR)
 
 APR supports an independent Tracker Viewer, guide actions, chat instructions, and navigation through your chosen planner.
 
 Next and the step checkbox use APR's native skip behavior, Back uses its undo feature. Route selection opens APR's own route browser.
+
+AWP follows active Retail events as their locations change or their progress resets. On Forever, the Viewer uses APR's Self-Found instructions. When APR selects a trainer for the current lesson, AWP uses that trainer's location. Manual trainer searches still look for the nearest match.
 
 ### Dugi Guides
 

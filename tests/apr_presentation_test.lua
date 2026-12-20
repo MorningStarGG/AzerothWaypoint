@@ -125,6 +125,13 @@ owner({ LearnProfession = 99411, BuyMerchant = { { questID = 123 } } }, "LearnPr
 owner({ GetFP = 99411 }, "GetFP", nil)
 owner({ KillNPC = 99411 }, "KillNPC", nil)
 owner({ Note = "A note", UseSpell = { spellID = 99411 } }, "UseSpell", nil)
+assert(resolve({ Note = "Legacy note" }).title == "Legacy note")
+APR.GetStepNote = function(_, step) return step.SelfFoundNote or nil end
+result = resolve({ Note = "Buy materials", SelfFoundNote = { "Gather materials", "Use the forge" } })
+assert(result.title == "Gather materials" and result.subtext == "Use the forge")
+result = resolve({ Note = "Buy materials", SelfFoundNote = false })
+assert(result.title ~= "Buy materials" and not result.noteText and not result.subtext)
+APR.GetStepNote = nil
 owner({ Button = { ["99411-1"] = 287505 } }, "Button", 99411)
 result = owner({ UseItem = { itemID = 10, questID = 99411 }, label = "Use %s" }, "UseItem", 99411)
 assert(result.title == "Use Journal", "Item template did not format its localized name")

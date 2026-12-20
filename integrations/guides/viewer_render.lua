@@ -55,14 +55,14 @@ local sections = {
     { "detail",  "Details" }, { "reason", "Why this step?" }, { "followup", "Leads to" },
 }
 
-local function TooltipNotes(title, row, details, tips)
-    if not HasTips(details) and not HasTips(tips) then return end
+local function TooltipNotes(title, row, details, tips, facts)
+    if not HasTips(details) and not HasTips(tips) and not facts then return end
     local seen, groups = {}, {}
     local count = 0
     local function Include(text, right)
         local plain = NS.Internal.GuidePresentation.NormalizeText(text)
         local key = plain and plain:lower()
-        if key and right then key = key .. "\031" .. right end
+        if key and right and text ~= TIME_REMAINING then key = key .. "\031" .. right end
         if not key or seen[key] then return false end
         seen[key] = true
         return true
@@ -95,12 +95,15 @@ local function TooltipNotes(title, row, details, tips)
     else
         Collect(HasTips(tips) and tips or details)
     end
+    if facts then Collect(facts) end
     return count > 0 and groups or nil, count
 end
 
 local function ShowTooltip(tooltip, anchor, title, tips, details, method, id, append, row)
     local native = method and type(tooltip[method]) == "function"
-    local notes, count = TooltipNotes(title, row, details, tips)
+    local questLink = native and method == "SetHyperlink" and (id:match("^quest:") or id:find("|Hquest:", 1, true))
+    local facts = row and Common.QuestDetails and Common.QuestDetails.TooltipFacts(anchor, row, questLink)
+    local notes, count = TooltipNotes(title, row, details, tips, facts)
     if not native and not notes and not append then
         if shownTipAnchor == anchor then
             shownTipAnchor = nil
@@ -176,12 +179,13 @@ function Render.WireTipTooltip(line, title, tips, kind, id, resolve, row)
     local typed = type(id) == "number" and id > 0 and tooltipSetters[kind] ~= nil
     line._awpTipKind, line._awpTipID = typed and kind or nil, typed and id or nil
     local extra = row and HasTips(row.hoverTips)
-    line._awpResolveTips, line._awpTipRow = resolve, (resolve or extra or HasTips(tips)) and row or nil
-    if typed or HasTips(tips) or resolve or extra then
+    local quest = Common.QuestDetails and Common.QuestDetails.HasTooltipQuest(line, row)
+    line._awpResolveTips, line._awpTipRow = resolve, (resolve or extra or quest or HasTips(tips)) and row or nil
+    if typed or HasTips(tips) or resolve or extra or quest then
         -- Recycled objective lines start with mouse input disabled. A
         -- tooltip-only row needs hover without capturing the host's clicks.
         if line.EnableMouseMotion then line:EnableMouseMotion(true) end
-        line._awpTipTitle, line._awpTips = title, tips
+        line._awpTipTitle, line._awpTips = title or quest and row.text, tips
         line:SetScript("OnEnter", OnTipEnter)
         line:SetScript("OnLeave", OnTipLeave)
     else

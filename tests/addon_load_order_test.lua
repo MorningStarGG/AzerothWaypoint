@@ -11,7 +11,7 @@ for line in io.lines(toc) do
     if version then break end
 end
 assert(version, "Missing addon version in TOC")
-local interface = flavor == "forever" and 16001 or 120105
+local interface = tonumber(arg[3]) or (flavor == "forever" and 16001 or 120105)
 GetBuildInfo = function() return "fixture", "0", "date", interface end
 C_AddOns = {
     GetAddOnMetadata = function(_, key) if key == "Version" then return version end end,
@@ -38,8 +38,8 @@ end
 local ns = AzerothWaypointNS
 assert(ns.VERSION == version)
 local init = ns.State.init
-local labels = {"Core and appearance", "Sources and overlay", "Routing and providers",
-    "Takeovers, taxi and docs", "Viewers and windows", "Settings and commands"}
+local labels = { "Core and appearance", "Sources and overlay", "Routing and providers",
+    "Takeovers, taxi and docs", "Viewers and windows", "Settings and commands" }
 assert(#init.fileLoadGroups == #labels)
 local total = 0
 for index, group in ipairs(init.fileLoadGroups) do
@@ -54,9 +54,9 @@ assert(ns.Internal.RouteProgress.Refresh and ns.CheckStartupHelpNotification)
 ns.ApplyDBDefaults()
 assert(ns.Internal.DBDefaults and ns.GetDB().routingBackend)
 local read = ns.Internal.ReadMapPositionCoords
-local x, y = read({GetXY = function() return .25, .75 end})
+local x, y = read({ GetXY = function() return .25, .75 end })
 assert(x == .25 and y == .75)
-x, y = read({GetXY = function() error("position unavailable") end, x = .5, y = .9})
+x, y = read({ GetXY = function() error("position unavailable") end, x = .5, y = .9 })
 assert(x == .5 and y == .9)
-x, y = read({x = false, y = .4})
+x, y = read({ x = false, y = .4 })
 assert(x == nil and y == .4)
