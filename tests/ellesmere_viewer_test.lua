@@ -44,7 +44,9 @@ end
 function Frame:GetWidth() return self.width or 0 end
 
 function Frame:GetHeight()
-    if self.kind == "ScrollFrame" then return math.max(0, self.parent:GetHeight() - 32) end
+    if self.kind == "ScrollFrame" then
+        return math.max(0, self.parent:GetHeight() - 32 - (self.parent.hdrX or 0) - (self.parent.listGap or 0))
+    end
     return self.height or 0
 end
 
@@ -148,7 +150,9 @@ quest:SetPoint("TOPLEFT", scroll)
 scroll:SetScrollChild(quest)
 local bar = create("Frame", nil, root)
 bar:SetWidth(3.0000224113464); bar:SetPoint("TOPRIGHT", scroll, "TOPRIGHT")
-bar:SetPoint("BOTTOMRIGHT", scroll, "BOTTOMRIGHT")
+bar:SetPoint("BOTTOMRIGHT", scroll, "BOTTOMRIGHT", 0, 5)
+function bar:GetHeight() return math.max(0, scroll:GetHeight() - (self.points[2] and self.points[2][5] or 0)) end
+
 local thumb = create("Frame", nil, bar)
 thumb:SetHeight(20)
 thumb:SetScript("OnMouseDown", function() end)
@@ -181,8 +185,9 @@ end
 
 local function expectThumb(message)
     local viewport, content = scroll:GetHeight(), scroll:GetScrollChild():GetHeight()
-    local height = math.min(viewport, math.max(20, viewport * viewport / content))
-    local offset = -(viewport - height) * scroll:GetVerticalScroll() / (content - viewport)
+    local track = bar:GetHeight()
+    local height = math.min(track, math.max(20, track * viewport / content))
+    local offset = -(track - height) * scroll:GetVerticalScroll() / (content - viewport)
     local point, relative, relativePoint, x, y = thumb:GetPoint(1)
     expect(thumb:GetHeight() == height and thumb:GetNumPoints() == 1
         and point == "TOP" and relative == bar and relativePoint == "TOP" and x == 0 and y == offset, message)
@@ -355,9 +360,29 @@ target:MarkDirty(); flush()
 expect(scroll:GetScrollChild():GetHeight() == 362 and root:GetHeight() == 160, "Guide-only overflow incorrect")
 scroll:GetScript("OnMouseWheel")(scroll, -2)
 expect(scroll:GetVerticalScroll() == 84, "Guide-only scrolling clamped to zero")
+-- A short tracker can have overflow even when the track has no usable drag
+-- distance. Keep wheel scrolling and clamp the thumb to the visible track.
+root:SetHeight(50)
+root:GetScript("OnEnter")(root)
+expect(thumb:GetHeight() == bar:GetHeight() and thumb:GetHeight() < 20,
+    "A short scrollbar thumb exceeded the track")
+local shortOffset = scroll:GetVerticalScroll()
 thumb:GetScript("OnMouseDown")(thumb)
-cursorY = 50; thumb:GetScript("OnUpdate")(thumb)
-expect(scroll:GetVerticalScroll() > 80, "Thumb drag did not use combined scroll range")
+cursorY = cursorY - 10; thumb:GetScript("OnUpdate")(thumb)
+expect(scroll:GetVerticalScroll() == shortOffset, "A full-track thumb moved with no drag distance")
+thumb:GetScript("OnMouseUp")(thumb)
+root:SetHeight(36)
+root:GetScript("OnEnter")(root)
+expect(not bar:IsShown() and custom.GetScrollRange(scroll) > 0, "A zero-height track broke the scroll range")
+root:SetHeight(160)
+root:GetScript("OnEnter")(root)
+thumb:GetScript("OnMouseDown")(thumb)
+local dragStart = scroll:GetVerticalScroll()
+local travel = bar:GetHeight() - thumb:GetHeight()
+cursorY = cursorY - travel * 0.25; thumb:GetScript("OnUpdate")(thumb)
+expect(math.abs(scroll:GetVerticalScroll() - math.min(custom.GetScrollRange(scroll),
+        dragStart + custom.GetScrollRange(scroll) * 0.25)) < 0.00001,
+    "Thumb drag did not use the actual track height")
 thumb:GetScript("OnMouseUp")(thumb)
 config.customScrollbar = "hidden"; root:GetScript("OnEnter")(root)
 expect(not bar:IsShown(), "Ignored Ellesmere hidden-scrollbar setting")
@@ -581,7 +606,7 @@ thumb.protected = false
 bar:ClearAllPoints(); bar:SetPoint("TOPRIGHT", scroll, "TOPRIGHT")
 expect(not host:SetModuleContainer(b, target) and select(3, host.GetStatus()):find("scrollbar"),
     "Unsupported hierarchy did not expose its attachment failure")
-bar:SetPoint("BOTTOMRIGHT", scroll, "BOTTOMRIGHT")
+bar:SetPoint("BOTTOMRIGHT", scroll, "BOTTOMRIGHT", 0, 5)
 
 -- Run the installed renderer's actual body to catch ordering assumptions.
 local addonPath = NativePath(arg[1] or "forever", "EllesmereUIQuestTracker")
@@ -713,6 +738,43 @@ if file then
     sourceHeight = 80
     render(); flush()
     expect(scroll:GetScrollChild():GetHeight() == 386, "Actual renderer lost combined content height")
+    -- Change the real header's placement while the combined viewport is
+    -- scrolled. The extra header/clip pixels should reduce the viewport.
+    root.bgHolder = create("Frame", nil, root)
+    function root.bgHolder:SetAllPoints(frame)
+        self:SetPoint("TOPLEFT", frame, "TOPLEFT"); self:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT")
+    end
+
+    root.bg, root.topLine = {}, create("Frame", nil, root)
+    root.topLine.SetColorTexture = noop
+    environment.scroll = scroll
+    environment.header.text = { SetTextColor = noop }
+    environment.header.toggle.SetTextColor = noop
+    environment.header.SetHeight = function(self, h) self.height = h end
+    environment.ShowBackground, environment.TintFilterToggle = noop, noop
+    EllesmereUI.Gradient = { Solid = noop }
+    EllesmereUIQuestTracker.GetLineRGB = function() return 1, 1, 1 end
+    EllesmereUIQuestTracker.GetLineAlpha = function() return 1 end
+    EllesmereUIQuestTracker.GetHeaderRGB = EllesmereUIQuestTracker.GetLineRGB
+    EllesmereUIQuestTracker.ApplyChrome, EllesmereUIQuestTracker.KeptLook = noop, noop
+    EllesmereUIQuestTracker.DB = function() return config end
+    local applyBackground = LoadNative(assert(source:match("(local function ApplyBackground%(%)%s*.-\nend)"))
+        .. "\nreturn ApplyBackground", "installed Ellesmere background")
+    local oldRange, oldUpdates = custom.GetScrollRange(scroll), a.updates
+    config.topLinePos = "below"
+    applyBackground(); flush()
+    expect(root.hdrX == 4 and root.listGap == 2 and environment.header.height == 28
+        and scroll.points[#scroll.points][3] == -30, "Below-header clip did not follow the native divider")
+    expect(custom.GetScrollRange(scroll) == oldRange + 6 and a.updates == oldUpdates,
+        "New header spacing changed the guide rows or lost scroll range")
+    custom.SetScrollOffset(scroll, custom.GetScrollRange(scroll))
+    expectThumb("Below-header scroll thumb did not fit the track")
+    config.topLinePos = "top"
+    applyBackground(); flush()
+    expect(root.hdrX == 0 and root.listGap == 0 and custom.GetScrollRange(scroll) == oldRange
+        and scroll:GetVerticalScroll() == oldRange, "Removing the divider did not restore the viewport")
+    custom.SetScrollOffset(scroll, 0)
+    config.topLinePos = nil
     scroll:GetScript("OnMouseWheel")(scroll, -3)
     local offset = scroll:GetVerticalScroll()
     render(); flush()
@@ -1028,9 +1090,29 @@ if file then
     environment.sweep = {}
     environment.Measure = noop
     environment.Dock = function() return false end
-    environment.Panels = noop
     EllesmereUIQuestTracker.SkinKeptHeaders = noop
-    EllesmereUIQuestTracker.ListWidth = function() return root:GetWidth() end
+    -- The Retail native width cap and background union share a tracker
+    -- rectangle. Execute the actual helpers with simulated screen bounds.
+    LoadNative(assert(source:match("(function EQT%.ListWidth%(%)%s*.-\nend)")), "installed Ellesmere width cap")
+    environment.WIDTH_MIN = 120
+    UIParent:SetWidth(1000)
+    local panelLeft = 740
+    function root:GetLeft() return 650 end
+
+    function root:GetRight() return self:GetLeft() + self:GetWidth() end
+
+    environment.uL, environment.uT, environment.uB = panelLeft, 400, 350
+    environment.PAD_L, environment.PAD_R, environment.PAD_B = 6, 11, 4
+    environment.layer = create("Frame", nil, UIParent)
+    environment.panel = create("Frame", nil, UIParent)
+    environment.panel:Hide()
+    environment.C_ChallengeMode = { IsChallengeModeActive = function() return false end }
+    environment.BlizzardBox = function() return panelLeft, panelLeft + 200, 400, 400 end
+    environment.Extend = LoadNative(assert(kept:match("(local function Extend%(.-\nend)")) .. "\nreturn Extend",
+        "installed Ellesmere background extension")
+    environment.ShowPanel = function() environment.panel:Show() end
+    environment.Panels = LoadNative(assert(kept:match("(local function Panels%(.-\nend)")) .. "\nreturn Panels",
+        "installed Ellesmere background merge")
     environment.keptShown = true
     environment.Push = function() return push end
     environment.follow = { on = false, due = true, known = nil, scratch = {}, pt = {} }
@@ -1044,7 +1126,7 @@ if file then
         .. assert(kept:match("local function Flush%(%)%s*(.-)\nend"), "Installed kept-frame layout changed")
         .. "\nend", "installed Ellesmere kept-frame layout")
     local panelHeight = 225
-    EllesmereUIQuestTracker.BlizzardPanel = function() return 50, 400, 200, panelHeight end
+    EllesmereUIQuestTracker.BlizzardPanel = function() return panelLeft, 400, 200, panelHeight end
     LoadNative(assert(kept:match("(function EQT%.Following%([^\n]+)")), "installed Ellesmere preset state")
     LoadNative(assert(kept:match("(function EQT%.FollowMaxH%(.-\nend)")), "installed Ellesmere preset height")
     local usesPreset = true
@@ -1054,7 +1136,8 @@ if file then
     end
     environment.EQT.SyncPosition = function()
         local follows = environment.follow
-        if follows.on then follows.x, follows.y, follows.h = 50, 400, panelHeight end
+        if follows.on then follows.x, follows.y, follows.h = panelLeft, 400, panelHeight end
+        root:SetWidth(EllesmereUIQuestTracker.ListWidth())
         C_Timer.After(0, render)
     end
     refreshKeptFrames(); flush()
@@ -1064,9 +1147,24 @@ if file then
     refreshKeptFrames(); flush()
     expect(root:GetHeight() == 135 and custom.GetScrollRange(scroll) == beforePresetChange + 90,
         "Preset viewport did not account for native position and scenario changes")
+    -- A wide tracker shares the kept background when Blizzard's left edge
+    -- falls inside the tracker's bounds, even when the edges differ.
+    expect(root.keptUp == 40 and root.keptRight == 41 and not environment.panel:IsShown(),
+        "Wide tracker did not share the kept background")
+    config.customWidth = 400
+    refreshKeptFrames(); flush()
+    expect(root:GetWidth() == 260 and a:GetWidth() == 238,
+        "Unmoved tracker did not respect the screen width cap")
+    panelLeft = 600
+    refreshKeptFrames(); flush()
+    expect(root:GetWidth() == 400 and a:GetWidth() == 378, "Guide width did not follow the widened native tracker")
+    panelLeft, config.customWidth = 740, nil
+    refreshKeptFrames(); flush()
+    expect(root:GetWidth() == 260 and a:GetWidth() == 238, "Native width recovery did not reflow guides")
     usesPreset, push, environment.follow.due = false, 0, true
     refreshKeptFrames(); flush()
     expect(root:GetHeight() == 160, "Custom layout did not restore the native configured height")
+    expect(root.keptUp == 0 and root.keptRight == 0, "Kept background did not return to its own bounds")
     local originalRange, updates = custom.GetScrollRange(scroll), a.updates
     custom.SetScrollOffset(scroll, originalRange)
     held:Show()

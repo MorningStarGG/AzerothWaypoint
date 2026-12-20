@@ -21,6 +21,32 @@ local function GetMinimapSettings()
         or { enabled = true }
 end
 
+local function EllesmereManages(button)
+    local manages = rawget(_G, "_EBS_ManagesAddonButton")
+    if button and type(manages) == "function" then
+        local ok, owned = pcall(manages, button)
+        if ok and owned == true then
+            minimapState.ellesmereOwned = true
+            return true
+        end
+    end
+    return false
+end
+
+local function RelayoutEllesmere()
+    local relayout = rawget(_G, "_EBS_RelayoutAddonButtons")
+    if type(relayout) == "function" then relayout() end
+end
+
+local function CloseEllesmereFlyout()
+    local ui = rawget(_G, "EllesmereUI")
+    local module = ui and ui._ModuleNS and ui._ModuleNS.EllesmereUIMinimap
+    if module and type(module.MinimapRowButtons) == "function" then
+        local ok, _, _, _, panel = pcall(module.MinimapRowButtons)
+        if ok and panel and panel:IsShown() then panel:Hide() end
+    end
+end
+
 local function OpenOptions()
     if type(NS.OpenOptionsPanel) == "function" then
         NS.OpenOptionsPanel()
@@ -168,7 +194,10 @@ local function ShowTooltip(owner)
     end
     GameTooltip:AddLine("Left-click: AWP settings", 0, 1, 0)
     GameTooltip:AddLine("Right-click: quick menu", 0, 1, 0)
-    GameTooltip:AddLine("Drag: move button", 0.8, 0.8, 0.8)
+    if owner == minimapState.button then
+        GameTooltip:AddLine(EllesmereManages(owner) and "Position managed by Ellesmere UI" or "Drag: move button",
+            0.8, 0.8, 0.8)
+    end
     GameTooltip:Show()
 end
 
@@ -209,7 +238,11 @@ local function SaveButtonPosition(button)
     })
 end
 
+local FinishDrag
 local function UpdateDragPosition(button)
+    if EllesmereManages(button) then
+        FinishDrag(button, true); return
+    end
     local minimap = _G.Minimap
     if not minimap or type(minimap.GetCenter) ~= "function" then return end
 
@@ -251,11 +284,11 @@ local function UpdateDragPosition(button)
     end
 end
 
-local function FinishDrag(button)
+FinishDrag = function(button, cancel)
     if button:GetScript("OnUpdate") ~= UpdateDragPosition then return end
     button:SetScript("OnUpdate", nil)
     button:StopMovingOrSizing()
-    SaveButtonPosition(button)
+    if cancel ~= true and not EllesmereManages(button) then SaveButtonPosition(button) end
     if C_Timer and type(C_Timer.After) == "function" then
         C_Timer.After(0, function()
             if button:GetScript("OnUpdate") ~= UpdateDragPosition then button._awpSuppressClick = false end
@@ -263,6 +296,20 @@ local function FinishDrag(button)
     else
         button._awpSuppressClick = false
     end
+end
+
+local function StartDrag(button)
+    if EllesmereManages(button) then return end
+    button._awpSuppressClick = true
+    button:StartMoving()
+    button:SetScript("OnUpdate", UpdateDragPosition)
+end
+
+local function EnableStandaloneDrag(button)
+    button:SetMovable(true)
+    button:RegisterForDrag("LeftButton")
+    button:SetScript("OnDragStart", StartDrag)
+    button:SetScript("OnDragStop", FinishDrag)
 end
 
 -- ============================================================
@@ -285,15 +332,14 @@ local function CreateMinimapButton()
     local button = CreateFrame("Button", "AzerothWaypointMinimapButton", parent)
     button:SetSize(BUTTON_SIZE, BUTTON_SIZE)
     button:SetFrameStrata("MEDIUM")
-    button:SetMovable(true)
     button:SetClampedToScreen(true)
     button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    button:RegisterForDrag("LeftButton")
 
     local normal = button:CreateTexture(nil, "ARTWORK")
     normal:SetTexture(ICON)
     normal:SetAllPoints(button)
     button:SetNormalTexture(normal)
+    button.icon = normal
 
     local pushed = button:CreateTexture(nil, "ARTWORK")
     pushed:SetTexture(ICON)
@@ -312,12 +358,7 @@ local function CreateMinimapButton()
         if self._awpSuppressClick then return end
         HandleShortcutClick(self, mouseButton)
     end)
-    button:SetScript("OnDragStart", function(self)
-        self._awpSuppressClick = true
-        self:StartMoving()
-        self:SetScript("OnUpdate", UpdateDragPosition)
-    end)
-    button:SetScript("OnDragStop", FinishDrag)
+    EnableStandaloneDrag(button)
     button:SetScript("OnHide", FinishDrag)
     button:SetScript("OnEnter", ShowTooltip)
     button:SetScript("OnLeave", HideTooltip)
@@ -327,19 +368,121 @@ local function CreateMinimapButton()
     return button
 end
 
+local events
+local refreshPending
+local function EnsureEvents()
+    if events then return end
+    events = CreateFrame("Frame")
+    events:RegisterEvent("ADDON_LOADED")
+    events:RegisterEvent("PLAYER_ENTERING_WORLD")
+    events:SetScript("OnEvent", function(self, event, addon)
+        if event == "PLAYER_REGEN_ENABLED" then
+            self:UnregisterEvent(event)
+            NS.RefreshMinimapButton()
+        elseif minimapState.button and (event == "PLAYER_ENTERING_WORLD" or addon == "EllesmereUIMinimap") then
+            if refreshPending or not minimapState.ellesmereOwned
+                and type(rawget(_G, "_EBS_RelayoutAddonButtons")) ~= "function" then
+                return
+            end
+            refreshPending = true
+            C_Timer.After(0, function()
+                refreshPending = nil
+                -- The minimap already discovers buttons on world entry.
+                if event == "ADDON_LOADED" then RelayoutEllesmere() end
+                if EllesmereManages(minimapState.button) or minimapState.ellesmereOwned then
+                    NS.RefreshMinimapButton()
+                end
+            end)
+        end
+    end)
+end
+
+local function RestoreStandaloneButton(button)
+    button:SetParent(_G.Minimap or UIParent)
+    if button.SetFixedFrameStrata then button:SetFixedFrameStrata(false) end
+    if button.SetFixedFrameLevel then button:SetFixedFrameLevel(false) end
+    button:SetFrameStrata("MEDIUM")
+    button:SetSize(BUTTON_SIZE, BUTTON_SIZE)
+    button:SetHitRectInsets(0, 0, 0, 0)
+    button.icon:ClearAllPoints()
+    button.icon:SetAllPoints(button)
+    button.icon:SetTexCoord(0, 1, 0, 1)
+    EnableStandaloneDrag(button)
+    minimapState.ellesmereOwned, minimapState.parked = nil, nil
+end
+
 function NS.RefreshMinimapButton()
+    EnsureEvents()
+    -- A managed button may be anchored to an addon-owned flyout. Any
+    -- reparenting or layout request during combat must wait.
+    if InCombatLockdown and InCombatLockdown() then
+        minimapState.pendingCombat = true
+        events:RegisterEvent("PLAYER_REGEN_ENABLED")
+        return
+    end
+    minimapState.pendingCombat = nil
+    local created = not minimapState.button
     local button = CreateMinimapButton()
+    local managed = EllesmereManages(button)
+    local enabled = GetMinimapSettings().enabled ~= false
+    local changed = minimapState.enabled ~= enabled
+    minimapState.enabled = enabled
+    if managed then
+        FinishDrag(button, true)
+        local visible = rawget(_G, "_EBS_AddonVisible")
+        local visibilityChanged = type(visible) == "table" and visible[button] ~= enabled
+        if not enabled then
+            if not minimapState.parked then
+                CloseEllesmereFlyout()
+                local parking = minimapState.parking
+                if not parking then
+                    parking = CreateFrame("Frame", nil, UIParent)
+                    parking:Hide()
+                    minimapState.parking = parking
+                end
+                -- The profile refresh can Show every button still in the
+                -- flyout, even an excluded one. Leave the native scan roots.
+                button:SetParent(parking)
+                button:ClearAllPoints()
+                button:SetPoint("CENTER", parking, "CENTER")
+                minimapState.parked = true
+                button:Hide()
+                changed = true
+            end
+        elseif minimapState.parked then
+            button:SetParent(_G.Minimap or UIParent)
+            ApplySavedPosition(button)
+            minimapState.parked = nil
+            button:Show()
+            changed = true
+        elseif visibilityChanged then
+            button:Show()
+        end
+        -- Explicit preference changes must also reach a row button, which
+        -- may never have had the grouped button's Show/Hide hooks installed.
+        if type(visible) == "table" and visible[button] ~= nil then visible[button] = enabled end
+        if changed or visibilityChanged then RelayoutEllesmere() end
+        return
+    end
+
+    local released = minimapState.ellesmereOwned or minimapState.parked
+    if released then RestoreStandaloneButton(button) end
     if button:GetScript("OnUpdate") ~= UpdateDragPosition then ApplySavedPosition(button) end
-    if GetMinimapSettings().enabled then
+    if enabled then
         button:Show()
+        if released then button:SetAlpha(1) end
     else
         button:Hide()
     end
+    if created or changed or released then RelayoutEllesmere() end
 end
 
 function NS.GetMinimapButtonStatus()
     local settings = GetMinimapSettings()
-    return settings.enabled and "shown" or "hidden"
+    local status = settings.enabled and "shown" or "hidden"
+    if EllesmereManages(minimapState.button) then status = status .. " (Ellesmere UI)" end
+    if minimapState.pendingCombat then status = status .. " (waiting for combat to end)" end
+    return status
 end
 
 function AzerothWaypoint_OnAddonCompartmentEnter(_, buttonFrame)

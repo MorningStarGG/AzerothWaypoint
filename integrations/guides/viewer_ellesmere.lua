@@ -149,8 +149,9 @@ end
 
 local function PaintScroll(s)
     local range = ScrollRange(s)
+    local track = math.max(0, s.bar:GetHeight())
     local mode = Config(s, "customScrollbar", "always")
-    local shown = range > 0 and mode ~= "hidden"
+    local shown = range > 0 and track > 0 and mode ~= "hidden"
         and (mode ~= "hover" or s.root:IsMouseOver() or s.dragging == true)
     if shown ~= s.bar:IsShown() then
         if shown then s.originalBarShow(s.bar) else s.originalBarHide(s.bar) end
@@ -172,8 +173,8 @@ local function PaintScroll(s)
     if not shown then return end
 
     local view = s.scroll:GetHeight()
-    local height = math.min(view, math.max(20, view * view / math.max(s.content:GetHeight(), 1)))
-    local offset = -(view - height) * s.position / range
+    local height = math.min(track, math.max(20, track * view / math.max(s.content:GetHeight(), 1)))
+    local offset = -(track - height) * s.position / range
     if height ~= s.thumbHeight then
         s.originalThumbHeight(s.thumb, height)
         s.thumbHeight = height
@@ -557,7 +558,7 @@ local function Start()
     scroll:SetScript("OnMouseWheel", s.wheelWrapper)
     s.drag = GuardMethod(s, s.originalUpdate, function(self)
         local _, cursorY = GetCursorPosition()
-        local free = scroll:GetHeight() - self:GetHeight()
+        local free = bar:GetHeight() - self:GetHeight()
         if free > 0 then
             SetScroll(s, s.startScroll + (s.startY - cursorY / self:GetEffectiveScale()) * ScrollRange(s) / free)
         end

@@ -82,7 +82,7 @@ Want to display guides in your objective tracker? Open the guide's AWP settings 
 
 Want to plan several destinations? Open the **Waypoint Queues** tab on the world map or type `/awp queue`.
 
-The AWP minimap button gives you quick access to settings. Left-clicking the AWP minimap button opens settings. Right-clicking shows the quick menu with help, queues, Search Nearby, and supported guide controls. 
+The AWP minimap button gives you quick access to settings. Left-clicking the AWP minimap button opens settings. Right-clicking shows the quick menu with help, queues, Search Nearby, and supported guide controls.
 
 You can keep the button attached to the minimap, move it elsewhere, or hide it in Blizzard's addon compartment.
 
