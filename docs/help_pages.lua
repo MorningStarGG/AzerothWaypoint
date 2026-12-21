@@ -418,6 +418,7 @@ NS.HELP_PAGES = {
                 "Back can return to an earlier step to recover a missing quest acceptance or open Go to Step when the appropriate step is unclear. RestedXP's own pause setting is respected.",
                 "",
                 "Switch between up to six recently used unique guides. Removing a guide from this list does not delete its progress. Open New Guide opens RestedXP's own guide chooser.",
+                "Hover or focus a turn-in row to see an explicit guide reward choice when RestedXP's recommendation setting is enabled. Complete the quest using the game's reward dialog.",
                 "",
                 "Use the Tracker Viewer menu to review quests outside your RestedXP route. Another guide may still use a listed quest. Choose which quests to abandon and confirm in RestedXP.",
             }),

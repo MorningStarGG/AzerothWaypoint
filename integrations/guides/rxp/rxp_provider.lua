@@ -15,6 +15,7 @@ local routeSchedule, reason, nativeRefresh
 local viewerMenuAnchor, menuRuntime
 local gate, empty = {}, {}
 local lastStepSelection
+local lastGuideSelection
 local guideEpoch = 0
 local loopCursor
 local flightLookup, travelIntent, flightCompletion
@@ -22,6 +23,8 @@ local requiredMethods = { "GetGuideProgress", "SetStep", "RegisterMessage", "Get
     "ReloadGuide", "ActiveStepElementPostClick", "UpdateMap", "UpdateGotoSteps" }
 local gateFields = { "zone", "mapID", "x", "y", "wx", "wy", "instance", "wpHash", "hidden", "skip", "completed", "arrow",
     "title", "arrowtext", "lowPrio", "tag", "questId", "obj", "objIndex" }
+local coordinateFields = { "zone", "mapID", "x", "y", "wx", "wy", "instance" }
+local guideIDFields = { "empty", "group", "name", "key" }
 
 -- AceAddon owns the object, these are RXP's current engine extensions, not
 -- methods on AceAddon or on the separate RXPGuides registration facade.
@@ -68,13 +71,56 @@ end
 
 function NS.IsRXPLoaded() return API.GetRuntime() ~= nil end
 
-local function Secret(value) return type(issecretvalue) == "function" and issecretvalue(value) end
-local function Numeric(value) return type(value) == "number" and not Secret(value) end
-local function GuideID(rxp)
-    local guide = rxp and rxp.currentGuide
-    if guide and not guide.empty and type(guide.group) == "string" and type(guide.name) == "string" then
+local function Secret(value) return not P.Accessible(value) end
+local function Numeric(value)
+    return not Secret(value) and type(value) == "number" and math.abs(value) < math.huge
+end
+local function NativeGuideID(guide)
+    if P.FieldsAccessible(guide, guideIDFields) and not guide.empty
+        and type(guide.group) == "string" and type(guide.name) == "string" then
         return guide.group .. "||" .. guide.name
     end
+end
+local function GuideID(rxp)
+    return NativeGuideID(rxp and rxp.currentGuide)
+end
+
+API.GetGuideID = NativeGuideID
+
+function API.CanSelectGuide(rxp, guide)
+    if not rxp or not NativeGuideID(guide)
+        or not P.FieldsAccessible(guide, { "internal", "disabled", "farm", "mop", "retail", "forever", "classic" })
+        or guide.internal or guide.disabled then
+        return false, "guide_unavailable"
+    end
+    if guide.mop and not guide.retail and not guide.forever and not guide.classic
+        and P.Public(rxp.game) ~= "MOP" then
+        return false, "guide_incompatible"
+    end
+    local character = P.Public(rawget(_G, "RXPCData"))
+    if type(character) == "table" and (not P.Accessible(character.GA)
+            or (guide.farm and true or false) ~= (character.GA and true or false)) then
+        return false, "guide_mode_unavailable"
+    end
+    if type(rxp.IsGuideActive) == "function" and P.Public(P.Call(rxp, "IsGuideActive", guide)) ~= true then
+        return false, "guide_incompatible"
+    end
+    if type(rxp.IsGuideSelectable) == "function"
+        and P.Public(P.Call(rxp, "IsGuideSelectable", guide, nil, true)) ~= true then
+        return false, "guide_unavailable"
+    end
+    return true
+end
+
+-- The native loader makes a fresh processed guide even for a same-guide
+-- selection. Cached metadata can be rekeyed by FetchGuide on load.
+local function SelectionAccepted(rxp, before, requested, requestedID, requestedKey)
+    local loaded = P.Public(rxp.currentGuide)
+    local id = NativeGuideID(loaded)
+    if not id or loaded == before or type(P.Public(loaded.steps)) ~= "table" or #loaded.steps == 0 then return false end
+    if not requested then return true end
+    return id == requestedID or id == NativeGuideID(requested)
+        or requestedKey ~= nil and P.Public(loaded.key) == requestedKey
 end
 
 function API.IsPaused(rxp)
@@ -84,12 +130,14 @@ function API.IsPaused(rxp)
 end
 
 local function LocalStep(rxp, element)
+    local guide = P.Public(rxp.currentGuide)
+    local steps = guide and P.Public(guide.steps)
+    if type(steps) ~= "table" then return end
     local node = element
     for _ = 1, 8 do
-        if type(node) ~= "table" then return nil end
+        if not P.ElementReadable(node) then return nil end
         local step = node.step
-        if step and step.active and step.index and rxp.currentGuide and rxp.currentGuide.steps
-            and rxp.currentGuide.steps[step.index] == step then
+        if P.StepHeaderReadable(step) and step.active and step.index and P.Public(steps[step.index]) == step then
             return step
         end
         node = node.source or node.anchor
@@ -102,15 +150,22 @@ end
 
 local function DeathStep(rxp)
     for _, step in ipairs(rxp.RXPFrame.activeSteps or {}) do
-        for _, element in ipairs(step.elements or {}) do
-            if element.tag == "deathskip" and step.active then return step end
+        if P.StepReadable(step) then
+            for _, element in ipairs(step.elements or {}) do
+                if element.tag == "deathskip" and step.active then return step end
+            end
         end
     end
 end
 
 local function Eligible(rxp, element)
-    if type(element) ~= "table" or element.hidden or element.skip or element.arrow == false then return nil end
-    if type(element.parent) == "table" and (element.parent.skip or element.parent.completed) and not element.parent.textOnly then return nil end
+    if not P.ElementReadable(element) or element.hidden or element.skip or element.arrow == false then return nil end
+    if type(element.parent) == "table" then
+        if not P.ElementReadable(element.parent)
+            or (element.parent.skip or element.parent.completed) and not element.parent.textOnly then
+            return nil
+        end
+    end
     if element.completed and not element.textOnly then return nil end
     local step = LocalStep(rxp, element)
     if not step and element.generated == 1 and element.wpHash == 0 then step = DeathStep(rxp) end
@@ -119,6 +174,7 @@ local function Eligible(rxp, element)
 end
 
 local function Coordinates(element)
+    if not P.FieldsAccessible(element, coordinateFields) then return end
     local map = element.zone or element.mapID
     if Numeric(map) and map > 0 and Numeric(element.x) and Numeric(element.y) then
         local x, y = element.x / 100, element.y / 100
@@ -142,8 +198,10 @@ local function NativeSelection(rxp)
     local map, x, y
     if step then map, x, y = Coordinates(selected) end
     if map then return selected, step, map, x, y end
+    local waypoints = P.Public(rxp.activeWaypoints)
+    if type(waypoints) ~= "table" then return end
     for pass = 1, 2 do
-        for _, element in ipairs(rxp.activeWaypoints or {}) do
+        for _, element in ipairs(waypoints) do
             step = Eligible(rxp, element)
             if step and (pass == 2 or not element.lowPrio) then
                 map, x, y = Coordinates(element)
@@ -153,21 +211,33 @@ local function NativeSelection(rxp)
     end
 end
 
+local function WaypointReadable(element)
+    if Secret(element) then return false end
+    if not element then return true end
+    if not P.ElementReadable(element) then return false end
+    -- Text can be unavailable without invalidating a public destination.
+    for _, key in ipairs(coordinateFields) do
+        if Secret(element[key]) then return false end
+    end
+    return type(element.parent) ~= "table" or P.ElementReadable(element.parent)
+end
+
 -- #loop repeats authored gotos, .loop/.line have a different native engine.
 -- With disableArrow, RXP reopens reached #loop points whenever its hidden
 -- arrow is tested. Own only the simple arrival sequence, never native flags.
 -- Cursor records contain copied scalars, not retained RXP steps/elements.
 local function LoopStep(rxp)
     local cursor = loopCursor
-    local guide = rxp.currentGuide
-    if not cursor or not guide or cursor.epoch ~= guideEpoch or cursor.group ~= guide.group
+    local guide = P.Public(rxp.currentGuide)
+    if not cursor or not P.FieldsAccessible(guide, guideIDFields) or cursor.epoch ~= guideEpoch or cursor.group ~= guide.group
         or cursor.name ~= guide.name or cursor.key ~= guide.key or worldLoading or API.IsPaused(rxp)
         or not (rxp.settings and rxp.settings.profile and rxp.settings.profile.disableArrow)
-        or not NS.IsRoutingEnabled() or P.Call(rxp, "GetGuideProgress") ~= cursor.progress then
+        or not NS.IsRoutingEnabled() or P.Public(P.Call(rxp, "GetGuideProgress")) ~= cursor.progress then
         return nil
     end
-    local step = guide.steps and guide.steps[cursor.step]
-    if step and type(step.elements) == "table" and step.active and step.loop and not step.skip and not step.completed and not step.hidden
+    local steps = P.Public(guide.steps)
+    local step = steps and steps[cursor.step]
+    if P.StepHeaderReadable(step) and type(step.elements) == "table" and step.active and step.loop and not step.skip and not step.completed and not step.hidden
         and step.stepId == cursor.stepID and #step.elements == cursor.elementCount then
         return step
     end
@@ -178,7 +248,8 @@ end
 -- ============================================================
 
 local function LoopPointMatches(point, element)
-    return element and element.tag == "goto" and not element.generated and not element.dynamic
+    return WaypointReadable(element) and element and element.tag == "goto" and not element.generated and
+        not element.dynamic
         and not element.activationRadius and not element.currentObjective and not element.persistent
         and element.textOnly and element.radius == point.radius
         and (element.zone or element.mapID) == point.sourceMap and element.x == point.sourceX
@@ -204,6 +275,7 @@ local function BuildLoopCursor(rxp, step, current)
     end
     local points = {}
     local resolved = P.ResolveStep(rxp, step)
+    if not resolved then return end
     for ordinal, element in ipairs(step.elements or {}) do
         -- Never partially take over a mixed/generated/conditional sequence.
         if element.tag == "line" or element.tag == "loop" or element.generated then return nil end
@@ -273,7 +345,7 @@ local function UpdateLoopCursor(step)
         if not LoopPointMatches(point, element) then return false end
         point.available = LoopPointAvailable(element)
         local owner = point.owner and step.elements[point.owner]
-        if point.owner and (not owner or owner.tag ~= point.ownerTag or owner.questId ~= point.ownerQuestID
+        if point.owner and (not P.ElementReadable(owner) or owner.tag ~= point.ownerTag or owner.questId ~= point.ownerQuestID
                 or (owner.obj or owner.objIndex) ~= point.ownerObjective or owner.id ~= point.ownerID) then
             return false
         end
@@ -333,6 +405,7 @@ local function Selection(rxp, current)
 end
 
 local function SharesQuestAction(a, b)
+    if not P.StepReadable(a) or not P.StepReadable(b) then return false end
     for _, first in ipairs(a.elements or {}) do
         if first.questId and not first.skip and not first.completed
             and (first.tag == "accept" or first.tag == "turnin" or first.tag == "complete") then
@@ -364,7 +437,7 @@ local function HearthRequirementsMatch(guide, requires, label)
         else
             local index = guide.labels[requirement]
             local step = index and guide.steps[index]
-            if not step or step.active or not step.completed then return false end
+            if not P.StepHeaderReadable(step) or step.active or not step.completed then return false end
         end
     end
     return linked
@@ -391,7 +464,7 @@ local function HearthDestination(rxp, current)
                     -- destination. Never walk past intervening guide steps.
                     if current == origin.index or current == origin.index + 1 then
                         local following = steps[origin.index + 1]
-                        if following and (not following.requires
+                        if P.StepHeaderReadable(following) and (not following.requires
                                 or HearthRequirementsMatch(guide, following.requires, origin.label)) then
                             destination = following
                         end
@@ -404,19 +477,19 @@ local function HearthDestination(rxp, current)
                     local anchorIndex = guide.labels and guide.labels[origin.completewith]
                     local anchor = anchorIndex and steps[anchorIndex]
                     local following = steps[current]
-                    if anchor and anchorIndex == origin.index + 1
+                    if P.StepHeaderReadable(anchor) and anchorIndex == origin.index + 1
                         and (current == origin.index or current == anchorIndex)
                         and (not anchor.requires or HearthRequirementsMatch(guide, anchor.requires, origin.label))
                     then
                         destination = anchor
-                    elseif anchor and anchor.active and current > origin.index and following
+                    elseif P.StepHeaderReadable(anchor) and anchor.active and current > origin.index and P.StepHeaderReadable(following)
                         and HearthRequirementsMatch(guide, following.requires, origin.completewith)
                         and SharesQuestAction(anchor, following)
                     then
                         destination = following
                     end
                 end
-                if destination and not destination.skip and not destination.completed and not destination.hidden then
+                if P.StepReadable(destination) and not destination.skip and not destination.completed and not destination.hidden then
                     for _, element in ipairs(destination.elements or {}) do
                         -- Only an authored point can establish the arrival
                         -- destination, loops/generated points still belong to
@@ -437,7 +510,7 @@ local function HearthDestination(rxp, current)
 end
 
 local function FlightName(value)
-    value = NS.Internal.GuidePresentation.NormalizeText(value)
+    value = NS.Internal.GuidePresentation.NormalizeText(P.Public(value))
     return value and value:upper()
 end
 
@@ -450,7 +523,7 @@ end
 
 -- Index only the requested name, timing tables and native nodes stay RXP-owned.
 local function ResolveFlightNode(rxp, name)
-    local faction = rxp.player and rxp.player.faction
+    local faction = rxp.player and P.Public(rxp.player.faction)
     if not flightLookup or flightLookup.runtime ~= rxp or flightLookup.db ~= rxp.FPDB
         or flightLookup.positions ~= rxp.taxiPos or flightLookup.faction ~= faction then
         flightLookup = { runtime = rxp, db = rxp.FPDB, positions = rxp.taxiPos, faction = faction, names = {} }
@@ -462,7 +535,7 @@ local function ResolveFlightNode(rxp, name)
     local database = type(rxp.FPDB) == "table" and rxp.FPDB[faction]
     local exact, short, names, seen = {}, {}, {}, {}
     local function consider(id, name)
-        if not Numeric(id) or id <= 0 or type(name) ~= "string" then return end
+        if not Numeric(id) or id <= 0 or type(P.Public(name)) ~= "string" then return end
         local full = FlightName(name)
         if full == normalized then
             if seen[id] ~= "exact" then exact[#exact + 1] = id end
@@ -600,14 +673,17 @@ function API.OnDestinationReached(record, expected)
     if not rxp or not intent or expected ~= intent or not intent.routeEligible or worldLoading or API.IsPaused(rxp)
         or not record or not record.target or record.target.guideTravelIntent ~= intent
         or intent.guideID ~= GuideID(rxp) or intent.guideEpoch ~= guideEpoch
-        or P.Call(rxp, "GetGuideProgress") ~= intent.currentStep
+        or P.Public(P.Call(rxp, "GetGuideProgress")) ~= intent.currentStep
         or not target or target.guideTravelIntent ~= intent or type(rxp.SetElementComplete) ~= "function"
         or NS.GetActiveGuideProvider() ~= "rxp" or InCombatLockdown and InCombatLockdown() then
         return false
     end
-    local step = rxp.currentGuide.steps[intent.stepIndex]
-    local element = step and step.elements and step.elements[intent.elementIndex]
-    if not step or not step.active or step.skip or step.completed or not element or element.tag ~= "fly"
+    local guide = P.Public(rxp.currentGuide)
+    local steps = guide and P.Public(guide.steps)
+    local step = type(steps) == "table" and P.Public(steps[intent.stepIndex])
+    if type(step) ~= "table" or not P.StepReadable(step) then return false end
+    local element = step.elements and step.elements[intent.elementIndex]
+    if not step.active or step.skip or step.completed or not element or element.tag ~= "fly"
         or element.skip or element.completed or element.hidden or element.arrow == false
         or FlightName(element.location) ~= FlightName(intent.destinationName) or not FlightStepReady(step, element) then
         return false
@@ -630,7 +706,7 @@ end
 local function Refresh()
     local handoffQuestIDs, handoffAction
     local rxp = API.GetRuntime()
-    local guide = rxp and rxp.currentGuide
+    local guide = rxp and P.Public(rxp.currentGuide)
     local id = GuideID(rxp)
     if lastStepSelection and lastStepSelection.guide ~= id then lastStepSelection = nil end
     local state = "ready"
@@ -640,26 +716,42 @@ local function Refresh()
         state = "paused"
     elseif not id then
         state = "empty"
-    elseif not guide or not guide.steps or #guide.steps == 0 then
+    elseif not guide or type(P.Public(guide.steps)) ~= "table" or #guide.steps == 0 then
         state = "loading"
     end
     local current = rxp and P.Call(rxp, "GetGuideProgress") or 0
-    current = type(current) == "number" and current or 0
-    local total = guide and guide.steps and #guide.steps or 0
+    current = Numeric(current) and current or 0
+    local total = guide and type(P.Public(guide.steps)) == "table" and #guide.steps or 0
     local steps, retained = {}, {}
+    local routeReadable = true
     if state == "ready" and rxp and rxp.RXPFrame then
-        for _, step in ipairs(rxp.RXPFrame.activeSteps or {}) do
-            if step.active and not step.hidewindow and not step.hidetip then
+        local active = P.Public(rxp.RXPFrame.activeSteps)
+        if not P.Accessible(rxp.RXPFrame.activeSteps) then routeReadable = false end
+        for _, step in ipairs(type(active) == "table" and active or empty) do
+            if not P.StepHeaderReadable(step) then
+                routeReadable = false
+            elseif step.active and not step.hidewindow and not step.hidetip then
                 local resolved, built = P.ResolveStep(rxp, step)
                 API.counters[built and "built" or "reused"] = API.counters[built and "built" or "reused"] + 1
-                steps[#steps + 1] = resolved; retained[step.index or "tip"] = true
+                if resolved then
+                    steps[#steps + 1] = resolved; retained[step.index or "tip"] = true
+                else
+                    routeReadable = false
+                end
+            elseif not P.StepReadable(step) then
+                routeReadable = false
             end
         end
     end
+    gate.restrictedSteps = not routeReadable or nil
     local nextTarget
     local nextIntent
     local navigationReason = state == "ready" and "no_eligible_active_waypoint" or state
-    if state == "ready" and rxp and id and guide and guide.steps then
+    if state == "ready" and rxp and not WaypointReadable(rxp.arrowFrame and rxp.arrowFrame.element) then routeReadable = false end
+    if state == "ready" and not routeReadable then
+        navigationReason = "restricted_waypoint_or_step"
+        loopCursor = nil
+    elseif state == "ready" and rxp and id and guide and guide.steps then
         local element, step, map, x, y, loopOwned = Selection(rxp, current)
         nextIntent = FlightInstruction(rxp, current, step)
         if SameScalars(travelIntent, nextIntent) then nextIntent = travelIntent end
@@ -675,7 +767,7 @@ local function Refresh()
         end
         local hearthOrigin
         if not element then element, step, map, x, y, hearthOrigin = HearthDestination(rxp, current) end
-        if element and step and map and x and y then
+        if element and step and map and x and y and P.StepReadable(step) then
             navigationReason = "unresolved_waypoint_owner"
             local resolved = P.ResolveStep(rxp, step)
             retained[step.index or "tip"] = true
@@ -704,7 +796,7 @@ local function Refresh()
                 local presentation = P.ResolveTargetPresentation(rxp, step, element, resolved, fact, waypointOrdinal)
                 local title, titleSource = presentation.title, presentation.titleSource
                 if not title then
-                    local info = P.Call(C_Map, "GetMapInfo", map)
+                    local info = P.Public(P.Call(C_Map, "GetMapInfo", map))
                     local name = info and P.Text(rxp, info.name)
                     title = name and ("Travel to " .. name) or "Guide waypoint"
                     titleSource = name and "map_name_fallback" or "generic_waypoint_fallback"
@@ -772,10 +864,10 @@ local function Refresh()
         end
     end
     P.Retain(retained)
-    local title = guide and (guide.title or P.Call(rxp, "GetGuideName", guide) or guide.displayname or guide.name)
-    title = rxp and P.Text(rxp, title) or nil
+    local title = guide and (P.Text(rxp, guide.title) or P.Text(rxp, P.Call(rxp, "GetGuideName", guide))
+        or P.Text(rxp, guide.displayname) or P.Text(rxp, guide.name))
     local guideGroup = state == "ready" and guide and
-        P.Text(rxp, guide.subgroup or guide.groupdisplayname or guide.group)
+        (P.Text(rxp, guide.subgroup) or P.Text(rxp, guide.groupdisplayname) or P.Text(rxp, guide.group))
         or nil
     if guideGroup == title then guideGroup = nil end
     local changed = not snapshot or snapshot.id ~= id or snapshot.state ~= state or snapshot.current ~= current
@@ -872,8 +964,24 @@ function API.Activate(why)
 end
 
 local function ObserveWaypoint(rxp)
-    local element = rxp.arrowFrame and rxp.arrowFrame.element or empty
-    local step = element.step or element.source and element.source.step
+    local selected = rxp.arrowFrame and rxp.arrowFrame.element
+    if not WaypointReadable(selected) then
+        if not gate.blocked then
+            gate.blocked = true
+            API.Schedule("RXPWaypointRestricted")
+        end
+        return
+    end
+    local element = selected or empty
+    local source = type(element.source) == "table" and element.source
+    local step = element.step or source and source.step
+    if Secret(step) or step and not P.StepHeaderReadable(step) then
+        if not gate.blocked then
+            gate.blocked = true
+            API.Schedule("RXPWaypointRestricted")
+        end
+        return
+    end
     local cursorStep = LoopStep(rxp)
     local loopOwned = cursorStep and not (element.generated == 1 and element.wpHash == 0)
         and UpdateLoopCursor(cursorStep)
@@ -883,36 +991,71 @@ local function ObserveWaypoint(rxp)
     elseif loopCursor then
         loopCursor = nil
     end
-    local guide = rxp.currentGuide
+    local guide = P.Public(rxp.currentGuide)
     local parent = type(element.parent) == "table" and element.parent or empty
-    local changed = gate.guide ~= (guide and guide.key) or gate.step ~= (step and step.index)
+    local recovered = false
+    if gate.restrictedSteps then
+        local active = P.Public(rxp.RXPFrame and rxp.RXPFrame.activeSteps)
+        if type(active) == "table" then
+            recovered = true
+            for _, candidate in ipairs(active) do
+                if not P.StepReadable(candidate) then
+                    recovered = false; break
+                end
+            end
+            if recovered then gate.restrictedSteps = nil end
+        end
+    end
+    local changed = recovered or gate.blocked or gate.guide ~= (guide and P.Public(guide.key)) or
+        gate.step ~= (step and step.index)
         or gate.active ~= (step and step.active) or gate.paused ~= API.IsPaused(rxp)
         or gate.parentSkip ~= parent.skip
         or gate.parentComplete ~= parent.completed or gate.loopOwned ~= (loopOwned == true)
     for _, field in ipairs(gateFields) do
-        local value = element[field]
+        local value = P.Scalar(element[field])
         if loopOwned and (field == "skip" or field == "lowPrio") then value = nil end
-        if Secret(value) then return end
         if gate[field] ~= value then changed = true end
     end
     if not changed then return end
-    gate.guide, gate.step, gate.active, gate.paused = guide and guide.key, step and step.index, step and step.active,
+    gate.blocked = nil
+    gate.guide, gate.step, gate.active, gate.paused = guide and P.Public(guide.key), step and step.index,
+        step and step.active,
         API.IsPaused(rxp)
     gate.parentSkip, gate.parentComplete = parent.skip, parent.completed
     gate.loopOwned = loopOwned == true
     for _, field in ipairs(gateFields) do
-        gate[field] = element[field]
+        gate[field] = P.Scalar(element[field])
         if loopOwned and (field == "skip" or field == "lowPrio") then gate[field] = nil end
     end
     API.counters.waypoint = API.counters.waypoint + 1
     API.Schedule("RXPWaypointChanged")
 end
 
-local function ExplicitCallback(original)
+local function ExplicitCallback(original, group, name)
+    local function Finish(rxp, before, requested, id, key, ...)
+        if rxp and API.GetRuntime() == rxp and P.Public(select(1, ...)) ~= false
+            and SelectionAccepted(rxp, before, requested, id, key) then
+            lastGuideSelection = "selected"
+            API.Activate("RXPNativeGuideSelected")
+        else
+            lastGuideSelection = "native_selection_unconfirmed"
+            API.Schedule("RXPNativeGuideSelection")
+        end
+        return ...
+    end
     return function(...)
-        local result = original(...)
-        if GuideID(API.GetRuntime()) then API.Activate("RXPNativeGuideSelected") end
-        return result
+        local rxp = API.GetRuntime()
+        local requested
+        if group then
+            requested = P.Call(rxp, "GetGuideTable", group, name)
+            local available, reason = API.CanSelectGuide(rxp, requested)
+            if not available then
+                lastGuideSelection = reason; return false, reason
+            end
+        end
+        local before = rxp and P.Public(rxp.currentGuide)
+        local id, key = NativeGuideID(requested), requested and P.Public(requested.key)
+        return Finish(rxp, before, requested, id, key, original(...))
     end
 end
 
@@ -930,9 +1073,9 @@ local function CopyMenu(rxp, menu, seen)
             local entry = {}; copy[key] = entry
             for field, scalar in pairs(value) do entry[field] = scalar end
             if value.menuList then entry.menuList = CopyMenu(rxp, value.menuList, seen) end
-            if type(value.func) == "function" and type(value.arg1) == "string" and type(value.arg2) == "string"
-                and P.Call(rxp, "GetGuideTable", value.arg1, value.arg2) then
-                entry.func = ExplicitCallback(value.func)
+            if type(value.func) == "function" and type(value.arg1) == "string" and type(value.arg2) == "string" then
+                local candidate = P.Call(rxp, "GetGuideTable", value.arg1, value.arg2)
+                if candidate then entry.func = ExplicitCallback(value.func, value.arg1, value.arg2) end
             end
         else
             copy[key] = value
@@ -1021,8 +1164,9 @@ function API.OpenViewerMenu(anchor)
 end
 
 local function IsSelectableStep(rxp, guide, step)
-    return step and not step.sticky and not step.hidewindow and not step.hidden and not step.disabled
-        and P.Call(rxp, "IsStepShown", step, guide) == true
+    return P.StepHeaderReadable(step) and not step.sticky and not step.hidewindow and not step.hidden and
+        not step.disabled
+        and P.Public(P.Call(rxp, "IsStepShown", step, guide)) == true
 end
 
 local function MissingQuest(rxp, questID)
@@ -1055,6 +1199,7 @@ end
 local function FindQuestRecovery(rxp, guide, current)
     local questID, destination
     local resolved = P.ResolveStep(rxp, guide.steps[current])
+    if not resolved then return end
     for index, objective in ipairs(guide.steps[current].elements or {}) do
         local fact = resolved.elements[index]
         -- Association alone is insufficient: these actions actually require
@@ -1072,11 +1217,11 @@ local function FindQuestRecovery(rxp, guide, current)
     if not questID then return nil, "no_missing_quest" end
     for index = current - 1, 1, -1 do
         local step = guide.steps[index]
-        if not step.sticky and not step.hidewindow and not step.hidden and not step.disabled then
+        if P.StepReadable(step) and not step.sticky and not step.hidewindow and not step.hidden and not step.disabled then
             for _, element in ipairs(step.elements or {}) do
                 if not element.hidden and AcceptsQuest(element, questID)
                     and IsSelectableStep(rxp, guide, step)
-                    and (not element.requiredTurnIn or P.Call(rxp, "IsQuestTurnedIn", element.requiredTurnIn)) then
+                    and (not element.requiredTurnIn or P.Public(P.Call(rxp, "IsQuestTurnedIn", element.requiredTurnIn))) then
                     destination = index
                     break
                 end
@@ -1152,7 +1297,7 @@ function API.RunAction(action, expectedGuide, expectedStep, requestedStep, expec
         return false,
             "unavailable"
     end
-    local id, current = GuideID(rxp), P.Call(rxp, "GetGuideProgress")
+    local id, current = GuideID(rxp), P.Public(P.Call(rxp, "GetGuideProgress"))
     if expectedGuide and expectedGuide ~= id or expectedStep and expectedStep ~= current
         or expectedEpoch and expectedEpoch ~= guideEpoch then
         return false, "stale"
@@ -1172,10 +1317,10 @@ function API.RunAction(action, expectedGuide, expectedStep, requestedStep, expec
     if action == "close" then
         local ok, result = pcall(rxp.LoadGuide, rxp, rxp.emptyGuide); return ok and result ~= false
     end
-    local guide = rxp.currentGuide
-    local steps = guide and guide.steps
-    local step = steps and current and steps[current]
-    if not Numeric(current) or not guide or not steps or not step then return false, "unavailable" end
+    local guide = P.Public(rxp.currentGuide)
+    local steps = guide and P.Public(guide.steps)
+    local step = type(steps) == "table" and Numeric(current) and P.Public(steps[current])
+    if type(step) ~= "table" or not P.StepReadable(step) then return false, "unavailable" end
     if action == "goto" then return SelectNativeStep(rxp, guide, current, requestedStep, "explicit") end
     if action == "previous" then
         local recovery, reason, questID = FindQuestRecovery(rxp, guide, current)
@@ -1225,12 +1370,24 @@ end
 
 function API.SwitchGuide(id)
     local rxp = API.GetRuntime()
-    if not rxp or InCombatLockdown and InCombatLockdown() then return false end
+    if not rxp or worldLoading or rxp.addonLoaded == false or InCombatLockdown and InCombatLockdown() then
+        return false, "guide_switch_unavailable"
+    end
     local guide = P.Call(rxp, "GetGuideTable", id)
-    if not guide then return false end
-    local ok = pcall(rxp.LoadGuide, rxp, guide)
-    if ok then API.Activate("RXPGuideSelected") end
-    return ok
+    local eligible, reason = API.CanSelectGuide(rxp, guide)
+    if not eligible then
+        lastGuideSelection = reason; return false, reason
+    end
+    local before, requestedID, key = P.Public(rxp.currentGuide), NativeGuideID(guide), P.Public(guide.key)
+    local ok, result = pcall(rxp.LoadGuide, rxp, guide)
+    if ok and P.Public(result) ~= false and SelectionAccepted(rxp, before, guide, requestedID, key) then
+        lastGuideSelection = "selected"
+        API.Activate("RXPGuideSelected")
+        return true
+    end
+    lastGuideSelection = "guide_load_failed"
+    API.Schedule("RXPGuideLoadFailed")
+    return false, lastGuideSelection
 end
 
 NS.RegisterExternalWaypointSource("rxp", {
@@ -1269,8 +1426,11 @@ NS.RegisterGuideTargetProvider("rxp", {
     installHooks = InstallHooks,
     getDebugLines = function()
         local s = API.GetSnapshot()
-        return { "rxp state=" .. s.state .. " guide=" .. tostring(s.id) .. " step=" .. s.current
+        local version = P.Public(P.Call(C_AddOns, "GetAddOnMetadata", "RXPGuides", "Version"))
+        return { "rxp version=" ..
+        tostring(version or "-") .. " state=" .. s.state .. " guide=" .. tostring(s.id) .. " step=" .. s.current
         .. " navigation=" .. tostring(s.navigationReason),
+            "guideSelection=" .. tostring(lastGuideSelection),
             "owner=" .. tostring(target and target.rxpOwner) .. " element=" .. tostring(target and target.rxpElement)
             .. " waypoint=" .. tostring(target and target.rxpWaypoint)
             .. " travelSource=" .. tostring(target and target.rxpTravelSource)

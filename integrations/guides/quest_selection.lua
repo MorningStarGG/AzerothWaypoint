@@ -9,19 +9,36 @@ local NS = _G.AzerothWaypointNS
 local Selection = {}
 NS.Internal.GuideQuestSelection = Selection
 
+local function Public(value)
+    if issecretvalue and issecretvalue(value) or canaccessvalue and not canaccessvalue(value) then return nil end
+    if type(value) == "table" and canaccesstable and not canaccesstable(value) then return nil end
+    return value
+end
+
+local function QuestID(value)
+    value = Public(value)
+    if type(value) == "number" and value > 0 and value < math.huge and value % 1 == 0 then return value end
+end
+
+local function Count(value)
+    value = Public(value)
+    if type(value) == "number" and value >= 0 and value < math.huge and value % 1 == 0 then return value end
+    return 0
+end
+
 local function GetDirectQuestFrameDialogEntry(event)
-    local questID = type(GetQuestID) == "function" and GetQuestID() or nil
-    if type(questID) ~= "number" or questID <= 0 then
+    local questID = type(GetQuestID) == "function" and QuestID(GetQuestID())
+    if not questID then
         return nil
     end
 
     local title = nil
     local questInfoTitleHeader = rawget(_G, "QuestInfoTitleHeader")
     if questInfoTitleHeader and type(questInfoTitleHeader.GetText) == "function" then
-        title = questInfoTitleHeader:GetText()
+        title = Public(questInfoTitleHeader:GetText())
     end
     if not title and type(C_QuestLog) == "table" and type(C_QuestLog.GetTitleForQuestID) == "function" then
-        title = C_QuestLog.GetTitleForQuestID(questID)
+        title = Public(C_QuestLog.GetTitleForQuestID(questID))
     end
 
     local kind = nil
@@ -49,7 +66,9 @@ local function GetDirectQuestFrameDialogEntry(event)
     end
 
     if kind == nil and type(C_QuestLog) == "table" and type(C_QuestLog.GetLogIndexForQuestID) == "function" then
-        local logIndex = tonumber(C_QuestLog.GetLogIndexForQuestID(questID) or 0) or 0
+        local logIndex = C_QuestLog.GetLogIndexForQuestID(questID)
+        if issecretvalue and issecretvalue(logIndex) or canaccessvalue and not canaccessvalue(logIndex) then return end
+        logIndex = tonumber(logIndex or 0) or 0
         kind = logIndex > 0 and "turnin" or "accept"
     end
 
@@ -59,46 +78,53 @@ local function GetDirectQuestFrameDialogEntry(event)
 
     local complete = event == "QUEST_COMPLETE"
     if not complete and kind == "turnin" and type(C_QuestLog) == "table" and type(C_QuestLog.IsComplete) == "function" then
-        complete = C_QuestLog.IsComplete(questID) == true
+        complete = Public(C_QuestLog.IsComplete(questID)) == true
     end
 
     return kind, questID, title, complete
 end
 
+local function PublicVisit(visit, source, action, id, title, complete)
+    title, complete = Public(title), Public(complete)
+    visit(source, action, QuestID(id), type(title) == "string" and title or nil, complete)
+end
+
 local function VisitQuestList(visit)
     if type(C_GossipInfo) == "table" then
         if type(C_GossipInfo.GetAvailableQuests) == "function" then
-            local available = C_GossipInfo.GetAvailableQuests() or {}
+            local available = Public(C_GossipInfo.GetAvailableQuests()) or {}
             for _, info in ipairs(available) do
-                visit("gossip", "accept", info.questID, info.title, false)
+                if type(Public(info)) == "table" then PublicVisit(visit, "gossip", "accept", info.questID, info.title,
+                        false) end
             end
         end
         if type(C_GossipInfo.GetActiveQuests) == "function" then
-            local active = C_GossipInfo.GetActiveQuests() or {}
+            local active = Public(C_GossipInfo.GetActiveQuests()) or {}
             for _, info in ipairs(active) do
-                visit("gossip", "turnin", info.questID, info.title, info.isComplete)
+                if type(Public(info)) == "table" then PublicVisit(visit, "gossip", "turnin", info.questID, info.title,
+                        info.isComplete) end
             end
         end
     end
 
     if type(GetNumAvailableQuests) == "function" and type(GetAvailableTitle) == "function" then
-        for i = 1, GetNumAvailableQuests() or 0 do
+        for i = 1, Count(GetNumAvailableQuests()) do
             local questID = nil
             if type(GetAvailableQuestInfo) == "function" then
                 local _, _, _, _, infoQuestID = GetAvailableQuestInfo(i)
                 questID = infoQuestID
             end
-            visit("available", "accept", questID, GetAvailableTitle(i), false)
+            PublicVisit(visit, "available", "accept", questID, GetAvailableTitle(i), false)
         end
     end
 
     if type(GetNumActiveQuests) == "function" and type(GetActiveTitle) == "function" then
-        for i = 1, GetNumActiveQuests() or 0 do
+        for i = 1, Count(GetNumActiveQuests()) do
             local questID = nil
             if type(GetActiveQuestID) == "function" then
                 questID = GetActiveQuestID(i)
             end
-            visit("active", "turnin", questID, GetActiveTitle(i), false)
+            PublicVisit(visit, "active", "turnin", questID, GetActiveTitle(i), false)
         end
     end
 end
@@ -114,7 +140,7 @@ function Selection.VisitDialog(visit, event)
     if not event or listing then VisitQuestList(visit) end
     if not listing then
         local kind, questID, title, complete = GetDirectQuestFrameDialogEntry(event)
-        if kind then visit("direct", kind, questID, title, complete) end
+        if kind then PublicVisit(visit, "direct", kind, questID, title, complete) end
     end
 end
 
@@ -187,6 +213,7 @@ local dialogOpen = {
 -- Only refresh stops whose candidate IDs occur in the old/new dialog or in
 -- the acceptance/reward event. Native plan updates cover ordinary progress.
 function Selection.OnDialogEvent(event, questID)
+    questID = QuestID(questID)
     local previous = dialog
     dialog = dialogOpen[event] and ReadDialog(event, previous) or nil
     dialogRevision = dialogRevision + 1

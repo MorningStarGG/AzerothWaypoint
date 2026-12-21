@@ -120,10 +120,17 @@ runtime.ActiveStepElementPostClick = function(button)
     if element.OnComplete then element.OnComplete(element) end
     element.skip = button:GetChecked(); skips = skips + 1
 end
+-- RXP's ProcessGuideTable produces a fresh processed guide even when the
+-- user re-selects the current chapter. Model this for its chooser callbacks.
+local function nativeLoad()
+    local processed = {}
+    for key, value in pairs(guide) do processed[key] = value end
+    runtime.currentGuide = processed
+end
 local v2Choices = { {
     text = "Test Guide",
     callback = function()
-        runtime.currentGuide = guide; return "native_choice"
+        nativeLoad(); return "native_choice"
     end
 } }
 runtime.ui = { v2 = { configurator = { GetGuideChoices = function() return v2Choices end } } }
@@ -194,7 +201,14 @@ expect(API.RunAction("goto", "Test Group||Test Guide", 3, backSuggested) and pro
     "Explicit native step selection did not revisit the selected nonsticky step")
 -- Copy native menu descriptors and preserve their original functions.
 local originalCalls = 0
-local entry = { arg1 = "Test Group", arg2 = "Test Guide", func = function() originalCalls = originalCalls + 1 end }
+local entry = {
+    arg1 = "Test Group",
+    arg2 = "Test Guide",
+    func = function()
+        originalCalls = originalCalls + 1
+        nativeLoad()
+    end
+}
 local copy = runtime:ShowMenu({ entry })
 expect(copy[1] ~= entry and copy[1].func ~= entry.func, "Native menu descriptors were modified in place")
 selected = "dugi"; copy[1].func(); drain()
@@ -205,6 +219,23 @@ expect(choices ~= v2Choices and choices[1] ~= v2Choices[1] and choices[1].callba
 selected = "dugi"
 expect(choices[1].callback() == "native_choice", "V2 native choice callback result was lost")
 drain(); expect(selected == "rxp", "Explicit V2 guide choice did not switch authority")
+v2Choices[2] = { callback = function() return "no_selection", 42 end }
+local unconfirmed = runtime.ui.v2.configurator:GetGuideChoices()[2]
+selected = "dugi"
+local first, second = unconfirmed.callback()
+drain()
+expect(first == "no_selection" and second == 42 and selected == "dugi",
+    "A no-op V2 selection changed authority or lost callback results")
+v2Choices[2] = nil
+runtime.IsGuideActive = function() return false end
+expect(not copy[1].func() and originalCalls == 1 and selected == "dugi",
+    "A stale native menu executed an unavailable choice")
+runtime.IsGuideActive = nil
+local lookupGuide = runtime.GetGuideTable
+runtime.GetGuideTable = function() return nil end
+expect(not copy[1].func() and originalCalls == 1 and selected == "dugi",
+    "A removed guide in a stale native menu executed its callback")
+runtime.GetGuideTable = lookupGuide
 selected = "dugi"; messages.RXP_GUIDE_LOADED(); drain()
 expect(selected == "dugi", "Automatic chapter progression stole authority")
 -- Presentation categories, metadata, useful instructions, localization and grouping.

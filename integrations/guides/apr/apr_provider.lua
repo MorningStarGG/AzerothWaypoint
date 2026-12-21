@@ -619,12 +619,13 @@ local function ReadSnapshot()
                 "instruction")
         end
         if presentation.noteText then
+            local auctionHouseWarning = rawget(_G, "ERR_PLAYER_IS_SELF_FOUND_CANNOT_USE_AUCTION_HOUSE")
             if (step.LootItems or step.SkillGoal) and step.SelfFoundNote == nil and data
                 and a.CATEGORIES and data.category == a.CATEGORIES.Professions
                 and a.EXPANSIONS and data.expansion == a.EXPANSIONS.Forever
-                and ERR_PLAYER_IS_SELF_FOUND_CANNOT_USE_AUCTION_HOUSE and R.Call(a, "IsSelfFoundCharacter") then
+                and auctionHouseWarning and R.Call(a, "IsSelfFoundCharacter") then
                 main.rows[#main.rows + 1] = {
-                    text = ERR_PLAYER_IS_SELF_FOUND_CANNOT_USE_AUCTION_HOUSE,
+                    text = auctionHouseWarning,
                     kind = "tip",
                     purpose = "warning",
                     fullHeight = true

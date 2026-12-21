@@ -381,6 +381,8 @@ Access RestedXP's native chooser and settings, switch between up to six recently
 
 RestedXP's own pause and completion behavior remain unchanged.
 
+Hover over a turn-in row or focus it with a controller to see an guide reward choice when available.
+
 ### WoWPro
 
 WoWPro supports an independent Tracker Viewer, guide actions, chat instructions, and remembered guide switching.

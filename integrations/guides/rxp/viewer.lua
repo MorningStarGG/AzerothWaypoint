@@ -385,8 +385,8 @@ local function CommandGuides()
     if current and not seen[current] then ids[#ids + 1] = current end
     for index = #ids, 1, -1 do
         local id = ids[index]
-        local guide = rxp and P.Call(rxp, "GetGuideTable", id)
-        if guide then
+        local guide = rxp and (id == current and rxp.currentGuide or P.Call(rxp, "GetGuideTable", id))
+        if guide and (id == current or API.CanSelectGuide(rxp, guide)) then
             out[#out + 1] = {
                 id = id,
                 label = P.Text(rxp, P.Call(rxp, "GetGuideName", guide) or guide.name) or id,
@@ -423,8 +423,8 @@ local commandControls = {
     end,
     newGuide = function() return Run("chooser") end,
     switch = function(entry)
-        local ok = API.SwitchGuide(entry.id)
-        return ok, ok and "Guide switch requested." or "guide_switch_unavailable"
+        local ok, reason = API.SwitchGuide(entry.id)
+        return ok, ok and "Guide selected." or reason
     end,
     close = function(entry) return CloseGuide(entry.id) end,
     closeAll = function()
@@ -436,10 +436,11 @@ local commandControls = {
     end,
     load = function(query)
         local rxp, catalog = API.GetRuntime(), {}
-        for _, guide in pairs(rxp.guides or {}) do
-            if type(guide) == "table" and type(guide.group) == "string" and type(guide.name) == "string" then
+        if not rxp then return false, "guide_switch_unavailable" end
+        for _, guide in pairs(P.Public(rxp.guides) or {}) do
+            if API.CanSelectGuide(rxp, guide) then
                 catalog[#catalog + 1] = {
-                    id = guide.group .. "||" .. guide.name,
+                    id = API.GetGuideID(guide),
                     label = P.Text(rxp, P.Call(rxp, "GetGuideName", guide) or guide.name) or guide.name
                 }
             end
