@@ -445,6 +445,7 @@ NS.HELP_PAGES = {
                 "When Polestar asks about an escort or group quest, choose whether to attempt or skip it directly from the Viewer. Step explanations, escort notes, warnings about difficult encounters and the optional left-out quest summary are also available.",
                 "",
                 "Right-click a goal and choose Next Target or Next Spawn Spot when Polestar offers another place to do it. Nearby suggestions appear together under While you're here. Choose Not now to dismiss just that suggestion. The guide menu also offers Polestar's Free mode, Group Finder and shopping list when available.",
+                "Choose Clean up quest log in the guide menu to review quests in Polestar's native dialog. Hover or focus a matching turn-in row to read Polestar's reward recommendation reason when its reward panel is open.",
                 "",
                 "When a guide requires a higher level to continue, the Level with ... meanwhile suggestion opens the appropriate leveling guide while keeping the original guide open.",
                 "",

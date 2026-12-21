@@ -12,19 +12,48 @@ local EMPTY = {}
 local P = {}
 NS.Internal.PolestarPresentation = P
 
+function P.Accessible(value)
+    return not (issecretvalue and issecretvalue(value))
+        and (not canaccessvalue or canaccessvalue(value))
+        and (type(value) ~= "table" or not canaccesstable or canaccesstable(value))
+end
+
+function P.Public(value)
+    if P.Accessible(value) then return value end
+    return nil
+end
+
+function P.Table(value)
+    if type(P.Public(value)) == "table" then return value end
+    return nil
+end
+
+function P.Scalar(value)
+    local scalar = Source.Scalar(P.Public(value))
+    if type(scalar) == "number" and math.abs(scalar) == math.huge then return nil end
+    return scalar
+end
+
+function P.FieldsReadable(value, fields)
+    if not P.Table(value) then return false end
+    for _, key in ipairs(fields) do if not P.Accessible(value[key]) then return false end end
+    return true
+end
+
 function P.Call(object, method, ...)
-    local fn = type(object) == "table" and object[method]
+    local fn = P.Table(object) and P.Public(object[method])
     if type(fn) ~= "function" then return nil end
     local ok, a, b, c, d = pcall(fn, ...)
     if ok then return a, b, c, d end
 end
 
 function P.Text(value)
-    return Source.PlainText(value)
+    return Source.PlainText(P.Public(value))
 end
 
+local coordinateFields = { "map", "x", "y", "f", "z", "c", "wx", "wy" }
 function P.Coordinates(runtime, point)
-    if type(point) ~= "table" then return nil end
+    if not P.FieldsReadable(point, coordinateFields) then return nil end
     local map, x, y
     if point.f then
         map, x, y = P.Call(runtime.Nav, "LiveCoords", point)
@@ -34,15 +63,15 @@ function P.Coordinates(runtime, point)
         x, y = P.Call(runtime.Compat, "WorldToMap", point.c, point.wx, point.wy, point.map)
         map = point.map
     end
-    if type(issecretvalue) == "function" and (issecretvalue(map) or issecretvalue(x) or issecretvalue(y)) then return nil end
-    if type(map) ~= "number" or type(x) ~= "number" or type(y) ~= "number"
+    if not P.Accessible(map) or not P.Accessible(x) or not P.Accessible(y) then return nil end
+    if type(map) ~= "number" or map <= 0 or map >= math.huge or type(x) ~= "number" or type(y) ~= "number"
         or x ~= x or y ~= y or x < 0 or y < 0 or x > 100 or y > 100 then return nil end
     return map, x / 100, y / 100
 end
 
 function P.Paragraphs(value)
     local paragraphs = {}
-    if type(value) ~= "string" then return paragraphs end
+    if type(P.Public(value)) ~= "string" then return paragraphs end
     value = value:gsub("\r\n", "\n")
     for paragraph in (value .. "\n\n"):gmatch("(.-)\n[ \t]*\n") do
         local text = P.Text(paragraph)
@@ -78,10 +107,58 @@ local materialFields = { "bank", "mail", "toGet", "price", "listed", "age" }
 local rewardLists = { "choices", "items" }
 local groupFields = { "kind", "id", "name", "map" }
 local viewFields = { "index", "title", "note", "why", "travel", "chosen", "skipped", "live", "along", "label", "section", "focus", "current" }
+local viewOwnerFields = { "index", "skipped", "live", "along", "section", "focus", "current" }
+local ownerFields = { "index", "step", "group", "t", "status", "quest", "oi", "npc", "item", "spell", "object",
+    "map", "x", "y", "f", "z", "unavailable", "tickable", "ticked", "folded", "header", "optional", "useItem",
+    "specState", "wayState", "appeared", "here", "alternatives", "spots" }
+
+function P.OwnerReadable(goal)
+    return P.FieldsReadable(goal, ownerFields)
+end
+
+-- Native views are normally public. Copy only an affected record, preserving
+-- the native indices and omitting values the client does not allow us to read.
+local function ReadableTree(value, depth)
+    if not P.Accessible(value) then return false end
+    if type(value) == "table" and depth > 0 then
+        for key, child in pairs(value) do
+            if not P.Accessible(key) or not ReadableTree(child, depth - 1) then return false end
+        end
+    end
+    return true
+end
+
+local function CopyReadable(value, depth)
+    if not P.Accessible(value) then return nil end
+    if type(value) ~= "table" or depth == 0 then return value end
+    local copy = {}
+    for key, child in pairs(value) do
+        if P.Accessible(key) then copy[key] = CopyReadable(child, depth - 1) end
+    end
+    return copy
+end
+
+function P.SafeGoal(goal)
+    if not P.OwnerReadable(goal) then return nil end
+    if ReadableTree(goal, 4) then return goal end
+    return CopyReadable(goal, 4)
+end
+
+function P.SafeView(view)
+    if not P.FieldsReadable(view, viewOwnerFields) or not P.Table(view.goals) then return nil end
+    if ReadableTree(view, 5) then return view end
+    local copy = CopyReadable(view, 5)
+    if type(copy) ~= "table" or type(copy.goals) ~= "table" then return nil end
+    for index, goal in ipairs(view.goals) do
+        if not P.OwnerReadable(goal) then copy.goals[index] = { index = index, status = "na" } end
+    end
+    return copy
+end
+
 local function ObserveScalars(observation, values)
-    if type(values) ~= "table" then observation:Push(nil); return end
+    if not P.Table(values) then observation:Push(nil); return end
     for key, value in pairs(values) do
-        if Source.Scalar(key) ~= nil and Source.Scalar(value) ~= nil then
+        if P.Scalar(key) ~= nil and P.Scalar(value) ~= nil then
             observation:Push(key); observation:Push(value)
         end
     end
@@ -94,7 +171,9 @@ end
 
 -- The same bounded fields used by CopyGoal, read without allocating copies.
 -- No native view/table survives this observation or the subsequent refresh.
-function P.ObserveGoal(observation, goal)
+function P.ObserveGoal(observation, goal, checked)
+    if not checked then goal = P.SafeGoal(goal) end
+    if not goal then observation:Push("restricted_goal"); return end
     for _, key in ipairs(fields) do observation:Push(goal[key]) end
     for _, key in ipairs(nestedFields) do ObserveScalars(observation, goal[key]) end
     local starter = goal.starter
@@ -115,7 +194,8 @@ function P.ObserveGoal(observation, goal)
     end
 end
 
-function P.ObserveStep(observation, view)
+function P.ObserveStep(observation, view, checked)
+    if not checked then view = P.SafeView(view) end
     for _, key in ipairs(viewFields) do observation:Push(view and view[key]) end
     -- Group order and membership are display inputs even when the goals and
     -- their coordinates have not changed. Never retain the native group table.
@@ -126,28 +206,28 @@ function P.ObserveStep(observation, view)
     end
     observation:Push("end_groups")
     for _, goal in ipairs(view and view.goals or EMPTY) do
-        P.ObserveGoal(observation, goal)
+        P.ObserveGoal(observation, goal, true)
     end
     observation:Push("end_step")
 end
 
 function P.CopyGoal(goal)
+    goal = P.Table(goal) or EMPTY
     local copy = {}
     for _, key in ipairs(fields) do
-        local value = goal[key]
-        if type(value) == "string" or type(value) == "number" or type(value) == "boolean" then copy[key] = value end
+        copy[key] = P.Scalar(goal[key])
     end
     for _, key in ipairs(nestedFields) do
-        if type(goal[key]) == "table" then
+        if P.Table(goal[key]) then
             local data = {}
             for k, v in pairs(goal[key]) do
-                if type(v) == "string" or type(v) == "number" or type(v) == "boolean" then data[k] = v end
-                if key == "objectiveLines" and type(k) == "number" and type(v) == "table" then
-                    data[k] = { text = v.text, cur = v.cur, max = v.max }
-                elseif key == "starter" and k == "source" and type(v) == "table" then
+                if P.Scalar(k) ~= nil then data[k] = P.Scalar(v) end
+                if key == "objectiveLines" and type(P.Scalar(k)) == "number" and P.Table(v) then
+                    data[k] = { text = P.Scalar(v.text), cur = P.Scalar(v.cur), max = P.Scalar(v.max) }
+                elseif key == "starter" and P.Scalar(k) == "source" and P.Table(v) then
                     local source = {}
                     for name, value in pairs(v) do
-                        if type(value) == "string" or type(value) == "number" or type(value) == "boolean" then source[name] = value end
+                        if P.Scalar(name) ~= nil then source[name] = P.Scalar(value) end
                     end
                     data.source = source
                 end
@@ -155,17 +235,17 @@ function P.CopyGoal(goal)
             copy[key] = data
         end
     end
-    if type(goal.materials) == "table" then
+    if P.Table(goal.materials) then
         ---@type table<string, any>
         local material = { alts = {} }
         for _, key in ipairs({ "bank", "mail", "toGet", "price", "listed", "age" }) do
-            local value = goal.materials[key]
+            local value = P.Scalar(goal.materials[key])
             if type(value) == "number" then material[key] = value end
         end
         material.bank, material.mail, material.toGet = material.bank or 0, material.mail or 0, material.toGet or 0
-        for index = 1, math.min(2, type(goal.materials.alts) == "table" and #goal.materials.alts or 0) do
+        for index = 1, math.min(2, P.Table(goal.materials.alts) and #goal.materials.alts or 0) do
             local alt = goal.materials.alts[index]
-            if type(alt) == "table" and type(alt.name) == "string" and type(alt.count) == "number" then
+            if P.Table(alt) and type(P.Scalar(alt.name)) == "string" and type(P.Scalar(alt.count)) == "number" then
                 material.alts[#material.alts + 1] = { name = alt.name, count = alt.count }
             end
         end
@@ -190,15 +270,15 @@ function P.Resolve(runtime, goal, group)
         for _, objective in ipairs(goal.objectiveLines) do
             if P.Text(objective.text) then
                 local text = P.Text(objective.text)
-                if type(objective.max) == "number" and objective.max > 0 then
-                    text = string.format("%d/%d %s", objective.cur or 0, objective.max, text)
+                if type(objective.cur) == "number" and type(objective.max) == "number" and objective.max > 0 then
+                    text = string.format("%d/%d %s", objective.cur, objective.max, text)
                 end
                 objectives[#objectives + 1] = text
             end
         end
         if #objectives > 0 then title = table.concat(objectives, ", ") end
-    elseif goal.progress and type(goal.progress.max) == "number" and goal.progress.max > 0 then
-        title = string.format("%s (%d/%d)", title, goal.progress.cur or 0, goal.progress.max)
+    elseif goal.progress and type(goal.progress.cur) == "number" and type(goal.progress.max) == "number" and goal.progress.max > 0 then
+        title = string.format("%s (%d/%d)", title, goal.progress.cur, goal.progress.max)
     end
     local context, source
     local groupKind = group and group.kind
@@ -245,7 +325,9 @@ function P.Resolve(runtime, goal, group)
 end
 
 function P.GoalFacts(runtime, view, goal)
-    local reading = P.Call(runtime.UI, "ReadingGoal", view, goal) or goal
+    goal = P.SafeGoal(goal)
+    if not goal then return end
+    local reading = P.SafeGoal(P.Call(runtime.UI, "ReadingGoal", view, goal)) or goal
     local copied = P.CopyGoal(reading)
     return copied, P.Resolve(runtime, copied, view.groups and view.groups[goal.group]), reading
 end
@@ -256,7 +338,8 @@ function P.ProfessionRows(runtime, view, step, guide, epoch)
     local engine = runtime.Engine
     local rows, covered = {}, {}
     local function model(region)
-        local result = P.Call(engine, "KindModel", region, view, "profession")
+        local result = P.Table(P.Call(engine, "KindModel", region, view, "profession"))
+        if result and not ReadableTree(result, 5) then result = nil end
         for _, index in ipairs(result and result.covers or EMPTY) do covered[index] = true end
         return result
     end
@@ -316,9 +399,17 @@ function P.ProfessionRows(runtime, view, step, guide, epoch)
     if get then
         step.materialBagItems = {}
         for _, item in ipairs(get.items or EMPTY) do
-            step.materialBagItems[#step.materialBagItems + 1] = {
+            local material = {
                 item = item.item, need = item.need, have = item.have, done = item.done,
             }
+            for _, way in ipairs(item.ways or EMPTY) do
+                if way.way == "buy" then
+                    material.buy = true
+                    material.priceCount, material.priceCopper, material.priceSource = way.toGet, way.copper, way.priceFrom
+                    break
+                end
+            end
+            step.materialBagItems[#step.materialBagItems + 1] = material
         end
     end
     local function addAreas(areas)
@@ -351,7 +442,8 @@ function P.ProfessionRows(runtime, view, step, guide, epoch)
     end
     -- Gathering-only models add details to the existing goal rows.
     if not get then
-        local areas = P.Call(engine, "KindModel", "areas", view, "profession")
+        local areas = P.Table(P.Call(engine, "KindModel", "areas", view, "profession"))
+        if areas and not ReadableTree(areas, 5) then areas = nil end
         if areas then addAreas(areas.areas) end
     end
     for _, original in ipairs(step.rows) do
@@ -468,6 +560,42 @@ local function GoalHover(row)
         end
     end
     AddQuestFollowups(row, lines)
+    local api = NS.Internal.PolestarProvider
+    local binding = row.rewardBinding
+    local r = binding and row.hoverRuntime
+    local s = r and api and api.GetSnapshot()
+    if s and s.rewardBinding == binding and api.GetRuntime() == r and s.id == binding.id and s.epoch == binding.epoch
+        and s.activeTab == binding.tab and s.rawCurrent == binding.current
+        and not (InCombatLockdown and InCombatLockdown())
+        and P.Public(P.Call(r, "LiteMode")) ~= true
+        and (P.Public(P.Call(r.QoL, "On", "rewardHighlight")) == true
+            or P.Public(P.Call(r.QoL, "On", "rewardAutoPick")) == true) then
+        local quest = P.Scalar(row.questID)
+        local nativeGuide = P.Table(P.Call(r.Engine, "GetGuide"))
+        local _, tab = P.Call(r.Engine, "GetTabs")
+        local live
+        if row.hereSerial then
+            for _, candidate in ipairs(P.Table(P.Call(r.Engine, "GetWhileHereList")) or EMPTY) do
+                candidate = P.SafeGoal(candidate)
+                if candidate and candidate.appeared == row.hereSerial and candidate.step == row.stepIndex
+                    and candidate.index == row.goalIndex then live = candidate; break end
+            end
+        else
+            local view = P.SafeView(P.Call(r.Engine, "GetStepView", row.stepIndex, true))
+            live = view and P.SafeGoal(view.goals[row.goalIndex])
+        end
+        if type(quest) == "number" and quest > 0 and nativeGuide and P.Public(nativeGuide.id) == binding.id and P.Public(tab) == binding.tab
+            and P.Public(P.Call(r.Engine, "GetStepIndex")) == binding.current
+            and live and live.t == "turnin" and live.quest == quest and live.status ~= "done"
+            and live.status ~= "skipped" and live.status ~= "na" and not live.unavailable
+            and P.Scalar(P.Call(_G, "GetQuestID")) == quest
+            and (not QuestInfoFrame or P.Public(QuestInfoFrame.questLog) ~= true) then
+            local detail = P.Text(P.Call(r.QoL.Rewards, "ReportPick"))
+            if detail and detail ~= "Reward pick: not evaluated" then
+                lines[#lines + 1] = { text = detail, kind = "tip", status = "passive", purpose = "detail" }
+            end
+        end
+    end
     return lines
 end
 
@@ -478,6 +606,11 @@ function P.SetQuestFollowupHover(runtime, row, goal)
         and type(quest) == "number" and quest > 0 and quest < math.huge and quest % 1 == 0
         and not (goal.t == "turnin" and goal.status == "done") then
         row.hoverRuntime, row.resolveHover = runtime, GoalHover
+    end
+    if goal.t == "turnin" and goal.status ~= "done" and goal.status ~= "skipped" and not goal.unavailable
+        and type(quest) == "number" and quest > 0 and quest % 1 == 0
+        and runtime.QoL and runtime.QoL.Rewards and type(runtime.QoL.Rewards.ReportPick) == "function" then
+        row.hoverRuntime, row.resolveHover, row.rewardHint = runtime, GoalHover, true
     end
 end
 
@@ -490,7 +623,7 @@ function P.BuildStep(runtime, view, sticky)
         if not CanShowGoal(goal) or emitted[goal] then return end
         emitted[goal] = true
         local copied, fact, reading = P.GoalFacts(runtime, view, goal)
-        if not fact then return end
+        if not fact or not copied or not reading then return end
         copied.fact = fact
         step.goals[#step.goals + 1] = copied
         -- Only a direct quest skip has an undo for this quest. Polestar also
@@ -508,12 +641,12 @@ function P.BuildStep(runtime, view, sticky)
         -- uses the native reading flow instead: main instruction, visible
         -- subline, and hover detail have distinct ownership.
         local title = P.Text(P.Call(runtime.UI, "GoalLine", reading)) or fact.title
-        local nativeSubline = P.Call(runtime.UI, "GoalSubline", reading, group and group.map)
+        local nativeSubline = P.Public(P.Call(runtime.UI, "GoalSubline", reading, group and group.map))
         if not runtime.UI or type(runtime.UI.GoalSubline) ~= "function" then
             nativeSubline = reading.unavailableText or reading.note
         end
         local subline = P.Text(nativeSubline)
-        local detail = P.Call(runtime.UI, "GoalDetail", reading) or reading.detail
+        local detail = P.Public(P.Call(runtime.UI, "GoalDetail", reading)) or reading.detail
         if foldedHeader then
             local hover = ExtraGoalDetails(detail, nativeSubline)
             if subline then
@@ -546,6 +679,7 @@ function P.BuildStep(runtime, view, sticky)
         previousContact = contact
         local rowItems = runtime.UI and runtime.UI.RowItems
         local item, usable = P.Call(rowItems, "Of", reading)
+        item, usable = P.Scalar(item), P.Scalar(usable)
         local itemOwner = (usable or not rowItems and goal.t == "use" and goal.item) and owner and goal.index and not unavailable
             and (goal.status == "active" or goal.status == "pending") and ("goal:" .. owner .. ":" .. goal.index) or nil
         local goalRow = { text = title, status = unavailable and "warning" or fact.status, kind = "goal",

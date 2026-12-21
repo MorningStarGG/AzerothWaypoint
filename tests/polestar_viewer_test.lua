@@ -74,7 +74,6 @@ NS.Internal.PolestarProvider = {
         actions[#actions + 1] = { ... }; return true
     end,
 }
-NS.Internal.PolestarPresentation = { Call = function() end }
 Common.Host = { GetHostID = function() return "ellesmere" end }
 Common.CreateNativeFrameCloak = function() return { Apply = function() end, IsApplied = function() return false end } end
 Common.ModuleFactory = {
@@ -108,6 +107,8 @@ Common.Controls = {
     SetStepCheckbox = function(block, _, binding) block.checkbox = binding end,
 }
 assert(loadfile("integrations/guides/presentation.lua"))()
+assert(loadfile("integrations/guides/source_runtime.lua"))()
+assert(loadfile("integrations/guides/polestar/polestar_presentation.lua"))()
 assert(loadfile("integrations/guides/viewer_render.lua"))()
 Common.Render = {
     SectionRows = Common.Render.SectionRows,
@@ -434,6 +435,20 @@ lite = true
 escort()
 line._awpMoreMenu(line)
 assert(opened == 4 and not entries["Find players on this quest"], "Lite mode allowed an old Group Finder action")
+local cleanup, candidates = 0, { { quest = 42 } }
+runtime.RoutePlan = {
+    Unneeded = function(noFromGuide)
+        assert(noFromGuide == true); return candidates
+    end
+}
+runtime.UI = runtime.UI or {}
+runtime.UI.ShowQuestRoom = function() cleanup = cleanup + 1 end
+module.buttons.onMenu(module, "LeftButton")
+local clean = assert(entries["Clean up quest log"])
+candidates = {}; clean(); assert(cleanup == 0)
+candidates = { { quest = 42 } }; clean(); assert(cleanup == 1)
+tab = 2; clean(); assert(cleanup == 1, "Stale cleanup menu opened for another tab")
+tab = 1
 do
     local ended, combat, resumed, started = true, false, 0, 0
     snapshot.state, snapshot.rawCurrent, snapshot.resumeEarlier = "complete", 0, true

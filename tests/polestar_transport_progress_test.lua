@@ -58,6 +58,12 @@ backend.PollNavigationLeg(record, true, c, wx, wy)
 assert(backend.GetTransportStatus(record) and left == 0, "The next stop changed on the same ride")
 observedRide, carried, speed = nil, false, 7
 backend.PollNavigationLeg(record, true, c, wx, wy)
+now = now + 2
+observedRide, carried = matchingRide, true
+backend.PollNavigationLeg(record, true, c, wx, wy)
+assert(backend.GetTransportStatus(record) and left == 0, "A slow sample lost an active ride")
+observedRide, carried = nil, false
+backend.PollNavigationLeg(record, true, c, wx, wy)
 now = now + 4
 backend.PollNavigationLeg(record, true, c, wx, wy)
 assert(backend.GetTransportStatus(record) and left == 0)

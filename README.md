@@ -287,7 +287,7 @@ An optional panel beside the flight map gives you access to:
 - Searchable reachable destinations grouped by zone.
 - Favorite and recently used flights.
 - Flights within your current zone.
-- Flight times from InFlight on both clients. On Forever, if InFlight has no time for a flight, AWP checks recordings from DaylightUI, Ellesmere UI, AuroraGuide, and Polestar before trying estimates from DaylightUI, Ellesmere UI, or Farstrider. A tilde (~) marks an estimate.
+- Flight times from InFlight on both clients. On Forever, if InFlight has no time for a flight, AWP checks recordings from DaylightUI, Ellesmere UI, AuroraGuide, and Polestar before trying estimates from DaylightUI, Ellesmere UI, Farstrider, or Polestar. A tilde (~) marks an estimate.
 
 The panel can choose its side automatically, follow the flight map, and adjust its height. You can also customize destination text size.
 
@@ -356,6 +356,8 @@ Polestar can provide guide destinations, travel planning, and optional terrain-a
 - Follow terrain paths when the required navigation packs are installed.
 
 AWP respects Polestar's travel restrictions during escorts and timed quests. Native bag-management confirmations remain in place.
+
+The Tracker Viewer can open Polestar's quest-log cleanup review and display the native reward recommendation reason on a matching turn-in tooltip. Polestar's reward settings control availability.
 
 In **Settings > Navigation Compatibility**, choose **Hide Polestar's arrow while followed** to hide its own arrow while AWP or another addon shows its destination.
 

@@ -25,12 +25,12 @@ local hookedGraphs = setmetatable({}, { __mode = "k" })
 local walkingFlags = { "nav.travel", "nav.teleports", "nav.navRouting", "nav.routeStyle" }
 
 local function UseHearthstone(runtime)
-    return P.Call(runtime, "Get", "nav.hearth") ~= false
+    return P.Public(P.Call(runtime, "Get", "nav.hearth")) ~= false
 end
 
 local function Combat() return InCombatLockdown() == true end
 local function Runtime() return NS.Internal.PolestarProvider.GetRuntime() end
-local function Secret(v) return type(issecretvalue) == "function" and issecretvalue(v) end
+local function Secret(v) return not P.Accessible(v) end
 local function Finite(v) return not Secret(v) and type(v) == "number" and v == v and math.abs(v) < math.huge end
 local function Ready(start, duration)
     if Secret(start) or Secret(duration) or not Finite(start) or not Finite(duration) then return nil end
@@ -42,6 +42,16 @@ local function GroundSpeed(r, onFoot)
     return Finite(speed) and speed > 0 and speed or 7
 end
 
+local function PlayerLevel(r)
+    local level
+    if r.Compat and type(r.Compat.GetPlayerLevel) == "function" then
+        level = P.Call(r.Compat, "GetPlayerLevel")
+    elseif UnitLevel then
+        level = UnitLevel("player")
+    end
+    if Finite(level) and level >= 1 and level % 1 == 0 then return level end
+end
+
 local function HearthCooldown()
     local cooldown = C_Item and C_Item.GetItemCooldown or C_Container and C_Container.GetItemCooldown
     if not cooldown then return nil end
@@ -51,21 +61,22 @@ local function HearthCooldown()
 end
 
 local function TeleportReady(action)
-    if not Finite(action.ready) then return nil end
+    if not P.Table(action) or not Finite(action.ready) or not Finite(action.spell) or Secret(action.bind) then return nil end
     -- Compat can replace an inaccessible cooldown with zero. Do not turn
     -- that substitute into a claim that an AWP travel action is ready.
     if C_Spell and type(C_Spell.GetSpellCooldown) == "function" then
         local ok, cooldown = pcall(C_Spell.GetSpellCooldown, action.spell)
-        if not ok or type(cooldown) ~= "table" or not Finite(cooldown.startTime) or not Finite(cooldown.duration) then return nil end
+        if not ok or not P.Table(cooldown) or not Finite(cooldown.startTime) or not Finite(cooldown.duration) then return nil end
     end
     return action.ready
 end
 
 local function CopyScalars(values)
-    if type(values) ~= "table" then return nil end
+    if not P.Table(values) then return nil end
     local copy = {}
     for key, value in pairs(values) do
-        if type(value) == "number" or type(value) == "boolean" or type(value) == "string" then copy[key] = value end
+        if Secret(key) or Secret(value) then return nil end
+        if P.Scalar(key) ~= nil then copy[key] = P.Scalar(value) end
     end
     return copy
 end
@@ -74,7 +85,7 @@ local function PortalItems(r)
     local travel = r.Nav.travel
     if type(travel) ~= "table" or type(travel.PortalItems) ~= "function" then return false end
     local ok, values = pcall(travel.PortalItems)
-    if not ok or values ~= nil and type(values) ~= "table" then return false end
+    if not ok or Secret(values) or values ~= nil and not P.Table(values) then return false end
     local copy
     for id, present in pairs(values or {}) do
         if not Finite(id) or Secret(present) then return false end
@@ -176,8 +187,9 @@ local function Coord(r, point)
     return map, x / 100, y / 100
 end
 
+local pointFields = { "c", "wx", "wy", "map", "x", "y", "f", "z", "id", "name", "area" }
 local function Point(point)
-    if type(point) ~= "table" then return nil end
+    if not P.FieldsReadable(point, pointFields) then return nil end
     return {
         c = point.c,
         wx = point.wx,
@@ -198,7 +210,7 @@ end
 -- ============================================================
 
 local function GeometryKey(point)
-    if not point then return "-" end
+    if not P.FieldsReadable(point, pointFields) then return "-" end
     return table.concat({ tostring(point.c), tostring(point.wx), tostring(point.wy), tostring(point.z) }, "/")
 end
 
@@ -211,6 +223,7 @@ local function NativeFloor(r, c, x, y)
     local z = P.Call(walk, "Floor", c, x, y)
     local candidates = not Finite(z) and P.Call(walk, "Floors", c, x, y)
     local floors
+    candidates = P.Table(candidates)
     if type(candidates) == "table" then
         floors = {}
         for i = 1, math.min(#candidates, 64) do
@@ -225,9 +238,12 @@ local function LiveTaxiOffer(r, c, x, y, z, faction)
     local window = NS.Internal.TaxiWindow
     local frame = window and window.GetOpenFrame()
     local serial = frame and window.GetOpenSerial(frame)
-    if not serial or not Finite(z) or Combat() then return end
+    if not serial or not Finite(c) or not Finite(x) or not Finite(y) or not Finite(z) or Combat() then return end
     local offer = P.Call(r.Nav.travel, "BoardingAt", c, x, y, z, faction)
-    if type(offer) ~= "table" or type(offer.node) ~= "table" or type(offer.reachable) ~= "table" then return end
+    if not P.Table(offer) or not P.Table(offer.node) or not P.Table(offer.reachable)
+        or not Finite(offer.map) or not Finite(offer.node.id) then
+        return
+    end
     local snapshot = window.GetSnapshot(frame)
     if not snapshot or snapshot.mapID ~= offer.map or snapshot.sourceNodeID ~= offer.node.id then return end
     return offer, serial, snapshot
@@ -237,7 +253,7 @@ local function TaxiOfferKey(offer, serial)
     if not offer then return end
     local ids = {}
     for id, reachable in pairs(offer.reachable) do
-        if reachable and Finite(id) then ids[#ids + 1] = id end
+        if P.Public(reachable) and Finite(id) then ids[#ids + 1] = id end
     end
     table.sort(ids)
     return table.concat({ serial, offer.map, offer.node.id, table.concat(ids, ",") }, ":")
@@ -248,11 +264,20 @@ local function TravelContext(r, mapID, x, y, title, record)
     if not validItems then return nil end
     local c, wx, wy = P.Call(r.Compat, "GetPlayerWorldPosition")
     local tc, tx, ty = P.Call(r.Compat, "MapToWorld", mapID, x * 100, y * 100)
-    if not c or not tc or not Finite(wx) or not Finite(wy) or not Finite(tx) or not Finite(ty) then return nil end
+    if not Finite(c) or not Finite(tc) or not Finite(wx) or not Finite(wy) or not Finite(tx) or not Finite(ty) then return nil end
     local faction = P.Call(r.Compat, "GetPlayerFaction")
-    local ghost = UnitIsGhost and UnitIsGhost("player") == true
-    local timed = P.Call(r.Compat, "QuestTimerRunning") == true
-    local escort = P.Call(r.Engine, "EscortRunning") == true
+    if Secret(faction) then return nil end
+    local ghost = UnitIsGhost and P.Public(UnitIsGhost("player"))
+    local level = PlayerLevel(r)
+    if not level or UnitIsGhost and ghost == nil then return nil end
+    local timed = P.Call(r.Compat, "QuestTimerRunning")
+    local escort = P.Call(r.Engine, "EscortRunning")
+    if Secret(timed) or Secret(escort) then return nil end
+    timed, escort = timed == true, escort == true
+    local known, seen = P.Call(r.Nav, "GetKnownTaxiNodes"), P.Call(r.Nav, "GetTaxiSeen")
+    if Secret(known) or Secret(seen) then return nil end
+    known, seen = CopyScalars(known or {}), CopyScalars(seen or {})
+    if not known or not seen then return nil end
     local context = {
         sampledAt = GetTime(),
         c = c,
@@ -265,10 +290,10 @@ local function TravelContext(r, mapID, x, y, title, record)
         _style = P.Call(r, "Get", "nav.routeStyle"),
         _escort = escort,
         _timed = timed,
-        known = CopyScalars(P.Call(r.Nav, "GetKnownTaxiNodes")) or {},
-        seen = CopyScalars(P.Call(r.Nav, "GetTaxiSeen")) or {},
+        known = known,
+        seen = seen,
         items = items,
-        level = UnitLevel("player"),
+        level = level,
         maybe = function(node) return P.Call(r.Nav, "TaxiMaybe", node.id) == true end,
         speed = GroundSpeed(r, ghost or escort),
         noHearth = record and (record.target or record).keepBindReturn == true or nil,
@@ -276,7 +301,7 @@ local function TravelContext(r, mapID, x, y, title, record)
         places = {}
     }
     local _, _, z, instance = P.Call(r.Compat, "GetPlayerUnitPosition")
-    local observedZ = instance == c and Finite(z) and z ~= 0 and z or nil
+    local observedZ = Finite(instance) and instance == c and Finite(z) and z ~= 0 and z or nil
     context.z, context.clientZ = observedZ, observedZ
     context.liftFloor = function(continent)
         if continent == c then return observedZ end
@@ -363,24 +388,37 @@ end
 
 local function GraphFingerprint(data)
     if graphFingerprint then return graphFingerprint end
+    if not P.Table(data) or Secret(data.build) then return nil end
     local parts = { tostring(data.build), tostring(graphEpoch) }
     local keys = { "id", "kind", "npc", "class", "faction", "item", "map", "wx", "wy", "z", "ab", "ba", "waitA", "waitB",
         "seconds", "race" }
     local function point(node)
+        if Secret(node) or node ~= nil and not P.FieldsReadable(node, keys) then return false end
         for _, key in ipairs(keys) do parts[#parts + 1] = tostring(node and node[key]) end
+        return true
     end
     for _, kind in ipairs({ "taxi", "transports", "portals", "inns" }) do
         parts[#parts + 1] = kind
+        if Secret(data[kind]) then return nil end
         for _, node in ipairs(data[kind] or {}) do
-            point(node); point(node.a); point(node.b)
+            if not point(node) or not point(node.a) or not point(node.b) then return nil end
         end
     end
     local ids = {}
-    for id in pairs(data.flights or {}) do ids[#ids + 1] = id end
+    if Secret(data.flights) then return nil end
+    for id in pairs(data.flights or {}) do
+        if not Finite(id) then return nil end
+        ids[#ids + 1] = id
+    end
     table.sort(ids)
     for _, id in ipairs(ids) do
         parts[#parts + 1] = tostring(id)
-        for _, value in ipairs(data.flights[id]) do parts[#parts + 1] = tostring(value) end
+        local flights = P.Table(data.flights[id])
+        if not flights then return nil end
+        for _, value in ipairs(flights) do
+            if Secret(value) then return nil end
+            parts[#parts + 1] = tostring(value)
+        end
     end
     local hash = 5381
     for _, text in ipairs(parts) do
@@ -399,13 +437,18 @@ local function Snapshot(record)
     if Combat() then return false end
     local r = Runtime()
     if not backend.IsAvailable() then return false end
+    local level = PlayerLevel(r)
+    local ghost = UnitIsGhost and P.Public(UnitIsGhost("player"))
+    if not level or UnitIsGhost and ghost == nil then return false end
     local parts = {}
     for _, key in ipairs(walkingFlags) do parts[#parts + 1] = tostring(P.Call(r, "Get", key)) end
     local useHearthstone = UseHearthstone(r)
     parts[#parts + 1] = tostring(useHearthstone)
     local data = P.Call(r.Nav, "GetTravelData")
-    if type(data) ~= "table" then return false end
-    parts[#parts + 1] = GraphFingerprint(data)
+    if not P.Table(data) then return false end
+    local graph = GraphFingerprint(data)
+    if not graph then return false end
+    parts[#parts + 1] = graph
     -- Only item-gated portal membership matters, not unrelated bag counts.
     local validItems, items = PortalItems(r)
     if not validItems then return false end
@@ -417,15 +460,21 @@ local function Snapshot(record)
     table.sort(itemIDs)
     for _, id in ipairs(itemIDs) do parts[#parts + 1] = "portal_item:" .. id end
     local known = P.Call(r.Nav, "GetKnownTaxiNodes")
-    if type(known) ~= "table" then return false end
+    if not P.Table(known) then return false end
     local ids = {}
-    for id, usable in pairs(known or {}) do if usable then ids[#ids + 1] = id end end
+    for id, usable in pairs(known) do
+        if Secret(id) or Secret(usable) then return false end
+        if usable then ids[#ids + 1] = id end
+    end
     table.sort(ids)
     for _, id in ipairs(ids) do parts[#parts + 1] = "taxi:" .. id end
     local seen = P.Call(r.Nav, "GetTaxiSeen")
-    if type(seen) ~= "table" then return false end
+    if not P.Table(seen) then return false end
     local continents = {}
-    for id, visited in pairs(seen) do if visited then continents[#continents + 1] = id end end
+    for id, visited in pairs(seen) do
+        if Secret(id) or Secret(visited) then return false end
+        if visited then continents[#continents + 1] = id end
+    end
     table.sort(continents)
     for _, id in ipairs(continents) do parts[#parts + 1] = "seen:" .. id end
     local key
@@ -435,7 +484,7 @@ local function Snapshot(record)
         and (state.boardedTaxiLeg == leg or P.Call(r.Compat, "IsOnTaxi") == true) then
         key = state.taxiOfferKey
     elseif NS.Internal.TaxiWindow and NS.Internal.TaxiWindow.GetOpenFrame()
-        and not (UnitIsGhost and UnitIsGhost("player")) and not P.Call(r.Engine, "EscortRunning") then
+        and not ghost and not P.Public(P.Call(r.Engine, "EscortRunning")) then
         local x, y, z, continent = P.Call(r.Compat, "GetPlayerUnitPosition")
         local faction = P.Call(r.Compat, "GetPlayerFaction")
         local offer, serial = LiveTaxiOffer(r, continent, x, y, z,
@@ -443,19 +492,23 @@ local function Snapshot(record)
         key = TaxiOfferKey(offer, serial)
     end
     if key then parts[#parts + 1] = "offer:" .. key end
-    parts[#parts + 1] = tostring(P.Call(r.Compat, "GetBindLocation"))
+    local bind = P.Call(r.Compat, "GetBindLocation")
+    if Secret(bind) then return false end
+    parts[#parts + 1] = tostring(bind)
     parts[#parts + 1] = GeometryKey(P.Call(r.Nav, "BoundInn"))
-    parts[#parts + 1] = tostring(UnitLevel("player"))
-    parts[#parts + 1] = tostring(UnitIsGhost and UnitIsGhost("player"))
-    parts[#parts + 1] = tostring(P.Call(r.Compat, "QuestTimerRunning"))
-    local escort = P.Call(r.Engine, "EscortRunning") == true
+    parts[#parts + 1] = tostring(level)
+    parts[#parts + 1] = tostring(ghost)
+    local timed, escorted = P.Call(r.Compat, "QuestTimerRunning"), P.Call(r.Engine, "EscortRunning")
+    if Secret(timed) or Secret(escorted) then return false end
+    parts[#parts + 1] = tostring(timed)
+    local escort = escorted == true
     parts[#parts + 1] = tostring(escort)
-    parts[#parts + 1] = tostring(GroundSpeed(r, escort or (UnitIsGhost and UnitIsGhost("player"))))
+    parts[#parts + 1] = tostring(GroundSpeed(r, escort or ghost))
     local list = P.Call(r.Transit, "Teleports")
     if P.Call(r, "Get", "nav.teleports") and not list then return false end
-    if list ~= nil and type(list) ~= "table" then return false end
+    if Secret(list) or list ~= nil and not P.Table(list) then return false end
     for _, spell in ipairs(list or {}) do
-        if type(spell) ~= "table" then return false end
+        if not P.Table(spell) or Secret(spell.spell) or Secret(spell.bind) then return false end
         local ready = TeleportReady(spell)
         if ready == nil then return false end
         if Secret(spell.length) then return false end
@@ -1490,16 +1543,16 @@ local function PlanRoute(record, mapID, x, y, title)
         and retained.destination.mapID == mapID and retained.destination.x == x and retained.destination.y == y
         and retained.context and SameRemainingItinerary(owner, retained, legs) then
         state.refreshGeometry = record._coreResetLegOnNextPlan or retained.context._style ~= context._style
-            or retained.graphEpoch ~= graphEpoch or retained.level ~= UnitLevel("player")
+            or retained.graphEpoch ~= graphEpoch or retained.level ~= context.level
         -- The itinerary may stay fixed while the planner discovers another
         -- landing/origin. Let measurement check coverage against this request.
         if not combat then state.route = route end
-        state.graphEpoch, state.level = graphEpoch, UnitLevel("player")
+        state.graphEpoch, state.level = graphEpoch, context.level
         record._routeBackendStateFingerprint = fingerprint
         return NS.RouteSpecials.CompletePlan(record, "polestar", "success", owner.legs,
             "retained_itinerary", nil, "retained")
     end
-    state.itinerary, state.graphEpoch, state.level = legs, graphEpoch, UnitLevel("player")
+    state.itinerary, state.graphEpoch, state.level = legs, graphEpoch, context and context.level
     state.route = route
     record._routeBackendStateFingerprint = fingerprint
     return NS.RouteSpecials.CompletePlan(record, "polestar", route and "success" or "failed",
@@ -2050,7 +2103,7 @@ end
 
 local function ObservedHeight(r, c)
     local _, _, z, continent = P.Call(r.Compat, "GetPlayerUnitPosition")
-    if continent == c and Finite(z) then return z end
+    if Finite(continent) and continent == c and Finite(z) then return z end
 end
 
 local function RecoverWalk(r, record, state, leg, c, x, y, z, reason, interval)
@@ -2094,7 +2147,17 @@ local function PollLift(r, record, state, leg, c, x, y)
     local z = ObservedHeight(r, c)
     local sourceDistance = (x - from.wx) ^ 2 + (y - from.wy) ^ 2
     if not (Finite(z) and Finite(from.z) and Finite(to.z)) then
+        local walk = r.Nav.walk
+        if sourceDistance > 8 ^ 2 and not Combat() then P.Call(walk, "Track", c, x, y) end
         if sourceDistance > 30 ^ 2 then
+            if Finite(from.z) and Finite(to.z) then
+                local floor = P.Call(walk, "TrackedFloor", c, x, y)
+                if Finite(floor) and math.abs(floor - from.z) <= 20
+                    and math.abs(floor - from.z) < math.abs(floor - to.z) then
+                    RecoverWalk(r, record, state, leg, c, x, y, nil, "lift_boarding_floor")
+                    return false
+                end
+            end
             return NS.AdvanceActiveRouteLeg(record, leg, state.generation, "polestar_lift_departure")
         end
         return false
@@ -2321,7 +2384,8 @@ function backend.ReadNavigationProgress()
     local r = Runtime()
     local c, x, y = P.Call(r and r.Compat, "GetPlayerWorldPosition")
     local _, _, z = P.Call(r and r.Compat, "GetPlayerUnitPosition")
-    return c, x, y, z
+    if not Finite(c) or not Finite(x) or not Finite(y) then return end
+    return c, x, y, Finite(z) and z or nil
 end
 
 function backend.StopNavigationProgress(record, generation, reason)

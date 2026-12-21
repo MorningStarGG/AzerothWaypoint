@@ -57,6 +57,7 @@ _G.CreateFrame = function()
         scripts = {},
         events = {},
         RegisterEvent = function(self, event) self.events[event] = true end,
+        UnregisterEvent = function(self, event) self.events[event] = nil end,
         SetScript = function(self, key, fn)
             self.scripts[key] = fn; if key == "OnEvent" then self.event = fn end
         end,
@@ -508,9 +509,9 @@ check(b.CanAdvanceLeg(NS.record, NS.record.currentLeg) ~= false, "Completed sear
 print("Polestar provider, presentation, backend and walking fixtures passed")
 return {
     runtime = r,
-    sendFrameEvent = function(event)
+    sendFrameEvent = function(event, ...)
         for _, frame in ipairs(frames) do
-            if frame.event and frame.events and frame.events[event] then frame.event(frame, event) end
+            if frame.event and frame.events and frame.events[event] then frame.event(frame, event, ...) end
         end
     end,
     provider = providers.polestar,

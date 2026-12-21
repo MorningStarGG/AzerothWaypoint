@@ -37,6 +37,7 @@ local function GetPlayerFaction()
         return nil
     end
     local faction = UnitFactionGroup("player")
+    if issecretvalue and issecretvalue(faction) or canaccessvalue and not canaccessvalue(faction) then return nil end
     if faction == "Alliance" or faction == "Horde" then
         return faction
     end
@@ -229,6 +230,36 @@ local function AdjustBaseFlightTime(seconds)
     return seconds / multiplier
 end
 
+local function PolestarEstimate(window, slotIndex, from, to)
+    local addon = rawget(_G, "Polestar")
+    local maps, nav = addon and addon.Maps, addon and addon.Nav
+    local node = window.reachableByID[to]
+    if not maps or type(maps.EstimateFlight) ~= "function" or not node or node.slotIndex ~= slotIndex then return end
+    local ok, seconds = pcall(function()
+        local batch = times.polestarBatch
+        if not batch then
+            local faction = maps.Faction and maps.Faction() or 0
+            local known = nav and nav.GetKnownTaxiNodes and nav.GetKnownTaxiNodes()
+            batch = { faction = faction, known = known }
+            -- FlightTimes is the same native search used by EstimateFlight.
+            -- Price the known graph once for the open map's destinations.
+            if nav and nav.travel and type(nav.travel.FlightTimes) == "function" and type(maps.FlightScale) == "function" then
+                batch.costs = nav.travel.FlightTimes(from, faction, known)
+                batch.scale = PositiveNumber(maps.FlightScale())
+            end
+            times.polestarBatch = batch
+        end
+        if batch.costs and batch.scale then
+            local base = PositiveNumber(batch.costs[to])
+            if base then return base * batch.scale end
+        end
+        -- The native single-target search also admits an unknown destination
+        -- when the client offers it, a known-only batch cannot decide that case.
+        return maps.EstimateFlight(from, to, batch.faction, batch.known)
+    end)
+    return ok and PositiveNumber(seconds) or nil
+end
+
 local function ResolveTaxiTime(window, slotIndex, sourceNodeID, destinationNodeID)
     local inFlight = GetInFlight()
     local path, seconds
@@ -281,6 +312,9 @@ local function ResolveTaxiTime(window, slotIndex, sourceNodeID, destinationNodeI
             if farstrider and farstrider.HasTaxiTimes and farstrider.HasTaxiTimes() and route() then
                 seconds = farstrider.GetTaxiTime(path)
             end
+        elseif source == "Polestar" then
+            seconds = PolestarEstimate(window, slotIndex, sourceNodeID, destinationNodeID)
+            if seconds then return seconds, source, true end
         elseif routes and getSetting and route() then
             seconds = EstimateEllesmereTime(routes, getSetting, path)
         end
@@ -289,7 +323,7 @@ local function ResolveTaxiTime(window, slotIndex, sourceNodeID, destinationNodeI
 end
 
 local recordingOrder = { "DaylightUI", "EllesmereUI", "AuroraGuide", "Polestar" }
-local estimateOrder = { "DaylightUI", "FarstriderLib", "EllesmereUI" }
+local estimateOrder = { "DaylightUI", "FarstriderLib", "EllesmereUI", "Polestar" }
 local styleNames = { daylight = "DaylightUI", ellesmere = "EllesmereUI" }
 local guideNames = { auroraguide = "AuroraGuide", polestar = "Polestar" }
 
@@ -312,10 +346,11 @@ end
 local function ResetWindow(window)
     times.window, times.cache = window, window and {} or nil
     times.ellesmereRecords, times.ellesmereSpeed, times.frequentFlierMultiplier = nil, nil, nil
+    times.polestarBatch = nil
     if window and isForever then
         times.style, times.guide = Priority()
         times.recordings = Ordered(recordingOrder, times.style, times.guide)
-        times.estimates = Ordered(estimateOrder, times.style)
+        times.estimates = Ordered(estimateOrder, times.style, times.guide == "Polestar" and "Polestar" or nil)
     end
 end
 
@@ -399,4 +434,32 @@ function NS.InitializeFlightMapTimes()
     TaxiWindow.Subscribe(function(frame)
         if not frame then ResetWindow(nil) end
     end)
+    if not isForever then return end
+    local function invalidate()
+        if not times.window then return end
+        ResetWindow(times.window)
+        if NS.RefreshFlightMapCatalog then NS.RefreshFlightMapCatalog({ refreshTimes = true }) end
+    end
+    local observed
+    local function observePolestar()
+        local addon = rawget(_G, "Polestar")
+        if addon and addon ~= observed and type(addon.On) == "function" then
+            local ok = pcall(addon.On, "FLIGHT_ENDED", invalidate)
+            if ok then observed = addon end
+        end
+    end
+    observePolestar()
+    if CreateFrame then
+        local events = CreateFrame("Frame")
+        for _, event in ipairs({ "ADDON_LOADED", "TRAIT_CONFIG_UPDATED", "PLAYER_TALENT_UPDATE" }) do
+            pcall(events.RegisterEvent, events, event)
+        end
+        events:SetScript("OnEvent", function(_, event, arg)
+            if event == "ADDON_LOADED" then
+                if arg == "Polestar" then observePolestar() end
+            else
+                invalidate()
+            end
+        end)
+    end
 end

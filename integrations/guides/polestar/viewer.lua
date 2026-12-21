@@ -135,19 +135,23 @@ local function CurrentMenuOwner(s)
     local e = r and r.Engine
     local guide = P.Call(e, "GetGuide")
     local _, tab = P.Call(e, "GetTabs")
+    local current = P.Call(e, "GetStepIndex")
+    if not P.Accessible(guide) or not P.Accessible(tab) or not P.Accessible(current) then return end
+    guide = P.Table(guide)
+    if guide and not P.Accessible(guide.id) then return end
     if e and (guide and guide.id) == s.id and tab == s.activeTab and API.GetSnapshot().epoch == s.epoch
-        and (P.Call(e, "GetStepIndex") or 0) == s.rawCurrent then
+        and (current or 0) == s.rawCurrent then
         return r
     end
 end
 
 local function AddNativeChoices(root, resolve, alreadyShown)
-    for _, entry in ipairs(resolve() or {}) do
-        if entry.text and entry.text ~= alreadyShown and not entry.disabled and type(entry.onClick) == "function" then
-            local label = entry.text
+    for _, entry in ipairs(P.Table(resolve()) or {}) do
+        local label = P.Table(entry) and P.Public(entry.text)
+        if type(label) == "string" and label ~= alreadyShown and P.Accessible(entry.disabled) and not entry.disabled and type(P.Public(entry.onClick)) == "function" then
             root:CreateButton(label, function()
-                for _, live in ipairs(resolve() or {}) do
-                    if live.text == label and not live.disabled and type(live.onClick) == "function" then
+                for _, live in ipairs(P.Table(resolve()) or {}) do
+                    if P.Table(live) and P.Public(live.text) == label and P.Accessible(live.disabled) and not live.disabled and type(P.Public(live.onClick)) == "function" then
                         return live
                             .onClick()
                     end
@@ -255,6 +259,14 @@ local function Menu(anchor, titleOnly, step)
         end)
         AddNativeChoices(root, function()
             local r = CurrentMenuOwner(s)
+            if not r or not r.UI or type(r.UI.ShowQuestRoom) ~= "function" or P.Call(r, "LiteMode") == true then return end
+            local quests = P.Table(P.Call(r.RoutePlan, "Unneeded", true))
+            if quests and #quests > 0 then
+                return { { text = "Clean up quest log", onClick = function() r.UI.ShowQuestRoom() end } }
+            end
+        end)
+        AddNativeChoices(root, function()
+            local r = CurrentMenuOwner(s)
             return r and P.Call(r.Free, "MenuItems")
         end, completionLabel)
         AddNativeChoices(root, function()
@@ -321,8 +333,8 @@ local function WireLine(line, row, snapshot)
             if row.questID then
                 local function liveQuest()
                     local r = CurrentMenuOwner(snapshot)
-                    local view = r and P.Call(r.Engine, "GetStepView", step, true)
-                    local entry = view and view.goals and view.goals[goal]
+                    local view = r and P.SafeView(P.Call(r.Engine, "GetStepView", step, true))
+                    local entry = view and view.goals and P.SafeGoal(view.goals[goal])
                     if entry and entry.quest == row.questID then return r, entry end
                 end
                 AddNativeChoices(root, function()
@@ -333,11 +345,14 @@ local function WireLine(line, row, snapshot)
                     local r, entry = liveQuest()
                     local finder = r and r.GroupFinder
                     local questID = row.questID
-                    if not finder or type(finder.FindFor) ~= "function"
-                        or not P.Call(finder, "RowWanted", entry)
-                        or (entry.t ~= "accept" and not P.Call(finder, "QuestMenuWanted", questID))
-                        or P.Call(r.Compat, "IsQuestReadyForTurnIn", questID) or P.Call(r.Compat, "IsOnTaxi")
-                        or IsInInstance and IsInInstance() then
+                    local inInstance = IsInInstance and IsInInstance()
+                    local ready = r and P.Call(r.Compat, "IsQuestReadyForTurnIn", questID)
+                    local taxi = r and P.Call(r.Compat, "IsOnTaxi")
+                    if not r or not entry or not finder or type(finder.FindFor) ~= "function"
+                        or P.Public(P.Call(finder, "RowWanted", entry)) ~= true
+                        or (entry.t ~= "accept" and P.Public(P.Call(finder, "QuestMenuWanted", questID)) ~= true)
+                        or not P.Accessible(ready) or ready or not P.Accessible(taxi) or taxi
+                        or not P.Accessible(inInstance) or IsInInstance and inInstance ~= false then
                         return
                     end
                     local label = "Find players on this quest"
@@ -370,6 +385,7 @@ local function Progress(s)
 end
 
 local function Layout(self)
+    if API.RefreshDeferredPresentation then API.RefreshDeferredPresentation() end
     local s = API.GetSnapshot()
     Controls.SetModuleHeader(self, "polestar", "Polestar")
     local percent, details = Progress(s)
@@ -457,6 +473,12 @@ local function CreateModule()
     })
     function module:LayoutContents() Layout(self) end
 
+    if module.HookScript then
+        module:HookScript("OnShow", function()
+            if API.RefreshDeferredPresentation then API.RefreshDeferredPresentation() end
+        end)
+    end
+
     function module:OnBlockHeaderClick(block, button)
         Menu(block, button == "LeftButton", block._awpPolestarStep or false)
     end
@@ -482,6 +504,7 @@ local cloak = Common.CreateNativeFrameCloak({
 local function Apply()
     local s = Settings()
     if s.enabled and API.GetRuntime() then controller:Attach() else controller:Detach() end
+    if API.RefreshDeferredPresentation then API.RefreshDeferredPresentation() end
     local frame = rawget(_G, "PolestarGuideFrame")
     cloak:Apply(frame and { frame } or {}, s.hideNative and API.GetRuntime() ~= nil)
     if module and Common.HeaderStyle then Common.HeaderStyle.Refresh(module) end

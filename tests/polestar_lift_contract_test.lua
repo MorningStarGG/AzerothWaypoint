@@ -14,6 +14,8 @@ end
 assert(PollLift)
 local function deck(z) return { c = 1, wx = 100, wy = 0, z = z } end
 local x, z, falling, swimming = 100, 0, false, false
+local trackedFloor
+r.Nav.walk.TrackedFloor = function() return trackedFloor end
 IsFalling = function() return falling end
 r.Compat.GetPlayerUnitPosition = function() return x, 0, z, 1 end
 r.Compat.GetPlayerWorldPosition = function() return 1, x, 0 end
@@ -34,9 +36,10 @@ local function run(samples, expected)
     local env = {
         Travel = { Active = function() return true end, Placed = function() return false end },
         ns = { Compat = r.Compat },
-        Nav = {},
+        Nav = { walk = { Track = function() end, TrackedFloor = function() return trackedFloor end } },
         legs = { nativeLeg, { kind = "walk" } },
         ci = 1,
+        TK = { LIFT_LEAVE = 30, DECK_DZ = 3 },
         LIFT_LEAVE = 30,
         DECK_DZ = 3,
         FLOOR_DZ = 20,
@@ -60,6 +63,11 @@ run({ { x = 140, z = 150 } }, false)
 run({ { x = 125 }, { x = 140 } }, true)
 run({ { x = 105, z = 100, falling = true }, { x = 140, z = 100, falling = true } }, false)
 run({ { x = 105, z = 100, swimming = true }, { x = 140, z = 100, swimming = true } }, false)
+trackedFloor = 0
+run({ { x = 140 } }, false)
+trackedFloor = 100
+run({ { x = 140 } }, true)
+trackedFloor = nil
 NS.AdvanceActiveRouteLeg = originalAdvance
 print("Installed Polestar lift follower matches AWP on observed, missing, wrong and unavailable deck heights")
 
@@ -157,7 +165,7 @@ for _, entry in ipairs(travel.LIFT_CITIES) do
             "Ambiguous lift surfaces overrode the client map")
         if city.above == false then
             assert(hasLift(record),
-            "Expected a real crossing between the reported start and target")
+                "Expected a real crossing between the reported start and target")
         end
         surfaces = {}
         plan(targetMap, height, "guide")

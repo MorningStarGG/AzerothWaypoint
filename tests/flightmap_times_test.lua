@@ -30,6 +30,10 @@ AzerothWaypointNS = {
     Internal = {},
 }
 local NS = AzerothWaypointNS
+local flightEvents
+CreateFrame = function()
+    return { RegisterEvent = function() end, SetScript = function(_, _, fn) flightEvents = fn end }
+end
 assert(loadfile("core/scheduling.lua"))()
 assert(loadfile("bridge/flightmap_window.lua"))()
 assert(loadfile("bridge/flightmap_match.lua"))()
@@ -349,6 +353,45 @@ ExpectTime(3, 250, "EllesmereUI", true)
 style = "daylight"
 NS.RefreshFlightTimePriority()
 ExpectTime(3, 183, "DaylightUI", true)
+
+-- The native estimate is already scaled to this character. Cache it once per
+-- window, then invalidate when the native flight timer learns a new speed.
+local estimateReads, nativeEnded, scale = 0, nil, 0.8
+Polestar.On = function(event, callback)
+    assert(event == "FLIGHT_ENDED"); nativeEnded = callback
+end
+Polestar.Maps.EstimateFlight = function(from, to)
+    assert(from == 10 and to == 30)
+    estimateReads = estimateReads + 1
+    return 200 * scale
+end
+flightEvents(nil, "ADDON_LOADED", "Polestar")
+style, activeGuide = nil, "polestar"
+OpenWindow()
+ExpectTime(3, 160, "Polestar", true)
+ExpectTime(3, 160, "Polestar", true)
+assert(estimateReads == 1 and perkReads == 0)
+scale = 1; nativeEnded()
+ExpectTime(3, 200, "Polestar", true)
+scale = 0.9; flightEvents(nil, "TRAIT_CONFIG_UPDATED")
+ExpectTime(3, 180, "Polestar", true)
+assert(estimateReads == 3 and perkReads == 0)
+local batchReads = 0
+local savedDaylight, savedEllesmere, savedAurora = DaylightUI, EllesmereUI, AuroraGuide
+DaylightUI, EllesmereUI, AuroraGuide = nil, nil, nil
+Polestar.Nav = {
+    travel = {
+        FlightTimes = function(from)
+            assert(from == 10); batchReads = batchReads + 1; return { [20] = 100, [30] = 200 }
+        end
+    }
+}
+Polestar.Maps.FlightScale = function() return scale end
+OpenWindow()
+ExpectTime(2, 90, "Polestar", true)
+ExpectTime(3, 180, "Polestar", true)
+assert(batchReads == 1 and estimateReads == 3 and perkReads == 0)
+DaylightUI, EllesmereUI, AuroraGuide = savedDaylight, savedEllesmere, savedAurora
 
 forever = false
 ellesmereRecorded = { ["10:20:30"] = 144 }
