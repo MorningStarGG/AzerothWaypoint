@@ -2,6 +2,100 @@ local NS = _G.AzerothWaypointNS
 
 NS.CHANGELOG_DATA = {
     {
+        version = "5.3.2",
+        sections = {
+            {
+                title = "Tracker Viewers and Guide Actions",
+                entries = {
+                    { text = "Zygor's vehicle exit button now uses Blizzard's vehicle exit icon. Missing or question-mark artwork uses the appropriate action icon or a category fallback across the Tracker Viewer, Guide Actions panel, and controller menu.",                                                        level = 1 },
+                    { text = "Improved item, spell, equipment, extra action, pet, and pet battle icons when the guide supplies their identity. This includes AuroraGuide quest items, Polestar bag helpers, and WoWPro pet battle switches. Valid guide textures, sprite crops, atlases, and portraits are preserved.", level = 1 },
+                    { text = "Uncached item and spell artwork can update when the corresponding data arrives. Pet and extra action artwork refreshes when relevant game events occur. Unrelated item and spell updates no longer trigger unnecessary action rebuilds, and repeated lookups reuse cached results.",      level = 1 },
+                    { text = "Hover over a single quest or focus it with a controller to see its elite status and remaining time when available. Reopen the tooltip to refresh the timer. Grouped quest rows and existing quest tooltips avoid incorrect or duplicate details.",                                        level = 1 },
+                    { text = "**Open Quest Details** remains available when only the guide's progress or destination changes and the original quest row is still valid.",                                                                                                                                               level = 1 },
+                }
+            },
+            {
+                title = "Azeroth Pilot Reloaded 7.10.0",
+                entries = {
+                    { text = "Training steps follow the trainer APR selects for the current lesson, with the corresponding NPC name, trainer icon, and location when available. Completed lessons release their destination, and elevation information is retained for navigation.",                                                                            level = 1 },
+                    { text = "Improved presentation of event scenarios, achievement progress (including Souvenir Seeker), dungeon entrance and exit instructions, and multi-line guide notes.",                                                                                                                                                                 level = 1 },
+                    { text = "On WoW Forever, the Tracker Viewer respects APR's Self-Found instructions and omitted trade activities. Profession steps can show the appropriate auction-house restriction warning.",                                                                                                                                            level = 1 },
+                    { text = "Hunters on Forever can use APR's pet trainer data through **Search Nearby** or `/awp search pet trainer`. Nearby searches reject outdated results if the player's location, phase, character, or navigation data changes while the search is running. Candidate filtering completes in fewer scheduled batches where supported.", level = 1 },
+                }
+            },
+            {
+                title = "Ellesmere UI 10.2.2",
+                entries = {
+                    { text = "The AWP minimap button works with Ellesmere's Addon Buttons flyout and row layouts. It follows Ellesmere's positioning while managed, retains its settings and quick-menu clicks, and restores standalone positioning when released.", level = 1 },
+                    { text = "Hiding the AWP shortcut respects Ellesmere's visibility and profile changes, including late addon discovery. Layout changes defer until combat ends when necessary.",                                                                  level = 1 },
+                    { text = "Docked Tracker Viewers use the actual scrollbar track height for the scroll thumb and dragging, keeping scrolling aligned with Ellesmere's tracker and scrollbar visibility settings.",                                                level = 1 },
+                }
+            },
+            {
+                title = "RestedXP 4.11.46",
+                entries = {
+                    { text = "Hover or focus an eligible turn-in row to see RestedXP's explicit guide reward choice when reward recommendations are enabled. The item name is shown when the matching reward dialog supplies it. Quest completion and reward selection still use the game's dialog.", level = 1 },
+                    { text = "Recent guides and the native guide chooser respect client, guide availability, and mode restrictions, including MoP-only guides. AWP takes navigation ownership only after RestedXP confirms the selected guide loaded successfully.",                                  level = 1 },
+                    { text = "Improved safety when the game restricts access to guide steps, quest or NPC information, waypoints, and flight instructions. Missing or restricted data is handled without following an invalid destination or offering stale actions.",                                level = 1 },
+                    { text = "Guide row caches account for current guide identity, reward choices, and active step changes. Quest contact matching also checks readable quest IDs and dialogue information before identifying acceptance or turn-in targets.",                                        level = 1 },
+                }
+            },
+            {
+                title = "Polestar 0.5.1 (WoW Forever)",
+                entries = {
+                    { text = "Improved navigation with Polestar's latest 3D walking data. When height is unavailable, AWP can use Polestar's tracked floor to identify a missed lift boarding and recover the route from the correct floor. Restricted position, flight, teleport, and travel data is handled safely.",  level = 1 },
+                    { text = "Destinations update when Polestar reranks a spawn as you move, even if the guide and goal stay the same. Guide menus and actions check the current goal and tab before targeting, cycling spawn locations, or making route choices.",                                                      level = 1 },
+                    { text = "Improved guide switching from Polestar's compact, minimal, side, and other native tab layouts and guide menus. A successful explicit selection can activate AWP navigation, while routine native refreshes leave the current navigation owner in control.",                                level = 1 },
+                    { text = "**Find players on this quest** follows Polestar's current Group Finder eligibility and native channel selection. Availability is checked again when you use the action.",                                                                                                                  level = 1 },
+                    { text = "The Tracker Viewer guide menu offers **Clean up quest log** when Polestar has quests to review. This opens Polestar's own confirmation dialog.",                                                                                                                                           level = 1 },
+                    { text = "Hover or focus the matching turn-in row to read Polestar's reward recommendation reason while its reward panel is open and reward recommendations are enabled.",                                                                                                                           level = 1 },
+                    { text = "The Flight Map Taxi List can use Polestar's learned flight-time estimates when recorded times are unavailable. Estimates are marked with a tilde (~), calculated together for reachable destinations where possible, and refreshed when flight recordings or talent changes affect them.", level = 1 },
+                    { text = "Profession material prices refresh only when relevant values change and the Viewer is visible. Hidden Viewers catch up when reopened. Item-data updates are filtered to the current guide's dependencies, and unchanged presentation is reused to avoid unnecessary work.",                level = 1 },
+                }
+            },
+            {
+                title = "Compatibility and Testing",
+                entries = {
+                    { text = "Expanded diagnostics for guide-action artwork, APR event and trainer destinations, nearby service searches, RestedXP guide selection, and Polestar navigation and refresh state.",                                        level = 1 },
+                    { text = "Expanded regression coverage for the latest APR, Ellesmere, RestedXP, and Polestar releases, shared quest tooltips, and Guide Action icons. Updated the Questie 12.22 tracker focus test for its queued layout updates.", level = 1 },
+                }
+            },
+        },
+    },
+    {
+        version = "5.3.1",
+        sections = {
+            {
+                title = "Questie 12.21.0 (WoW Forever)",
+                entries = {
+                    { text = "Ctrl-clicking a patrol line now preserves the same quest, objective, and destination as clicking its matching Questie icon.", level = 1 },
+                    { text = "Fixed incorrect quest information carrying over when Questie reuses map icons or multiple icons overlap.",                    level = 1 },
+                }
+            },
+            {
+                title = "DaylightUI 3.0.1 (WoW Forever)",
+                entries = {
+                    { text = "The **Waypoint Queues** tab and docked panel follow the world map as you resize it. Queue names, destination details, and buttons adjust to the available space. Manually positioned panels stay where you placed them.", level = 1 },
+                    { text = "Resizing the map no longer unnecessarily rebuilds queue contents.",                                                                                                                                                       level = 1 },
+                    { text = "Tracker Viewers respond to relevant tracker and text size changes without refreshing when unrelated quest log settings change.",                                                                                          level = 1 },
+                }
+            },
+            {
+                title = "World Overlay",
+                entries = {
+                    { text = "Daily and weekly quests can now use their corresponding icons when Blizzard's quest log identifies their frequency. Existing campaign, legendary, important, and other specialized quest icons retain priority.", level = 1 },
+                }
+            },
+            {
+                title = "Compatibility and Testing",
+                entries = {
+                    { text = "Expanded RestedXP testing for walking loops, waypoint instructions, and Tracker Viewer presentation on Retail and WoW Forever.", level = 1 },
+                    { text = "Updated Ellesmere UI 10.2 testing for quest pop-ups, scrolling, and clickable quest rows alongside docked Tracker Viewers.",     level = 1 },
+                }
+            },
+        },
+    },
+    {
         version = "5.3.0",
         sections = {
             {
