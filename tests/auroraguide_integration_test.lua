@@ -262,10 +262,14 @@ f.load("integrations/guides/guide_actions")
 f.load("integrations/guides/auroraguide/viewer")
 local actions = common.GuideActions
 local controls = actions.providers.auroraguide
+local savedItemAPI = C_Item
+C_Item = { GetItemIconByID = function(id) if id == 808 then return 555 end end }
 local model = controls.collect()
+C_Item = savedItemAPI
 assert(#controls.frames() == 0 and #model.actions == 2)
 local use, target = model.actions[1], model.actions[2]
 assert(use.kind == "item" and use.payload == 808 and use.tooltipID == 808 and rowFor(use.owner))
+assert(use.icon == 555 and use.iconLookupID == 808, "AuroraGuide lost a known quest-item icon")
 assert(target.kind == "target" and target.payload == "Rat" and target.category == "hostile")
 assert(actions.IsCurrent("auroraguide", use))
 local flying = false

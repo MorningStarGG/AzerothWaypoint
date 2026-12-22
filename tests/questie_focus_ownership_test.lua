@@ -44,7 +44,9 @@ assert(loadfile("bridge/takeovers/tomtom_bridge_quest_takeover.lua"))()
 NS.IsExplicitUserSupertrack = function() return false end
 assert(NS.InstallBlizzardTakeoverHooks())
 
-local tracker = { Update = function() end }
+-- Questie 12.22 queues tracker layout instead of updating it directly.
+-- This fixture exercises focus and watches, with layout stubbed on both builds.
+local tracker = { Update = function() end, QueueUpdate = function() end }
 local env = {
     Questie = { db = { profile = {}, char = {} }, Debug = function() end, IsForever = true },
     QuestieTracker = tracker,
@@ -189,9 +191,11 @@ assert(routing.manualAuthority == keptRoute and not routing.pendingManualAuthori
 Follow(10)
 local takeovers = NS.Internal.BlizzardTakeovers
 local confirmed = 0
-takeovers.BlizzardKinds.taxi_node = { commitPending = function()
-    confirmed = confirmed + 1; return true
-end }
+takeovers.BlizzardKinds.taxi_node = {
+    commitPending = function()
+        confirmed = confirmed + 1; return true
+    end
+}
 guideVisibility = "visible"
 assert(NS.BeginPendingGuideTakeover({ kind = "taxi_node", pinID = 15 }))
 C_SuperTrack.SetSuperTrackedQuestID(0)

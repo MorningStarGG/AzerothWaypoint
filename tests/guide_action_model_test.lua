@@ -103,7 +103,7 @@ assert(loadfile("integrations/guides/source_runtime.lua"))()
 assert(loadfile("integrations/guides/guide_actions.lua"))()
 local A = Common.GuideActions
 local guide, step, item, unsupported = "guide", 5, 123, false
-local extraItems = 0
+local extraItems, testSpell = 0, nil
 local native = f.Frame(); native:Show(); native:SetAttribute("type", "macro"); native:SetAttribute("macrotext",
     "/native procedure")
 native:SetScript("PostClick", function() end)
@@ -116,6 +116,7 @@ A.Register("apr", {
         b:Emit("item", "items", item, "Use item", 111, step)
         b:Emit("native", "helpers", nil, "Native helper", 222, step, native, unsupported)
         for n = 1, extraItems do b:Emit("item", "items", 100 + n, "Use item", 111, step) end
+        if testSpell then b:Emit("spell", "spells", testSpell, "Cast spell", nil, step) end
         return b:Finish()
     end,
     frames = function() return { native } end,
@@ -234,7 +235,7 @@ A.ReleaseRow(hostRow)
 hostModule.blockOffsetX = 32
 A.BeginLayout(hostModule); A.BindRow(hostRow, "apr", 6, hostModule, hostBlock)
 assert(hostRow._awpInlineActions.buttons[1]:GetPoint() == "TOP",
-"Tracker icon gutter did not reduce the action row's usable width")
+    "Tracker icon gutter did not reduce the action row's usable width")
 A.ReleaseRow(hostRow)
 
 settings.polestar = { inline = true, types = {} }
@@ -429,17 +430,135 @@ end
 do
     C_Item = {
         GetItemNameByID = function() return "Quest item" end,
-        GetItemIconByID = function() return 222 end,
+        GetItemIconByID = function(id) if id ~= 789 then return 222 end end,
     }
     local builder = A.CreateBuilder("beeline", "Guide", 6)
     local placeholder = f.Frame()
     placeholder:SetTexture(134400)
     A.Typed(builder, "item", "items", 456, "goal", nil, "Use quest item", placeholder, "current")
     local entry = builder:Finish().actions[1]
-    assert(entry.icon == 222 and entry.boundGoal == "current", "A native placeholder replaced the real item icon")
+    assert(entry.icon == 222 and entry.boundGoal == "current" and entry.iconSource == "identity",
+        "A native placeholder replaced the real item icon")
     builder:Emit("item", "items", 789, "Uncached item", "Interface\\Icons\\INV_Misc_QuestionMark")
     A.PaintIcon(panel.standard[1].icon, builder:Finish().actions[2])
     assert(panel.standard[1].icon.texture == "Interface\\Icons\\INV_Misc_Bag_08")
+end
+do
+    local icon = panel.standard[1].icon
+    for _, category in ipairs(NS.Constants.GUIDE_ACTION_TYPES) do
+        local b = A.CreateBuilder("art-audit", "Guide", 1)
+        b:Emit("native", category.key, nil, "Action")
+        local action = b:Finish().actions[1]
+        A.PaintIcon(icon, action)
+        assert(icon.texture and icon.texture ~= 134400 and action.iconSource == "category", category.key)
+    end
+    local helper = f.Frame()
+    helper:SetAttribute("type", "macro")
+    helper:SetAttribute("macrotext", "/run Helper()")
+    helper.icon = { GetTexture = function() return nil end }
+    helper.GetNormalTexture = function() return { GetTexture = function() return 987 end } end
+    local function native(category, region)
+        local b = A.CreateBuilder("art-audit", "Guide", 1)
+        A.Native(b, helper, category, 1, "Native helper", nil, region)
+        return b:Finish().actions[1]
+    end
+    assert(native("helpers").icon == 987, "Empty icon region masked the normal texture")
+    local atlasAPI = C_Texture
+    local atlasReads = 0
+    C_Texture = { GetAtlasInfo = function(key)
+        atlasReads = atlasReads + 1; if key == "known" then return {} end
+    end }
+    local region = {
+        GetAtlas = function() return "missing" end,
+        GetTexture = function() return 654 end,
+        GetTexCoord = function() return .25, .5, 0, 1 end
+    }
+    local action = native("helpers", region)
+    assert(action.icon == 654 and not action.iconAtlas and action.iconCoords[1] == .25 and action.iconCoords[5] == .5)
+    native("helpers", region)
+    assert(atlasReads == 1, "Repeatedly probed an invalid atlas")
+    local failing = f.Frame()
+    failing.SetAtlas = function() error("Cannot render atlas") end
+    A.PaintIcon(failing,
+        { kind = "item", category = "items", iconAtlas = "known", fallbackIcon = 321, framedIcon = true })
+    assert(failing.texture == 321 and failing.coords[4] == 1)
+    C_Texture = atlasAPI
+    local inaccessible = setmetatable({}, { __index = function() error("Restricted region was read") end })
+    local secret = 93215
+    issecretvalue = function(v) return v == secret end
+    canaccesstable = function(v) return v ~= inaccessible end
+    assert(native("helpers", inaccessible).icon == 987)
+    assert(native("helpers", { GetTexture = function() return secret end }).icon == 987)
+    assert(native("helpers", {
+        GetTexture = function() return 654 end,
+        GetTexCoord = function() return secret, 0, 0, 1, 1, 0, 1, 1 end
+    }).icon == 987)
+    issecretvalue, canaccesstable = nil, nil
+
+    helper.icon, helper.GetNormalTexture = nil, nil
+    helper:SetAttribute("macrotext", "/click ExtraActionButton1")
+    helper:SetAttribute("spellid", 17)
+    local savedSpellAPI = C_Spell
+    C_Spell = { GetSpellInfo = function(id)
+        assert(id == 17); return { name = "Extra spell", iconID = 234 }
+    end }
+    action = native("extra")
+    assert(action.kind == "native" and action.icon == 234 and action.tooltipKind == "spell" and action.tooltipID == 17)
+    helper:SetAttribute("spellid", nil)
+    ExtraActionButton1 = { icon = { GetTexture = function() return 777 end } }
+    assert(native("extra").icon == 777)
+    HasExtraActionBar = function() return false end
+    assert(native("extra").iconSource == "category", "Inactive extra action artwork leaked into the guide")
+    HasExtraActionBar = nil
+    ExtraActionButton1 = nil
+    helper:SetAttribute("macrotext", "/cast Pet action")
+    helper:SetAttribute("petaction", 2)
+    GetPetActionInfo = function(index)
+        assert(index == 2); return "PET_TEST", "PET_TEST_TEXTURE", true
+    end
+    PET_TEST_TEXTURE = 333
+    assert(native("pets").icon == 333)
+    GetPetActionInfo, PET_TEST_TEXTURE = nil, nil
+    C_Spell = savedSpellAPI
+
+    -- Direct item identities use one lookup per model, including when the
+    -- caller did not use Typed. Matching data events refresh interested models.
+    local reads = 0
+    local savedItemAPI = C_Item
+    C_Item = { GetItemIconByID = function(id)
+        reads = reads + 1; if id == 42 then return 222 end
+    end }
+    local function direct()
+        local b = A.CreateBuilder("art-cache", "Guide", 1)
+        b:Emit("item", "items", 42, "Use quest item", nil, 1)
+        local model = b:Finish(); A.models["art-cache"] = model; return model
+    end
+    local first = direct()
+    assert(first.actions[1].icon == 222 and direct() == first and reads == 1)
+    C_Item = savedItemAPI
+    local before = collectorRuns
+    testSpell = 17
+    local cachedSpell, spellRequests = false, 0
+    C_Spell = {
+        GetSpellInfo = function() if cachedSpell then return { name = "Spell", iconID = 876 } end end,
+        RequestLoadSpellData = function(id)
+            assert(id == 17); spellRequests = spellRequests + 1
+        end
+    }
+    A.Request("apr"); f.Flush()
+    A.Request("apr"); f.Flush()
+    assert(spellRequests == 1, "Pending spell artwork was requested repeatedly")
+    before = collectorRuns
+    for _ = 1, 100 do
+        f.Fire("SPELL_DATA_LOAD_RESULT", 18, true); f.Fire("GET_ITEM_INFO_RECEIVED", 999999, true)
+    end
+    f.Flush()
+    assert(collectorRuns == before, "Unrelated data readiness refreshed guide artwork")
+    cachedSpell = true
+    f.Fire("SPELL_DATA_LOAD_RESULT", 17, true); f.Flush()
+    assert(collectorRuns == before + 1 and A.models.apr.actions[#A.models.apr.actions].icon == 876)
+    C_Spell, testSpell = savedSpellAPI, nil
+    A.Request("apr"); f.Flush()
 end
 settings.apr.enabled, extraItems = true, 5
 A.Request("apr", true); f.Flush()

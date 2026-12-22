@@ -308,9 +308,9 @@ A.Register("polestar", {
             if hearth then A.Native(builder, hearth, "items", index, "Use Hearthstone") end
             local bag = buttons.bag
             if bag and (bag.spare or bag.junk) then
+                local item = bag.spare or bag.junk
                 local revision = NativeRevision(bag)
                 if bagLabelRevision ~= revision then
-                    local item = bag.spare or bag.junk
                     local name = Source.PlainText(item.link) or (item.id and ("item " .. item.id)) or "item"
                     local space = r.QoL and r.QoL.Space
                     local armed = space and P.Call(space, "Armed")
@@ -319,7 +319,7 @@ A.Register("polestar", {
                         ("Bag space: " .. name .. " (press twice to delete)")
                     bagLabelRevision = revision
                 end
-                A.Native(builder, bag, "helpers", index, bagLabel)
+                A.Native(builder, bag, "helpers", index, bagLabel, nil, nil, nil, nil, "item", item.id)
             end
         else
             itemSelection = nil

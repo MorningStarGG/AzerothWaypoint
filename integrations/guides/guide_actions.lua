@@ -28,15 +28,169 @@ local categoryIcons = {
     items = "Interface\\Icons\\INV_Misc_Bag_08",
     equipment = "Interface\\Icons\\INV_Chest_Cloth_17",
     spells = "Interface\\Icons\\Spell_Holy_MagicalSentry",
+    extra = "Interface\\Icons\\INV_Misc_Gear_01",
+    pets = "Interface\\Icons\\Ability_Hunter_BeastCall02",
+    helpers = "Interface\\Icons\\INV_Misc_Book_11",
+    cleanup = "Interface\\Buttons\\UI-Panel-MinimizeButton-Up",
 }
-local function Scalar(value) return NS.Internal.GuideSourceRuntime.Scalar(value) end
+local function Accessible(value)
+    return not (issecretvalue and issecretvalue(value)) and (not canaccessvalue or canaccessvalue(value))
+        and (type(value) ~= "table" or not canaccesstable or canaccesstable(value))
+end
+local function Public(value)
+    if Accessible(value) then return value end
+    return nil
+end
+local function Scalar(value)
+    local result = NS.Internal.GuideSourceRuntime.Scalar(Public(value))
+    if type(result) == "number" and math.abs(result) == math.huge then return nil end
+    return result
+end
 local function Combat() return InCombatLockdown() == true end
 local function Settings(key) return NS.GetGuideActionSettings(key) end
 local function ActionTexture(value)
-    if type(value) == "number" and value > 0 and value ~= QUESTION_MARK then return value end
-    if type(value) == "string" and value ~= "" and not value:lower():find("inv_misc_questionmark", 1, true) then
+    value = Scalar(value)
+    if type(value) == "number" and value > 0 and value % 1 == 0 and value ~= QUESTION_MARK then return value end
+    if type(value) == "string" and value:find("%S") and not value:lower():find("inv_misc_questionmark", 1, true) then
+        if value:match("^%d+$") then
+            local id = tonumber(value)
+            if id and id > 0 and id ~= QUESTION_MARK and id < math.huge then return id end
+            return nil
+        end
         return value
     end
+end
+
+local function Call(object, method, ...)
+    object = Public(object)
+    local fn = Public(object and object[method])
+    if type(fn) ~= "function" then return nil end
+    local ok, a, b, c, d, e, f, g, h = pcall(fn, ...)
+    if ok then return a, b, c, d, e, f, g, h end
+end
+
+local atlasQuery, atlasCache = nil, {}
+local function ValidAtlas(atlas)
+    atlas = Scalar(atlas)
+    if type(atlas) ~= "string" or atlas == "" then return nil end
+    local query = C_Texture and C_Texture.GetAtlasInfo
+    if query ~= atlasQuery then atlasQuery, atlasCache = query, {} end
+    if type(query) ~= "function" then return atlas end
+    local valid = atlasCache[atlas]
+    if valid == nil then
+        local ok, info = pcall(query, atlas)
+        valid = ok and type(Public(info)) == "table"
+        atlasCache[atlas] = valid
+    end
+    if valid then return atlas end
+end
+
+local function ReadArtwork(region)
+    region = Public(region)
+    if not region or type(region) ~= "table" and type(region) ~= "userdata" then return end
+    local atlas = ValidAtlas(Call(region, "GetAtlas", region))
+    if atlas then return nil, atlas end
+    local file = ActionTexture(Call(region, "GetTexture", region))
+    if not file then return end
+    local getter = Public(region.GetTexCoord)
+    if type(getter) ~= "function" then return file end
+    local ok, a, b, c, d, e, f, g, h = pcall(getter, region)
+    if not ok then return end
+    if not (Accessible(a) and Accessible(b) and Accessible(c) and Accessible(d)
+            and Accessible(e) and Accessible(f) and Accessible(g) and Accessible(h)) then
+        return
+    end
+    local empty = a == nil and b == nil and c == nil and d == nil and e == nil and f == nil and g == nil and h == nil
+    if empty then return file end
+    a, b, c, d, e, f, g, h = Scalar(a), Scalar(b), Scalar(c), Scalar(d), Scalar(e), Scalar(f), Scalar(g), Scalar(h)
+    if type(a) == "number" and type(b) == "number" and type(c) == "number" and type(d) == "number" then
+        if e == nil and f == nil and g == nil and h == nil then
+            -- Four-coordinate textures use left, right, top, bottom.
+            if a == b or c == d then return end
+            return file, nil, a, c, a, d, b, c, b, d
+        elseif type(e) == "number" and type(f) == "number" and type(g) == "number" and type(h) == "number" then
+            if a == c and c == e and e == g or b == d and d == f and f == h then return end
+            return file, nil, a, b, c, d, e, f, g, h
+        end
+        return
+    end
+end
+
+local function NativeArtwork(button, supplied)
+    supplied = Public(supplied)
+    local file, atlas, a, b, c, d, e, f, g, h = ReadArtwork(supplied)
+    if file or atlas then return file, atlas, a, b, c, d, e, f, g, h, true end
+    if not Public(button) then return end
+    local region = Public(button.icon)
+    if region and region ~= supplied then
+        file, atlas, a, b, c, d, e, f, g, h = ReadArtwork(region)
+        if file or atlas then return file, atlas, a, b, c, d, e, f, g, h, supplied == nil end
+    end
+    local upper = Public(button.Icon)
+    if upper and upper ~= supplied and upper ~= region then
+        file, atlas, a, b, c, d, e, f, g, h = ReadArtwork(upper)
+        if file or atlas then return file, atlas, a, b, c, d, e, f, g, h, supplied == nil end
+    end
+    local normal = Public(Call(button, "GetNormalTexture", button))
+    if normal and normal ~= supplied and normal ~= region and normal ~= upper then
+        file, atlas, a, b, c, d, e, f, g, h = ReadArtwork(normal)
+        if file or atlas then return file, atlas, a, b, c, d, e, f, g, h, supplied == nil end
+    end
+end
+
+local function Attribute(button, key)
+    return Scalar(Call(button, "GetAttribute", button, key))
+end
+
+local function PrimaryMacro(button)
+    if not button then return end
+    local primaryType = Call(button, "GetAttribute", button, "type1")
+    local primaryText = Call(button, "GetAttribute", button, "macrotext1")
+    if not Accessible(primaryType) or not Accessible(primaryText) then return end
+    local kind = Scalar(primaryType) or Attribute(button, "*type1") or Attribute(button, "type") or
+    Attribute(button, "type*")
+    if kind ~= "macro" then return end
+    local text = Scalar(primaryText) or Attribute(button, "macrotext")
+    if type(text) == "string" then
+        return text:gsub("^%s*#showtooltip[^\r\n]*[\r\n]+", ""):match("^%s*(.-)%s*$")
+    end
+end
+
+local function SemanticIcon(button)
+    local macro = PrimaryMacro(button)
+    if not macro then return end
+    local command, body = macro:match("^/(%a+)%s+(.+)$")
+    command = command and command:lower()
+    if ((command == "run" or command == "script") and body:match("^VehicleExit%s*%(%s*%)%s*;?$"))
+        or macro == "/leavevehicle" or macro == "/click MainMenuBarVehicleLeaveButton" then
+        return "vehicle_exit"
+    end
+    if macro == "/click ExtraActionButton1" then return "extra_action" end
+end
+
+local vehicleTexture = "Interface\\Vehicles\\UI-Vehicles-Button-Exit-Up"
+local vehicleCrop = { .140625, .140625, .140625, .859375, .859375, .140625, .859375, .859375 }
+local vehicleFileQuery, vehicleFile
+local function VehicleArtwork()
+    if vehicleFileQuery ~= GetFileIDFromPath or vehicleFile == nil then
+        vehicleFileQuery = GetFileIDFromPath
+        if type(vehicleFileQuery) == "function" then
+            local ok, id = pcall(vehicleFileQuery, vehicleTexture)
+            vehicleFile = ok and ActionTexture(id) or false
+            if not vehicleFile then
+                ok, id = pcall(vehicleFileQuery, vehicleTexture .. ".blp")
+                vehicleFile = ok and ActionTexture(id) or false
+            end
+        else
+            vehicleFile = vehicleTexture
+        end
+    end
+    if vehicleFile then return vehicleFile, nil, unpack(vehicleCrop) end
+    local button = rawget(_G, "MainMenuBarVehicleLeaveButton")
+    local normal = Call(button, "GetNormalTexture", button)
+    local file, atlas, a, b, c, d, e, f, g, h = ReadArtwork(normal)
+    if file or atlas then return file, atlas, a, b, c, d, e, f, g, h end
+    return categoryIcons.cleanup
 end
 local function ApplyNativeCloak(provider, wanted)
     wanted = wanted or provider.viewerHidesControls == true
@@ -89,6 +243,71 @@ local builders = {}
 local dataRevisions = {}
 local inlineCoverage, viewerState, viewerCloaks, inlineState, layoutCoverage = {}, {}, {}, {}, {}
 
+local function PositiveID(value)
+    value = Scalar(value)
+    if type(value) == "number" and value > 0 and value % 1 == 0 then return value end
+end
+
+-- Resolve identity data once per build slot. The immutable model retains the
+-- API result separately from the displayed artwork and provider caption.
+local function NameIcon(builder, kind, id)
+    id = PositiveID(id)
+    if not id then return nil end
+    if kind == "equip" or kind == "toy" then kind = "item" end
+    local position = builder.count + 1
+    if builder.lookupPosition == position and builder.lookupKind == kind and builder.lookupID == id then
+        return builder.lookupName, builder.lookupIcon
+    end
+    local previous = builder.previous[position]
+    local name, icon
+    if not builder.dataReadyChanged and previous and previous.iconLookupKind == kind and previous.iconLookupID == id
+        and (kind ~= "pet" and kind ~= "battle_pet" or previous.guide == builder.guide and previous.step == builder.step) then
+        name, icon = previous.lookupName, previous.lookupIcon
+    elseif kind == "spell" then
+        local info = Public(Call(C_Spell, "GetSpellInfo", id))
+        name = type(info) == "table" and Scalar(info.name) or nil
+        icon = type(info) == "table" and ActionTexture(info.iconID) or nil
+        if not icon then icon = ActionTexture(Call(C_Spell, "GetSpellTexture", id)) end
+    elseif kind == "item" then
+        name = Scalar(Call(C_Item, "GetItemNameByID", id))
+        icon = ActionTexture(Call(C_Item, "GetItemIconByID", id))
+        if not icon then
+            local _, _, _, _, texture = Call(C_Item, "GetItemInfoInstant", id)
+            icon = ActionTexture(texture)
+        end
+    elseif kind == "pet" and type(GetPetActionInfo) == "function" then
+        local ok, petName, texture, token = pcall(GetPetActionInfo, id)
+        if ok then
+            name, texture, token = Scalar(petName), Scalar(texture), Scalar(token)
+            if token == true then
+                name = type(name) == "string" and Scalar(rawget(_G, name)) or nil
+                texture = type(texture) == "string" and Scalar(rawget(_G, texture)) or nil
+            end
+            icon = ActionTexture(texture)
+        end
+    elseif kind == "battle_pet" then
+        icon = ActionTexture(Call(C_PetBattles, "GetIcon", 1, id))
+    end
+    -- The active step may contain an uncached quest item or spell. Request it
+    -- once for this owner and let the filtered data events retry resolution.
+    if kind == "item" or kind == "spell" then
+        local requested = builder.requested[kind]
+        if icon then
+            requested[id] = nil
+        elseif not requested[id] then
+            requested[id] = true
+            if kind == "item" then
+                Call(C_Item, "RequestLoadItemDataByID", id)
+            else
+                Call(C_Spell, "RequestLoadSpellData", id)
+            end
+        end
+    end
+    builder.lookupPosition, builder.lookupKind, builder.lookupID = position, kind, id
+    builder.lookupName, builder.lookupIcon = name, icon
+    return name, icon
+end
+
 -- ============================================================
 -- Building an action snapshot
 -- ============================================================
@@ -107,11 +326,15 @@ function Actions.CreateBuilder(key, guide, step)
     if type(displayStep) ~= "number" then displayStep = step end
     local builder = builders[key]
     if builder then
+        if builder.guide ~= guide or builder.step ~= step then
+            builder.requested = { item = {}, spell = {} }
+        end
         builder.guide, builder.step, builder.previous, builder.count, builder.output = guide, step,
             previous and previous.actions or builder.empty, 0, nil
         builder.model = previous
         builder.title, builder.displayStep = title, displayStep
         builder.dataReadyChanged = builder.resolvedRevision ~= (dataRevisions[key] or 0)
+        builder.lookupPosition = nil
         return builder
     end
     builder = {
@@ -124,11 +347,12 @@ function Actions.CreateBuilder(key, guide, step)
         count = 0,
         empty = {},
         model = previous,
-        dataReadyChanged = true
+        dataReadyChanged = true,
+        requested = { item = {}, spell = {} }
     }
     builders[key] = builder
     function builder:Emit(kind, category, payload, label, icon, owner, native, unsupported, iconRegion, portrait,
-                          framedIcon, instruction, boundGoal)
+                          framedIcon, instruction, boundGoal, artKind, artID)
         local guide, step = self.guide, self.step
         if not guide or not step then return end
         payload, label, icon, owner = Scalar(payload), Scalar(label), Scalar(icon), Scalar(owner)
@@ -141,33 +365,59 @@ function Actions.CreateBuilder(key, guide, step)
         elseif kind ~= "native" then
             return
         end
-        self.count = self.count + 1
-        local old = self.previous[self.count]
-        local fallbackIcon = icon
-        local atlas, ulx, uly, llx, lly, urx, ury, lrx, lry
-        if type(iconRegion) == "table" or type(iconRegion) == "userdata" then
-            atlas = type(iconRegion.GetAtlas) == "function" and Scalar(iconRegion:GetAtlas()) or nil
-            if type(atlas) ~= "string" or atlas == "" then atlas = nil end
-            local file = not atlas and type(iconRegion.GetTexture) == "function"
-                and ActionTexture(Scalar(iconRegion:GetTexture()))
-            if atlas then
-                icon = nil
-            elseif type(file) == "number" or type(file) == "string" then
-                icon = file
-                if type(iconRegion.GetTexCoord) == "function" then
-                    ulx, uly, llx, lly, urx, ury, lrx, lry = iconRegion:GetTexCoord()
-                    ulx, uly, llx, lly = Scalar(ulx), Scalar(uly), Scalar(llx), Scalar(lly)
-                    urx, ury, lrx, lry = Scalar(urx), Scalar(ury), Scalar(lrx), Scalar(lry)
-                end
+        local semantic = native and SemanticIcon(native)
+        if not artKind then
+            if kind == "spell" or kind == "native" and category == "spells" then
+                artKind, artID = "spell", payload
+            elseif kind == "item" or kind == "toy" or kind == "equip" or kind == "native" and (category == "items" or category == "equipment") then
+                artKind, artID = "item", payload
+            elseif native and category == "extra" then
+                artKind, artID = "spell", Attribute(native, "spellid")
+            elseif native and category == "pets" then
+                artKind, artID = "pet", Attribute(native, "petaction")
             end
         end
+        if artKind == "toy" or artKind == "equip" then artKind = "item" end
+        artID = PositiveID(artID)
+        if not artID then artKind = nil end
+        local lookupName, lookupIcon
+        if not icon or self.lookupPosition == self.count + 1 then
+            lookupName, lookupIcon = NameIcon(self, artKind, artID)
+        end
+        local fallbackIcon = icon or lookupIcon
+        local fallbackSource = icon and "explicit" or lookupIcon and "identity"
+        local file, atlas, ulx, uly, llx, lly, urx, ury, lrx, lry, framedNative = NativeArtwork(native, iconRegion)
+        local iconSource = file or atlas
+        iconSource = iconSource and "native" or icon and "explicit" or lookupIcon and "identity" or "category"
+        icon = (file or atlas) and file or fallbackIcon
+        if atlas then icon = nil end
+        framedIcon = framedIcon == true and framedNative == true or nil
+        if semantic == "vehicle_exit" then
+            icon, atlas, ulx, uly, llx, lly, urx, ury, lrx, lry = VehicleArtwork()
+            framedIcon, portrait, iconSource = nil, nil, "vehicle_exit"
+        elseif semantic == "extra_action" and not icon and not atlas then
+            local extra = rawget(_G, "ExtraActionButton1")
+            local shown = extra and Call(extra, "IsShown", extra)
+            local available = true
+            local hasExtraActionBar = rawget(_G, "HasExtraActionBar")
+            if type(hasExtraActionBar) == "function" then
+                local ok, value = pcall(hasExtraActionBar)
+                available = ok and Scalar(value) == true
+            end
+            if available and Accessible(shown) and shown ~= false then
+                icon, atlas, ulx, uly, llx, lly, urx, ury, lrx, lry = NativeArtwork(extra,
+                    rawget(_G, "ExtraActionButton1Icon"))
+            end
+            if icon or atlas then iconSource = "extra_action" end
+        end
+        self.count = self.count + 1
+        local old = self.previous[self.count]
         local cropped = type(ulx) == "number" and type(uly) == "number" and type(llx) == "number" and
             type(lly) == "number"
             and type(urx) == "number" and type(ury) == "number" and type(lrx) == "number" and type(lry) == "number"
             and (ulx ~= 0 or uly ~= 0 or llx ~= 0 or lly ~= 1 or urx ~= 1 or ury ~= 0 or lrx ~= 1 or lry ~= 1)
         portrait = Scalar(portrait)
         if type(portrait) ~= "number" or portrait <= 0 then portrait = nil end
-        framedIcon = framedIcon == true or nil
         instruction = Scalar(instruction)
         if type(instruction) ~= "string" or instruction == "" then instruction = nil end
         local oldCoords = old and old.iconCoords
@@ -180,6 +430,10 @@ function Actions.CreateBuilder(key, guide, step)
         local same = old and old.kind == kind and old.category == category and old.payload == payload
             and old.label == label and old.icon == icon and old.owner == owner and old.native == native
             and old.iconAtlas == atlas and old.portrait == portrait and old.fallbackIcon == fallbackIcon
+            and old.fallbackSource == fallbackSource
+            and old.iconSource == iconSource and old.semanticIcon == semantic
+            and old.iconLookupKind == artKind and old.iconLookupID == artID and old.lookupName == lookupName and
+            old.lookupIcon == lookupIcon
             and old.framedIcon == framedIcon and old.tooltipInstruction == instruction and old.boundGoal == boundGoal
             and (not cropped and not oldCoords or cropped and oldCoords
                 and ulx == oldCoords[1] and uly == oldCoords[2] and llx == oldCoords[3] and lly == oldCoords[4]
@@ -213,9 +467,16 @@ function Actions.CreateBuilder(key, guide, step)
                 tooltipInstruction = instruction,
                 boundGoal = boundGoal,
                 fallbackIcon = fallbackIcon,
+                fallbackSource = fallbackSource,
                 iconAtlas = atlas,
                 portrait = portrait,
                 framedIcon = framedIcon,
+                iconSource = iconSource,
+                semanticIcon = semantic,
+                iconLookupKind = artKind,
+                iconLookupID = artID,
+                lookupName = lookupName,
+                lookupIcon = lookupIcon,
                 iconCoords = cropped and { ulx, uly, llx, lly, urx, ury, lrx, lry } or nil
             }
             local tooltipKind = kind == "equip" and "item" or kind
@@ -226,6 +487,9 @@ function Actions.CreateBuilder(key, guide, step)
             if (tooltipKind == "item" or tooltipKind == "toy" or tooltipKind == "spell")
                 and type(payload) == "number" and payload > 0 and payload < math.huge and payload == math.floor(payload) then
                 action.tooltipKind, action.tooltipID = tooltipKind, payload
+            end
+            if kind == "native" and category == "extra" and artKind == "spell" then
+                action.tooltipKind, action.tooltipID = "spell", artID
             end
             if native then
                 action.binding = {}
@@ -260,76 +524,54 @@ function Actions.CreateBuilder(key, guide, step)
     return builder
 end
 
-local function NameIcon(builder, kind, id)
-    if type(id) ~= "number" then return nil end
-    local previous = builder.previous[builder.count + 1]
-    local sameKind = previous and (previous.kind == kind or previous.kind == "native"
-        and (previous.category == "spells" and kind == "spell" or previous.category ~= "spells" and kind ~= "spell"))
-    if not builder.dataReadyChanged and sameKind and previous.payload == id then
-        return previous.label,
-            previous.fallbackIcon
-    end
-    if kind == "spell" and C_Spell and type(C_Spell.GetSpellInfo) == "function" then
-        local info = C_Spell.GetSpellInfo(id)
-        local icon = info and ActionTexture(Scalar(info.iconID))
-        if not icon and type(C_Spell.GetSpellTexture) == "function" then
-            icon = ActionTexture(Scalar(C_Spell.GetSpellTexture(id)))
-        end
-        return info and Scalar(info.name), icon
-    elseif C_Item then
-        local name = type(C_Item.GetItemNameByID) == "function" and Scalar(C_Item.GetItemNameByID(id))
-        local icon = type(C_Item.GetItemIconByID) == "function" and Scalar(C_Item.GetItemIconByID(id))
-        return name, icon
-    end
-end
 function Actions.IsNativeVisible(button)
     return button and button:IsShown() and (type(button.IsVisible) ~= "function" or button:IsVisible())
 end
 
 function Actions.Typed(builder, kind, category, id, owner, native, label, iconRegion, boundGoal)
-    local name, icon = NameIcon(builder, kind, id)
-    builder:Emit(kind, category, id, name or label or "Guide action", icon, owner, native, nil, iconRegion, nil, nil,
+    local name = NameIcon(builder, kind, id)
+    builder:Emit(kind, category, id, name or label or "Guide action", nil, owner, native, nil, iconRegion, nil, nil,
         name and label ~= name and label or nil, boundGoal)
 end
 
-function Actions.Native(builder, button, category, owner, label, unsupported, iconRegion, portrait, framedIcon)
+function Actions.Native(builder, button, category, owner, label, unsupported, iconRegion, portrait, framedIcon, artKind,
+                        artID)
     if not button or type(button.GetAttribute) ~= "function" or not Actions.IsNativeVisible(button) then return end
-    iconRegion = iconRegion or button.icon or button.Icon
-    if not iconRegion and type(button.GetNormalTexture) == "function" then iconRegion = button:GetNormalTexture() end
-    local kind = Scalar(button:GetAttribute("type1") or button:GetAttribute("type"))
-    local payload = Scalar(button:GetAttribute(kind == "spell" and "spell" or kind == "toy" and "toy" or "item"))
-    local hasCallback = button:GetScript("PreClick") or button:GetScript("PostClick") or button:GetAttribute("unit")
+    local kind = Attribute(button, "type1") or Attribute(button, "type")
+    local payload = Attribute(button, kind == "spell" and "spell" or kind == "toy" and "toy" or "item")
+    local unit = button:GetAttribute("unit")
+    local hasCallback = button:GetScript("PreClick") or button:GetScript("PostClick") or not Accessible(unit) or unit
     -- Plain native secure item/spell buttons need no callback forwarding.
     -- Macro, cycling, equipment, pet and custom handlers retain native clicks.
     if not hasCallback and (category == "items" or category == "spells") and (kind == "item" or kind == "spell" or kind == "toy") then
-        payload = payload or Scalar(button:GetAttribute(kind .. "1"))
+        payload = payload or Attribute(button, kind .. "1")
         local id = type(payload) == "number" and payload or
             type(payload) == "string" and tonumber(payload:match("^item:(%d+)$"))
-        id = id or Scalar(button.itemId or button.itemID)
+        id = id or Scalar(button.itemId) or Scalar(button.itemID)
         if type(id) == "number" then
-            local name, resolvedIcon = NameIcon(builder, kind, id)
-            builder:Emit(kind, category, id, name or label or button.name or (kind .. " " .. id), resolvedIcon, owner,
+            local name = NameIcon(builder, kind, id)
+            builder:Emit(kind, category, id, name or label or button.name or (kind .. " " .. id), nil, owner,
                 button, unsupported, iconRegion, portrait, framedIcon)
             return
         end
     end
     if category == "items" or category == "spells" or category == "equipment" then
-        local value = Scalar(button:GetAttribute("item*") or button:GetAttribute("item1") or button:GetAttribute("item"))
+        local value = Attribute(button, "item*") or Attribute(button, "item1") or Attribute(button, "item")
         local id = type(value) == "string" and tonumber(value:match("^item:(%d+)$")) or
-            Scalar(button.itemId or button.itemID)
+            Scalar(button.itemId) or Scalar(button.itemID)
         -- A custom click remains native even when it exposes a proven tooltip ID.
         -- Zygor macros publish itemid/spellid, RXP also publishes numeric payloads.
-        id = id or Scalar(button:GetAttribute(category == "spells" and "spellid" or "itemid"))
+        id = id or Attribute(button, category == "spells" and "spellid" or "itemid")
         if not id and (category == "spells" and kind == "spell" or category ~= "spells" and (kind == "item" or kind == "toy")) then
             id = type(payload) == "number" and payload or nil
         end
-        local name, resolvedIcon = NameIcon(builder, category == "spells" and "spell" or "item", id)
-        builder:Emit("native", category, id, name or label or "Native guide action", resolvedIcon, owner, button,
+        local name = NameIcon(builder, category == "spells" and "spell" or "item", id)
+        builder:Emit("native", category, id, name or label or "Native guide action", nil, owner, button,
             unsupported, iconRegion, portrait, framedIcon)
         return
     end
     builder:Emit("native", category, nil, label or "Native guide action", nil, owner, button, unsupported, iconRegion,
-        portrait, framedIcon)
+        portrait, framedIcon, nil, nil, artKind, artID)
 end
 
 -- ============================================================
@@ -407,18 +649,56 @@ local function CopyNativeBinding(button, action, live)
         end
     end
 end
-function Actions.PaintIcon(icon, action)
+local function PaintTexture(icon, file, atlas, coords)
+    if not file and not atlas then return false end
+    icon:SetTexture(nil)
     icon:SetTexCoord(0, 1, 0, 1)
-    if action.iconAtlas then
-        icon:SetAtlas(action.iconAtlas)
-    else
-        icon:SetTexture(action.icon or action.fallbackIcon or categoryIcons[action.category]
-            or (action.kind == "target" and categoryIcons.hostile) or QUESTION_MARK)
-        if action.iconCoords then icon:SetTexCoord(unpack(action.iconCoords)) end
+    if atlas then
+        if not ValidAtlas(atlas) then return false end
+        local ok, result = pcall(icon.SetAtlas, icon, atlas)
+        return ok and Scalar(result) ~= false
+    end
+    file = ActionTexture(file)
+    if not file then return false end
+    local ok, result = pcall(icon.SetTexture, icon, file)
+    if not ok or Scalar(result) == false then return false end
+    if type(icon.GetTexture) == "function" then
+        if not ActionTexture(Call(icon, "GetTexture", icon)) then return false end
+    end
+    if coords then
+        local cropped = pcall(icon.SetTexCoord, icon, unpack(coords))
+        if not cropped then return false end
+    end
+    return true
+end
+
+function Actions.PaintIcon(icon, action)
+    local file, atlas, coords = action.icon, action.iconAtlas, action.iconCoords
+    local source, framed = action.iconSource, action.framedIcon
+    if not PaintTexture(icon, file, atlas, coords) then
+        file, atlas, coords = action.fallbackIcon, nil, nil
+        source, framed = action.fallbackSource or "identity", nil
+        if action.semanticIcon == "vehicle_exit" or not PaintTexture(icon, file) then
+            file = action.semanticIcon == "vehicle_exit" and categoryIcons.cleanup or categoryIcons[action.category]
+                or (action.kind == "target" and categoryIcons.hostile) or categoryIcons.helpers
+            source = "category"
+            if not PaintTexture(icon, file) then
+                file = categoryIcons.helpers
+                if not PaintTexture(icon, file) then
+                    file = categoryIcons.items; PaintTexture(icon, file)
+                end
+            end
+        end
     end
     if action.portrait and type(SetPortraitTextureFromCreatureDisplayID) == "function" then
-        pcall(SetPortraitTextureFromCreatureDisplayID, icon, action.portrait)
+        icon:SetTexCoord(0, 1, 0, 1)
+        local ok, result = pcall(SetPortraitTextureFromCreatureDisplayID, icon, action.portrait)
+        if ok and Scalar(result) ~= false then
+            return nil, "portrait"
+        end
+        PaintTexture(icon, file, atlas, coords)
     end
+    return framed, source
 end
 
 function Actions.Bind(button, key, action, secure)
@@ -438,9 +718,10 @@ function Actions.Bind(button, key, action, secure)
         end
     end
     if not action then
+        button._awpRenderedFramedIcon, button._awpRenderedIconSource = nil, nil
         button:Hide(); return
     end
-    Actions.PaintIcon(button.icon, action)
+    button._awpRenderedFramedIcon, button._awpRenderedIconSource = Actions.PaintIcon(button.icon, action)
     if SecureNative(action) then
         -- Execute the copied attributes through this button's own template.
         -- Calling the native secure OnClick through Lua loses secure execution.
@@ -705,7 +986,7 @@ local function Apply(key)
                 local button = pool[index]
                 Actions.Bind(button, key, action, true); count = count + 1
                 panel.buttons[count] = button
-                StyleActionButton(button, key, action.framedIcon)
+                StyleActionButton(button, key, button._awpRenderedFramedIcon)
             end
         end
     end
@@ -875,6 +1156,29 @@ function Actions.GetStatus(key)
         Actions.providers[key] and Actions.providers[key].lastError
 end
 
+function Actions.GetArtworkSources(key)
+    local counts, rendered = {}, {}
+    local panel = Actions.panels[key]
+    if panel and panel:IsShown() then
+        for _, button in ipairs(panel.buttons or {}) do
+            if button._awpAction and Actions.IsNativeVisible(button) then
+                rendered[button._awpAction] = button._awpRenderedIconSource
+            end
+        end
+    end
+    for action, button in pairs(inlineCoverage[key] or {}) do
+        if button._awpAction == action and Actions.IsNativeVisible(button) then
+            rendered[action] = button._awpRenderedIconSource
+        end
+    end
+    local model = Actions.models[key]
+    for _, action in ipairs(model and model.actions or {}) do
+        local source = rendered[action] or action.iconSource or "unknown"
+        counts[source] = (counts[source] or 0) + 1
+    end
+    return counts
+end
+
 function Actions.ViewerChanged(key)
     if not Actions.providers[key] then return end
     local settings = NS.GetGuideTrackerViewerProviderSettings(key)
@@ -897,13 +1201,37 @@ function Actions.EndLayout(key)
     end
 end
 
-local function HasItemDependency(key, id)
+local function HasArtworkDependency(key, event, id)
+    id = Scalar(id)
+    if (event == "GET_ITEM_INFO_RECEIVED" or event == "SPELL_DATA_LOAD_RESULT") and type(id) ~= "number" then return false end
     local model = Actions.models[key]
     for _, action in ipairs(model and model.actions or {}) do
-        if action.payload == id and (action.category == "items" or action.category == "equipment") then return true end
+        if event == "GET_ITEM_INFO_RECEIVED" then
+            if action.iconLookupKind == "item" and action.iconLookupID == id
+                or action.payload == id and (action.category == "items" or action.category == "equipment") then
+                return true
+            end
+        elseif event == "SPELL_DATA_LOAD_RESULT" then
+            if action.iconLookupKind == "spell" and action.iconLookupID == id then return true end
+        elseif event == "UPDATE_EXTRA_ACTIONBAR" then
+            if action.category == "extra" or action.semanticIcon == "extra_action" then return true end
+        elseif event == "PET_BATTLE_PET_CHANGED" then
+            if action.iconLookupKind == "battle_pet" then return true end
+        elseif action.category == "pets" then
+            return true
+        end
     end
     return false
 end
+
+local artworkEvents = {
+    GET_ITEM_INFO_RECEIVED = true,
+    SPELL_DATA_LOAD_RESULT = true,
+    UPDATE_EXTRA_ACTIONBAR = true,
+    PET_BAR_UPDATE = true,
+    UNIT_PET = true,
+    PET_BATTLE_PET_CHANGED = true
+}
 
 local INLINE_SIZE, INLINE_GAP, INLINE_INSET = 24, 4, 2
 local INLINE_STRIDE = INLINE_SIZE + INLINE_GAP
@@ -1038,7 +1366,7 @@ local function LayoutInlineButtons(line, key, owner, model, count, block, strip)
                 button:SetPoint("TOP", line, "TOP", (column - (rowCount - 1) / 2) * INLINE_STRIDE, y)
             end
             Actions.Bind(button, key, action, true)
-            StyleActionButton(button, key, action.framedIcon)
+            StyleActionButton(button, key, button._awpRenderedFramedIcon)
             inlineCoverage[key] = inlineCoverage[key] or {}
             inlineCoverage[key][action] = button
         end
@@ -1155,10 +1483,10 @@ local function OnProviderEvent(key, provider, event, argument)
     if event == "PLAYER_LOGIN" or event == "ADDON_LOADED" then
         if provider.install then pcall(provider.install) end
     end
-    if (event ~= "GET_ITEM_INFO_RECEIVED" or HasItemDependency(key, argument))
+    if (not artworkEvents[event] or HasArtworkDependency(key, event, argument))
         and (Interested(key) or Actions.panels[key]
             or (event == "PLAYER_LOGIN" or event == "ADDON_LOADED") and Settings(key).hideNative) then
-        if event == "GET_ITEM_INFO_RECEIVED" or event == "SPELLS_CHANGED" then
+        if artworkEvents[event] or event == "SPELLS_CHANGED" then
             dataRevisions[key] = (dataRevisions[key] or 0) + 1
         end
         Actions.Request(key, event == "PLAYER_REGEN_ENABLED")
@@ -1167,11 +1495,12 @@ end
 
 local watcher = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_LOGIN", "ADDON_LOADED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
-    "BAG_UPDATE_DELAYED", "SPELLS_CHANGED", "GET_ITEM_INFO_RECEIVED", "QUEST_LOG_UPDATE" }) do
-    watcher:RegisterEvent(
-        event)
+    "BAG_UPDATE_DELAYED", "SPELLS_CHANGED", "GET_ITEM_INFO_RECEIVED", "QUEST_LOG_UPDATE", "SPELL_DATA_LOAD_RESULT",
+    "UPDATE_EXTRA_ACTIONBAR", "PET_BAR_UPDATE", "UNIT_PET", "PET_BATTLE_PET_CHANGED" }) do
+    pcall(watcher.RegisterEvent, watcher, event)
 end
 watcher:SetScript("OnEvent", function(_, event, argument)
+    if event == "UNIT_PET" and Scalar(argument) ~= "player" then return end
     if not Actions.observingPublication and type(NS.ScheduleGuideProviderEvaluation) == "function" then
         Actions.observingPublication = true
         hooksecurefunc(NS, "ScheduleGuideProviderEvaluation", function(key)

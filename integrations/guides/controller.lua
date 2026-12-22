@@ -146,7 +146,7 @@ function Pad.ShowActionPicker(key, actions)
         button:ClearAllPoints(); button:SetPoint("TOPLEFT", 0, -(index - 1) * 40)
         button.label:SetText(action.label)
         Actions.Bind(button, key, action, not helper)
-        Actions.StyleButton(button, key, action.framedIcon)
+        Actions.StyleButton(button, key, button._awpRenderedFramedIcon)
         Pad.RegisterControl(button,
             {
                 id = "pick:" ..

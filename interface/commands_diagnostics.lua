@@ -1978,6 +1978,11 @@ local function handleStepDebug()
             " pending=" ..
             tostring(pending) ..
             " guide=" .. tostring(model and model.guide) .. " step=" .. tostring(model and model.step))
+        local sources = actions.GetArtworkSources and actions.GetArtworkSources(activeProvider) or {}
+        local parts = {}
+        for source, total in pairs(sources) do parts[#parts + 1] = source .. "=" .. total end
+        table.sort(parts)
+        if #parts > 0 then NS.Msg("[STEPDEBUG] action artwork " .. table.concat(parts, " ")) end
     end
 
     local bridge = state.bridge

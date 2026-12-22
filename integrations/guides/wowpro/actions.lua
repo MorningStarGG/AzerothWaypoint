@@ -41,7 +41,9 @@ local function Each(callback)
                     elseif actionType == "SwitchPet" then
                         category = "pets"
                     end
-                    callback(button, category, row.index, row[control[3]], button == visual and overlay or visual)
+                    local petSlot = actionType == "SwitchPet" and w.switch and w.switch[row.index]
+                    callback(button, category, row.index, row[control[3]], button == visual and overlay or visual,
+                    petSlot)
                 end
             end
         end
@@ -56,9 +58,9 @@ A.Register("wowpro", {
     collect = function()
         local guide, index = Identity()
         local builder = A.CreateBuilder("wowpro", guide, index)
-        Each(function(button, category, owner, icon)
+        Each(function(button, category, owner, icon, _, petSlot)
             A.Native(builder, button, category, owner,
-            "WoWPro " .. category .. " action", nil, icon)
+                "WoWPro " .. category .. " action", nil, icon, nil, nil, petSlot and "battle_pet", petSlot)
         end)
         return builder:Finish()
     end,
