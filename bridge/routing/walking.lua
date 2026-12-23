@@ -240,6 +240,7 @@ function Walking.BuildFixedLegs(points, endpoint, source, title, target)
     local legs, group = {}, { airborne = points.airborne }
     for index = 2, #points do
         local point, previous = points[index], points[index - 1]
+        local swimming = previous.swim == true and not previous.departure and not point.transition
         local leg = index == #points and endpoint or {
             mapID = point.mapID,
             x = point.x,
@@ -257,11 +258,13 @@ function Walking.BuildFixedLegs(points, endpoint, source, title, target)
         end
         leg.fixedWalkingGeometry, leg.preservePlanOnArrival = true, true
         Walking.Bind(leg, group, previous, point, point.required)
-        if leg ~= endpoint then
+        if swimming then leg.routeTravelType = "swim" end
+        if leg ~= endpoint or swimming then
             local description = endpoint.walkingDescription
-            NS.Internal.RouteWalkingPresentation.Describe(leg, description and description.mode or "path", endpoint,
-                description and description.name, instruction or description and description.instruction,
-                description and description.mounted)
+            local mode = swimming and "swim" or description and description.mode or "path"
+            local text = instruction or not swimming and description and description.instruction or nil
+            NS.Internal.RouteWalkingPresentation.Describe(leg, mode, endpoint, description and description.name,
+                text, not swimming and description and description.mounted or nil)
         end
         leg.routeGeometryKey = table.concat({ previous.c, previous.wx, previous.wy, point.wx, point.wy,
             point.transition or point.departure or (point.required and "stop" or "corner"),
@@ -269,6 +272,7 @@ function Walking.BuildFixedLegs(points, endpoint, source, title, target)
         if Finite(previous.z) or Finite(point.z) then
             leg.routeGeometryKey = leg.routeGeometryKey .. ":" .. tostring(previous.z) .. ":" .. tostring(point.z)
         end
+        if swimming then leg.routeGeometryKey = leg.routeGeometryKey .. ":swim" end
         legs[#legs + 1] = leg
     end
     group.endpoint = legs[#legs]
@@ -421,7 +425,8 @@ function Walking.InsertGuideApproach(points, target)
                             mapID = map,
                             x = mx,
                             y = my,
-                            ground = b.ground
+                            ground = b.ground,
+                            swim = a.swim
                         })
                         return
                     end

@@ -9,8 +9,12 @@ local f = assert(loadfile("tests/polestar_presentation_test.lua"))()
 local NS = AzerothWaypointNS
 local overlay = NS.Internal.WorldOverlay
 local specs = overlay.Config.ICON_SPECS
-local expected = { ship = "ShipMissionIcon-Training-Mission", airship = "Vehicle-Air-Alliance", zeppelin =
-"Vehicle-Air-Horde" }
+local expected = {
+    ship = "ShipMissionIcon-Training-Mission",
+    airship = "Vehicle-Air-Alliance",
+    zeppelin =
+    "Vehicle-Air-Horde"
+}
 for kind, atlas in pairs(expected) do
     assert(specs[kind].atlas == atlas)
     for _ = 1, 100 do assert(overlay.ResolveTravelIconSpec(kind) == specs[kind]) end
@@ -21,6 +25,17 @@ assert(NS.ResolveCarrierTravelType(nil, "carrier", "boat") == "ship")
 assert(NS.ResolveCarrierTravelType(nil, "carrier", "airship") == "airship")
 assert(NS.ResolveCarrierTravelType(nil, "destination", "boat") == nil)
 assert(overlay.ResolveTravelIconSpec("boat") == specs.ship)
+local textureQueries = 0
+GetFileIDFromPath = function(path)
+    textureQueries = textureQueries + 1
+    assert(path == specs.swim.texture or path == specs.sleigh.texture)
+    return 1000
+end
+for _, kind in ipairs({ "swim", "sleigh" }) do
+    for _ = 1, 100 do assert(overlay.ResolveTravelIconSpec(kind) == specs[kind]) end
+    assert(overlay.ResolveSnapshotIconSpec({ iconHintKind = kind }) == specs[kind])
+end
+assert(textureQueries == 2, "Travel texture lookup entered the render path")
 
 for _, provider in ipairs({ "zygor", "dugi", "rxp", "polestar", "apr", "wowpro", "questierouter" }) do
     for _, kind in ipairs({ "boat", "zeppelin", "airship" }) do
@@ -44,6 +59,9 @@ C_Texture.GetAtlasInfo = function(atlas)
     queries[atlas] = (queries[atlas] or 0) + 1; return nil
 end
 assert(loadfile("world_overlay/presentation/content.lua"))()
+GetFileIDFromPath = function() return nil end
+assert(overlay.ResolveTravelIconSpec("swim") == specs.travel and overlay.ResolveTravelIconSpec("sleigh") == specs.travel)
+rawset(_G, "GetFileIDFromPath", nil)
 for kind, atlas in pairs(expected) do
     local before = queries[atlas]
     for _ = 1, 100 do assert(overlay.ResolveTravelIconSpec(kind) == specs.travel) end
@@ -57,4 +75,4 @@ for _ = 1, 100 do
 end
 assert(queries[mageAtlas] == before + 1, "Missing trainer art was checked repeatedly")
 print(
-"Shared vehicle atlases, cached capability fallback, all guide sources, carrier synchronization and final quest icons passed")
+    "Shared vehicle atlases, cached capability fallback, all guide sources, carrier synchronization and final quest icons passed")

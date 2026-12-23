@@ -8,7 +8,7 @@ local final = { routeLegKind = "destination" }
 local leg = { routeLegKind = "carrier", kind = "movement", mapID = 1, x = .2, y = .3, title = "Follow the path" }
 local record = { authority = "guide", type = "guide", title = "Turn in 'Journey'", target = { guideStepIdentity = "a" } }
 NS.Internal.GuidePresentation.SetDestinationContext(record.target, "Cairne Bloodhoof", "npc", "turnin", nil, record
-.title)
+    .title)
 display.Describe(leg, "path", final)
 local shown = display.Resolve(record, leg)
 assert(shown.title == "Follow the path toward Cairne Bloodhoof" and shown.subtext == record.title)
@@ -66,9 +66,30 @@ local title, detail = model.BuildDetailEntryTexts({
 })
 assert(title == "Walk to the flight master" and detail:find("Turn in 'Journey'", 1, true) and reads == before,
     "Queue details replaced a travel instruction with its quest title")
-title = model.BuildDetailEntryTexts({ entryType = "final_destination", manualQuestID = 9, mapID = 1, x = .2, y = .3, title =
-"Old quest text" })
+title = model.BuildDetailEntryTexts({
+    entryType = "final_destination",
+    manualQuestID = 9,
+    mapID = 1,
+    x = .2,
+    y = .3,
+    title =
+    "Old quest text"
+})
 assert(title == "Turn in 'Journey'" and reads == before + 1, "Final quest details stopped using quest presentation")
+local replaceMethod = dofile("tests/replace_method.lua")
+replaceMethod(NS, "ResolveQuestPresentation", function()
+    return { title = "Turn in 'Journey'", subtext = "Speak to the quest giver" }
+end)
+title, detail = model.BuildDetailEntryTexts({
+    entryType = "final_destination",
+    manualQuestID = 9,
+    mapID = 1,
+    x = .2,
+    y = .3,
+    movementInstruction = "Swim to the quest giver"
+})
+assert(title == "Turn in 'Journey'" and detail:find("Swim to the quest giver", 1, true)
+    and detail:find("Speak to the quest giver", 1, true))
 leg.routeLegKind = "destination"
 assert(not display.Resolve(record, leg), "Final presentation was replaced by walking text")
 local retainedLeg = { routeLegKind = "carrier" }
@@ -99,6 +120,14 @@ local points = {
 local fixed = walking.BuildFixedLegs(points, endpoint, "fixture", nil, approach)
 assert(#fixed == 2 and fixed[1].x == .4 and not fixed[1].walking.required and fixed[#fixed] == endpoint,
     "A verified approach should split only the existing path")
+local swimEndpoint = { routeLegKind = "carrier", routeTravelType = "ride" }
+local swimPoints = {
+    { c = 1, wx = 0,  wy = 20, z = 12, mapID = 1, x = 0,  y = .2, swim = true },
+    { c = 1, wx = 80, wy = 20, z = 12, mapID = 1, x = .8, y = .2 },
+}
+local swimLegs = walking.BuildFixedLegs(swimPoints, swimEndpoint, "mapzeroth", nil, approach)
+assert(#swimLegs == 2 and swimLegs[1].routeTravelType == "swim" and swimLegs[2].routeTravelType == "swim",
+    "Splitting a swimming section lost the swim classification")
 approach.approachHeight = 80
 walking.ApplyGuideApproach({ bend }, approach)
 assert(not bend.guideApproach, "An approach on another floor took over this walk")

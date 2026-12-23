@@ -494,7 +494,7 @@ function NS.ResolvePresentation(carrier)
     local walking = authority.currentLeg and authority.currentLeg.walkingDescription
         and NS.Internal.RouteWalkingPresentation.Resolve(authority, authority.currentLeg, walkingContext or guideSnapshot)
     if walking then
-        snapshot.carrierTitle, snapshot.overlayTitle = walking.title, walking.title
+        if walking.title then snapshot.carrierTitle, snapshot.overlayTitle = walking.title, walking.title end
         snapshot.overlaySubtext, snapshot.pinpointSubtext = walking.subtext, walking.subtext
     end
     if manualQuestID and not isCarrierTravelPresentation and NS.ResolveQuestPresentation then
@@ -503,6 +503,9 @@ function NS.ResolvePresentation(carrier)
             snapshot.overlayTitle = quest.title or snapshot.overlayTitle
             snapshot.overlaySubtext, snapshot.pinpointSubtext = quest.subtext, quest.subtext
         end
+    end
+    if walking and not walking.title then
+        snapshot.overlaySubtext, snapshot.pinpointSubtext = walking.subtext, walking.subtext
     end
     snapshot.specialAction = action
     snapshot.carrierSig = carrier.sig

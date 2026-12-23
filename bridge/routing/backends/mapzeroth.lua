@@ -17,6 +17,8 @@ local Walking = NS.Internal.RouteWalking
 local Ground = NS.Internal.MapzerothGround
 local routeRevision = 0
 local WALK_RECOVERY = { interval = 2, retrySeconds = 15, retryDistance = 25 }
+local GROUND_RECOVERY = { interval = 8, retrySeconds = 15, retryDistance = 25 }
+local CLICK_TRAVEL = { rowboat = "ship", sleigh = "sleigh" }
 Private.walkCounters = { expanded = 0, points = 0, failed = 0 }
 
 local REQUIRED = {
@@ -60,7 +62,7 @@ local ROUTE_OPTION_KEYS = {
     "loadingScreenTax", "maxCooldown", "assumeFlightsFound", "routeMode", "reagentSaving",
     "cooldownSaving", "avoidTram",
 }
-local GROUND_OPTION_KEYS = { "groundMode", "groundDrops", "groundRouter" }
+local GROUND_OPTION_KEYS = { "groundMode", "groundDrops", "groundRouter", "groundRough" }
 local ROUTE_OPTION = {}
 for _, key in ipairs(ROUTE_OPTION_KEYS) do ROUTE_OPTION[key] = true end
 for _, key in ipairs(GROUND_OPTION_KEYS) do ROUTE_OPTION[key] = "ground" end
@@ -775,6 +777,50 @@ local function BuildContext(addon)
     return ctx
 end
 
+local function WalkMode(addon, ctx)
+    local nav = Ground.Active(addon)
+    if nav and ctx then
+        local ok, opts = Call(nav, "QueryOpts", ctx)
+        if ok and type(opts) == "table" then return Scalar(opts.mode) end
+    end
+    if nav then
+        local ok, mode = Call(addon and addon.Options, "WalkMode")
+        if ok and type(Scalar(mode)) == "string" then return mode end
+    end
+    local ok, mode = Call(addon and addon.Options, "Get", "routeMode")
+    return ok and Scalar(mode) or nil
+end
+
+-- Only these authored edges need a second eligibility read at publication.
+-- Index them once per world build, rather than scanning all flight edges.
+local clickEdgeSource, clickEdgeGeneration, clickEdges
+local function ClickTravelKey(method, from, to)
+    return tostring(method) .. "|" .. tostring(from) .. "|" .. tostring(to)
+end
+
+local function ClickTravelState(addon, ctx)
+    if not addon or not addon.World then return end
+    local edges, generation = addon.Edges, addon.World.generation
+    if not clickEdges or clickEdgeSource ~= edges or clickEdgeGeneration ~= generation then
+        clickEdgeSource, clickEdgeGeneration, clickEdges = edges, generation, {}
+        for _, edge in ipairs(edges or {}) do
+            if CLICK_TRAVEL[edge.method] then clickEdges[#clickEdges + 1] = edge end
+        end
+    end
+    local parts, allowed = {}, {}
+    if #clickEdges == 0 then return "", allowed end
+    ctx = ctx or BuildContext(addon)
+    if not ctx then return end
+    for _, edge in ipairs(clickEdges) do
+        local key = ClickTravelKey(edge.method, edge.from, edge.to)
+        local ok, value = Call(addon, "MeetsRequirements", edge.requirements, ctx)
+        local available = ok and Scalar(value) == true
+        parts[#parts + 1] = key .. ":" .. tostring(available)
+        if available then allowed[key] = true end
+    end
+    return table.concat(parts, ";"), allowed
+end
+
 -- ============================================================
 -- Planner nodes and route context
 -- ============================================================
@@ -823,6 +869,7 @@ function Private.PlanRoute(request)
     -- PlaceAt rounds the node ID. Independent clicks in the same cell still
     -- need their own projection and should stay out of Mapzeroth's node cache.
     destination.nocache = true
+    local clickTravelState = ClickTravelState(addon, ctx)
     local okSession, session, buildReason = Call(addon.Journey, "Build", ctx, start, { destination })
     if not okSession or type(session) ~= "table" then
         return false, nil,
@@ -848,8 +895,9 @@ function Private.PlanRoute(request)
     if not fingerprint then
         return false, nil, { code = "snapshot", message = tostring(fingerprintReason or "State snapshot failed.") }
     end
-    local modeOK, routeMode = Call(addon.Options, "Get", "routeMode")
     return true, {
+        runtime = addon,
+        worldGeneration = addon.World.generation,
         steps = steps,
         context = request.job and ctx,
         start = CopyPoint(start),
@@ -857,8 +905,9 @@ function Private.PlanRoute(request)
         cost = Scalar(plan.cost),
         fare = Scalar(plan.fare),
         stateFingerprint = fingerprint,
+        clickTravelState = clickTravelState,
         ghost = ctx.ghost == true,
-        routeMode = modeOK and Scalar(routeMode) or nil,
+        routeMode = WalkMode(addon, ctx),
     }
 end
 
@@ -1093,14 +1142,17 @@ local function TravelType(method, request, isEntrance)
     if method == "portal" then return "portal" end
     if method == "hearthstone" then return "hearth" end
     if method == "teleport" or method == "equip" then return method end
+    if CLICK_TRAVEL[method] then return CLICK_TRAVEL[method] end
     if TRANSPORT[method] then return method end
     return "travel"
 end
 
 local function StepToLeg(step, result, request, crossing, previousStep)
     local method = step.method
+    local clickTravel = CLICK_TRAVEL[method] ~= nil
+    local transport = TRANSPORT[method] or clickTravel
     local sourcePoint, destinationPoint
-    if TRANSPORT[method] then
+    if transport then
         local path = step.path
         sourcePoint = path and path[1]
         destinationPoint = path and path[#path]
@@ -1115,7 +1167,7 @@ local function StepToLeg(step, result, request, crossing, previousStep)
     else
         sourcePoint, destinationPoint = StepEndpoints(step, result)
     end
-    local point = (method == "portal" or method == "taxi" or TRANSPORT[method] or method == "equip") and sourcePoint or
+    local point = (method == "portal" or method == "taxi" or transport or method == "equip") and sourcePoint or
         destinationPoint
     if crossing or (method == "teleport" or method == "hearthstone") and sourcePoint then
         point = sourcePoint
@@ -1131,7 +1183,9 @@ local function StepToLeg(step, result, request, crossing, previousStep)
         mapID = point.mapID,
         x = point.x,
         y = point.y,
-        kind = method,
+        -- Click-to-travel uses portal progression, with a proven landing.
+        -- Unlike a ferry, waiting at its source does not lock replanning.
+        kind = clickTravel and "portal" or method,
         routeLegKind = "carrier",
         title = step.text or step.name or request.title,
         source = "mapzeroth",
@@ -1156,9 +1210,9 @@ local function StepToLeg(step, result, request, crossing, previousStep)
             operator = "mapzeroth",
             final = false,
         }
-    elseif TRANSPORT[method] then
+    elseif transport then
         leg.transportDestination = destinationPoint
-        leg.arrivalRadius = 55
+        leg.arrivalRadius = clickTravel and 15 or 55
     end
     return leg
 end
@@ -1319,6 +1373,12 @@ local function PlanRoute(record, mapID, x, y, title, job)
     if job and IsCombatLocked() then
         return RouteSpecials.CompletePlan(record, "mapzeroth", "deferred", nil, "combat")
     end
+    if job and job.optionRevision ~= routeRevision then
+        if job.optionRevision ~= nil and not job.restarted then
+            job.restarted, job.passes, job.loadPasses, job.drawLoadPasses = true, 0, 0, 0
+        end
+        job.optionRevision = routeRevision
+    end
     local request = BuildPlanningRequest(record, mapID, x, y, title)
     request.job = job
     local ok, result, failure = Private.PlanRoute(request)
@@ -1337,19 +1397,48 @@ local function PlanRoute(record, mapID, x, y, title, job)
         if continent == last.ground.to.c then last.ground.height = height end
     end
     local first = steps[1]
-    if not job or not first.ground then return PublishPlan(record, request, result) end
+    local function Restart(reason)
+        if not job or job.restarted then return ReportFailure(record, reason) end
+        job.restarted, job.passes, job.loadPasses, job.drawLoadPasses = true, 0, 0, 0
+        return job.retry()
+    end
+    local function Publish()
+        local addon = Addon()
+        if addon ~= result.runtime or addon.World.generation ~= result.worldGeneration then
+            return ReportFailure(record, "mapzeroth_world_changed")
+        end
+        local state, allowed = ClickTravelState(addon)
+        if state ~= result.clickTravelState or not allowed then
+            return Restart("mapzeroth_transport_requirements_changed")
+        end
+        for _, step in ipairs(steps) do
+            if CLICK_TRAVEL[step.method] and not allowed[ClickTravelKey(step.method, step.fromID, step.nodeID)] then
+                return Restart("mapzeroth_transport_requirements_changed")
+            end
+        end
+        return PublishPlan(record, request, result)
+    end
+    if not job or not first.ground then return Publish() end
     local revision = routeRevision
+    job.drawCurrent = function()
+        local addon = Addon()
+        return revision == routeRevision and addon == result.runtime and addon.World.generation == result
+            .worldGeneration
+            and Ground.Active(addon) == job.nav
+    end
     Ground.Draw(job, Addon(), first.ground, result.context, function(points, reason)
         if IsCombatLocked() then
             return RouteSpecials.CompletePlan(record, "mapzeroth", "deferred", nil, "combat")
         end
-        if revision ~= routeRevision or Ground.Moved(Addon(), first.ground, result.start) then
-            if job.restarted then return ReportFailure(record, "mapzeroth_origin_changed") end
-            job.restarted, job.passes = true, 0
-            return job.retry()
+        local addon = Addon()
+        if addon ~= result.runtime or addon.World.generation ~= result.worldGeneration then
+            return ReportFailure(record, "mapzeroth_world_changed")
+        end
+        if revision ~= routeRevision or Ground.Moved(addon, first.ground, result.start) then
+            return Restart("mapzeroth_origin_changed")
         end
         if not FinishWalk(first, points, reason) then return ReportFailure(record, "mapzeroth_" .. reason .. "_fallback") end
-        return PublishPlan(record, request, result)
+        return Publish()
     end)
     return "pending"
 end
@@ -1460,8 +1549,13 @@ local function RefineWalk(record, leg, state)
     if state.job or record._corePlanning or UnitOnTaxi and UnitOnTaxi("player") then return end
     local generation, revision = record._routeAcceptedPlanGeneration, routeRevision
     local addon = Addon()
+    local worldGeneration = addon and addon.World and addon.World.generation
     local job = { nav = Ground.Active(addon) }
     state.job = job
+    job.drawCurrent = function()
+        return revision == routeRevision and addon == Addon() and addon.World.generation == worldGeneration
+            and Ground.Active(addon) == job.nav
+    end
     local function Current()
         return walkingStates[record] == state and state.job == job and record.currentLeg == leg
             and record._routeAcceptedPlanGeneration == generation and NS.IsActiveRouteRecord(record, false)
@@ -1483,7 +1577,10 @@ local function RefineWalk(record, leg, state)
                 NS.RequestRouteNavigationProgress(record, "mapzeroth_ground_resume")
                 return
             end
-            if revision ~= routeRevision or Ground.Moved(addon, section) then return Replan() end
+            if addon ~= Addon() or addon.World.generation ~= worldGeneration or Ground.Active(addon) ~= job.nav
+                or revision ~= routeRevision or Ground.Moved(addon, section) then
+                return Replan()
+            end
             local step = { ground = section }
             if not FinishWalk(step, points, reason) then return Replan() end
             local endpoint = {}
@@ -1511,7 +1608,7 @@ function backend.PollNavigationLeg(record, sampled, map, x, y, z, observedAt)
     if not (walk or leg and leg.mapzerothGround) or IsCombatLocked() or NS.State.routing.specialActionCasting
         or NS.IsRouteEquipmentTransactionActive and NS.IsRouteEquipmentTransactionActive()
         or not NS.IsActiveRouteRecord(record, false) then
-        if state then state.progressAt, state.lastRejection = nil, "no_eligible_segment" end
+        if state then state.progressAt, state.offPathAt, state.lastRejection = nil, nil, "no_eligible_segment" end
         return false
     end
     if not sampled then map, x, y, z = backend.ReadNavigationProgress(record) end
@@ -1522,17 +1619,18 @@ function backend.PollNavigationLeg(record, sampled, map, x, y, z, observedAt)
         Ground.Cancel(state.job)
         state.job = nil
     end
+    if state.leg ~= leg or state.generation ~= record._routeAcceptedPlanGeneration then state.offPathAt = nil end
     state.leg, state.generation, state.z = leg, record._routeAcceptedPlanGeneration, z
     if leg.mapzerothGround then
         RefineWalk(record, leg, state)
         return false
     end
     if not map or not x or not y then
-        state.progressAt = nil; return false
+        state.progressAt, state.offPathAt = nil, nil; return false
     end
     local ok, c, wx, wy = pcall(NS.GetWorldPositionFromMapCoords, map, x, y)
     if not ok or c ~= walk.to.c or not Finite(wx) or not Finite(wy) then
-        state.progressAt = nil; return false
+        state.progressAt, state.offPathAt = nil, nil; return false
     end
     local nextLeg = record.legs[(record.currentLegIndex or 1) + 1]
     local nextWalk = nextLeg and nextLeg.walking
@@ -1543,11 +1641,28 @@ function backend.PollNavigationLeg(record, sampled, map, x, y, z, observedAt)
         and Walking.Progress(state, record, c, wx, wy, z, observedAt) then
         return true
     end
-    local reason = Walking.Deviation(walk, c, wx, wy, z, 60)
+    local nav = walk.to.ground and Ground.Active(Addon())
+    local radius = nav and Finite(nav.OFF_LINE) and nav.OFF_LINE > 0 and nav.OFF_LINE or 60
+    local reason = Walking.Deviation(walk, c, wx, wy, z, radius)
+    if nav and reason == "off_path" and Walking.Deviation(walk, c, wx, wy, z, math.huge) == "wrong_floor" then
+        reason = "wrong_floor"
+    end
     if not reason then
+        state.offPathAt = nil
         Walking.CancelRecovery(state); return false
     end
-    local ticket = Walking.BeginRecovery(state, record, c, wx, wy, z, WALK_RECOVERY, reason)
+    local earliestAt
+    local policy = nav and GROUND_RECOVERY or WALK_RECOVERY
+    if nav and reason == "off_path" then
+        state.offPathAt = state.offPathAt or GetTime()
+        earliestAt = state.offPathAt + 1.5
+        if record._mapzerothLastGroundRecoveryAt then
+            earliestAt = math.max(earliestAt, record._mapzerothLastGroundRecoveryAt + policy.interval)
+        end
+    else
+        state.offPathAt = nil
+    end
+    local ticket = Walking.BeginRecovery(state, record, c, wx, wy, z, policy, reason, earliestAt)
     if ticket then
         ticket.cancel = function() NS.CancelRouteGeometryRefresh(record, ticket) end
         local started = NS.RequestRouteGeometryRefresh(record, ticket, function(success, failure)
@@ -1558,6 +1673,7 @@ function backend.PollNavigationLeg(record, sampled, map, x, y, z, observedAt)
             local valid, cc, xx, yy = pcall(NS.GetWorldPositionFromMapCoords, m, px, py)
             return valid and Walking.OriginMatches(ticket, cc, xx, yy, pz, 25)
         end)
+        if started and nav then record._mapzerothLastGroundRecoveryAt = GetTime() end
         if not started then Walking.CompleteRecovery(state, ticket, false, "planner_busy") end
     end
     return false
@@ -1566,6 +1682,7 @@ end
 function backend.Clear(record, reason)
     if type(record) ~= "table" then return end
     ReleaseWalk(record)
+    record._mapzerothLastGroundRecoveryAt = nil
     NS.ClearAcceptedRoutePlan(record, reason or "mapzeroth_clear")
 end
 
@@ -1576,7 +1693,7 @@ function backend.GetWalkingDiagnostics()
     local s = record and walkingStates[record]
     local distance = leg and NS.GetPlayerWaypointDistance and NS.GetPlayerWaypointDistance(leg.mapID, leg.x, leg.y)
     local addon = Addon()
-    local ok, routeMode = Call(addon and addon.Options, "Get", "routeMode")
+    local routeMode = WalkMode(addon)
     return string.format(
             "walking=%s crossing=%s expanded=%d points=%d failed=%d leg=%s radius=%s required=%s distance=%s lastMoveAge=%s advance=%s rejected=%s mode=%s acceptedMode=%s caughtUp=%s movementLimit=%s",
             leg and leg.mapzerothGround and "pending" or leg and leg.walking and leg.walking.to.ground and "mesh" or
@@ -1586,10 +1703,10 @@ function backend.GetWalkingDiagnostics()
             tostring(leg and leg.arrivalRadius),
             tostring(leg and leg.walking and leg.walking.required), tostring(distance),
             tostring(s and s.progressAt and GetTime() - s.progressAt), tostring(record and record._coreLastAdvanceReason),
-            tostring(Walking.ProgressReason(record, s)), tostring(ok and routeMode or nil),
+            tostring(Walking.ProgressReason(record, s)), tostring(routeMode),
             tostring(record and record._mapzerothRouteMode),
             tostring(s and s.lastAdvanced), tostring(s and s.movementAllowance)) .. " recovery="
-        .. tostring(s and s.walkRecovery and s.walkRecovery.reason)
+        .. tostring(s and s.walkRecovery and s.walkRecovery.reason) .. " " .. Ground.GetDiagnostics()
 end
 
 local function ValidateState()

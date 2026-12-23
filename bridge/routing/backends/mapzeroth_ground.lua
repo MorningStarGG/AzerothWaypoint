@@ -9,6 +9,7 @@
 local NS = _G.AzerothWaypointNS
 local Ground = {}
 NS.Internal.MapzerothGround = Ground
+local stats = { cacheHits = 0, draws = 0, priceWaits = 0, loadWaits = 0 }
 
 local function Finite(value)
     return type(value) == "number" and not (issecretvalue and issecretvalue(value))
@@ -68,25 +69,35 @@ end
 
 local function Barrier() return true end
 
--- First the continent, then hub and spot prices. A moving player can
--- continually request fresh prices. Bound re-queries to these two phases.
+-- First the continent/variant, then hub and spot prices. A variant may
+-- have to wait for another load already running on that continent.
 function Ground.WaitForPrices(job)
-    if not job or (job.passes or 0) >= 2 then return false end
+    if not job then return false end
     local nav = job.nav
     if nav.Pending and nav:Pending() == 0 then return false end
     -- Queue diagnostics are an optimization. Only Sliced orders our
     -- continuation behind the native jobs, including an in-progress load.
+    local waiting, loading = true, false
     if nav.JobNames then
-        local waiting = false
+        waiting = false
         for _, name in ipairs(nav:JobNames()) do
-            if name == "load" or name == "hubs" or name == "prices" then
+            if name == "load" then
+                waiting, loading = true, true
+            elseif name == "hubs" or name == "prices" then
                 waiting = true
-                break
             end
         end
         if not waiting then return false end
     end
-    job.passes = (job.passes or 0) + 1
+    local field = loading and "loadPasses" or "passes"
+    if (job[field] or 0) >= 2 then
+        -- Do not loop while the player moves or publish provisional prices.
+        Ground.Cancel(job)
+        job.failed("ground_prices_pending")
+        return true
+    end
+    job[field] = (job[field] or 0) + 1
+    stats.priceWaits = stats.priceWaits + 1
     Schedule(job, Barrier, job.retry, "awp_prices")
     return true
 end
@@ -98,7 +109,13 @@ function Ground.Search(addon, find, complete)
     if not nav or not complete then return find() end
     local job = { nav = nav }
     job.failed = function() complete(nil, "Mapzeroth could not price this search.") end
+    local generation = addon.World and addon.World.generation
     job.retry = function()
+        if rawget(_G, "MapzerothAddon") ~= addon or Ground.Active(addon) ~= nav
+            or (addon.World and addon.World.generation) ~= generation then
+            Ground.Cancel(job)
+            return job.failed()
+        end
         local point, reason = find(job)
         if not job.timer and not job.cancelled then complete(point, reason) end
     end
@@ -201,6 +218,8 @@ local function Convert(addon, nav, section, result)
     local function Add(xyz)
         local point, preferred = Project(addon, section, xyz, lastMap)
         if not point then return end
+        -- Native sw describes the segment leaving this point.
+        point.swim = Finite(xyz.sw) and xyz.sw >= .5 or nil
         points[#points + 1], lastMap = point, preferred
         return point
     end
@@ -214,12 +233,19 @@ local function Convert(addon, nav, section, result)
             local link = LINKS[jump[3]]
             if not link then return nil, "ground_transition" end
             point.z, point.required, point.departure = jump[1][3], true, link.kind
+            point.swim = nil
             point.instruction = link.entry
             point = Add(jump[2])
             if not point then return nil, "ground_projection" end
             point.required, point.transition = true, link.kind
             point.instruction = link.exit
-            if result.points[i + 1] and SameXY(result.points[i + 1], jump[2]) then i = i + 1 end
+            if result.points[i + 1] and SameXY(result.points[i + 1], jump[2]) then
+                i = i + 1
+                local swim = result.points[i].sw
+                point.swim = Finite(swim) and swim >= .5 or nil
+            elseif SameXY(p, jump[2]) then
+                point.swim = Finite(p.sw) and p.sw >= .5 or nil
+            end
             p, index = jump[2], index + 1
         end
         nav.Tick()
@@ -234,6 +260,7 @@ local function Convert(addon, nav, section, result)
     local goal = section.to
     if last.transition or (goal.x - last.wx) ^ 2 + (goal.y - last.wy) ^ 2 > 4 ^ 2 then
         last.required = true
+        last.swim = nil -- The exact-destination connector has no mesh proof.
         local target = section.path[#section.path]
         points[#points + 1] = {
             c = goal.c,
@@ -264,39 +291,66 @@ local function CopyPoints(points)
 end
 
 function Ground.Draw(job, addon, section, ctx, callback)
+    if job.drawCurrent and not job.drawCurrent() then return callback(nil, "ground_obsolete") end
     local nav = job.nav
     local a, b = section.from, section.to
-    local continent = nav:Ensure(a.c, true)
+    local opts = nav:QueryOpts(ctx)
+    local rough = Finite(opts.rough) and opts.rough or 0
+    local continent = nav:Ensure(a.c, true, rough)
+    stats.continent = a.c
+    stats.requestedRough = rough
     if not continent then
-        if not job.loadRequested and (not nav.Pending or nav:Pending() > 0) then
-            job.loadRequested = true
+        stats.terrain = "loading"
+        stats.effectiveRough = nil
+        if (job.drawLoadPasses or 0) < 2 and (not nav.Pending or nav:Pending() > 0) then
+            job.drawLoadPasses = (job.drawLoadPasses or 0) + 1
+            stats.loadWaits = stats.loadWaits + 1
             Schedule(job, Barrier, function() Ground.Draw(job, addon, section, ctx, callback) end, "awp_load")
         else
-            callback(nil, "no_data")
+            stats.terrain = "unavailable"
+            local pending = nav.Pending and nav:Pending() > 0
+            callback(nil, pending and "ground_load_pending" or "no_data")
         end
         return
     end
     local ax, ay = nav.HubSpot(continent, a, a.x, a.y)
     local bx, by = nav.HubSpot(continent, b, b.x, b.y)
-    local opts = nav:QueryOpts(ctx)
+    local variant = continent.rough and continent.rough[rough]
+    local effective = rough == 0 and 0 or variant and rough or 0
+    stats.effectiveRough = effective
+    stats.terrain = rough ~= 0 and variant == false and "variant_unavailable" or "ready"
     opts.z, opts.zb = Ground.Height(a.c), section.height
     section.startHeight = opts.z
     local key = table.concat({ a.c, ax, ay, bx, by, b.x, b.y, section.path[#section.path].mapID,
         tostring(opts.z), tostring(opts.zb),
         tostring(opts.level), tostring(opts.faction), opts.mode, tostring(opts.drops.tier),
-        tostring(addon.World.generation), section.routeMaps, table.concat(section.maps, ",") }, "|")
-    if cached and cached.key == key and cached.nav == nav then return callback(CopyPoints(cached.points)) end
+        tostring(rough), tostring(effective), tostring(addon.World.generation), section.routeMaps,
+        table.concat(section.maps, ",") }, "|")
+    if cached and cached.key == key and cached.nav == nav and cached.variant == variant then
+        stats.cacheHits = stats.cacheHits + 1
+        return callback(CopyPoints(cached.points))
+    end
     Schedule(job, function()
+        if job.drawCurrent and not job.drawCurrent() then return nil, "ground_obsolete" end
+        stats.draws = stats.draws + 1
         local result = nav:Route(continent, { ax, ay }, { bx, by }, opts)
         if job.cancelled then return end
         return Convert(addon, nav, section, result)
     end, function(points, reason)
         if points then
-            cached = { key = key, nav = nav, points = points }
+            cached = { key = key, nav = nav, variant = variant, points = points }
             points = CopyPoints(points)
         end
         callback(points, reason)
     end, "line")
+end
+
+function Ground.GetDiagnostics()
+    return string.format(
+        "terrain=%s continent=%s requestedRough=%s effectiveRough=%s draws=%d cacheHits=%d priceWaits=%d loadWaits=%d",
+        tostring(stats.terrain), tostring(stats.continent), tostring(stats.requestedRough),
+        tostring(stats.effectiveRough),
+        stats.draws, stats.cacheHits, stats.priceWaits, stats.loadWaits)
 end
 
 -- ============================================================

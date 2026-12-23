@@ -4,6 +4,7 @@
 local function expect(value, message)
     if not value then error(message or "expectation failed", 2) end
 end
+local replaceMethod = dofile("tests/replace_method.lua")
 
 _G.AzerothWaypointNS = {
     CanExecuteRouteEquipmentItem = function(itemID) return tonumber(itemID) ~= 999 end,
@@ -124,7 +125,7 @@ assert(loadfile("bridge/routing/walking_presentation.lua"))()
 assert(loadfile("bridge/routing/backends/mapzeroth_ground.lua"))()
 assert(loadfile("bridge/routing/backends/mapzeroth.lua"))()
 local plannerFixture = assert(loadfile("tests/planner_attempt_fixture.lua"))().Install(AzerothWaypointNS
-.RoutingBackend_Mapzeroth)
+    .RoutingBackend_Mapzeroth)
 local backend = _G.AzerothWaypointNS.RoutingBackend_Mapzeroth
 local nativePlanner
 for index = 1, 32 do
@@ -177,7 +178,7 @@ do
         { from = "B", to = "C", method = "taxi" },
     }
     MapzerothAddon.Edges = edges
-    MapzerothAddon.GetPlayerContext = function()
+    replaceMethod(MapzerothAddon, "GetPlayerContext", function()
         local ctx = savedContext()
         ctx.money = money
         ctx.flightNodeFound = function(id)
@@ -194,7 +195,7 @@ do
             return id == "A" and fareA or 1
         end
         return ctx
-    end
+    end)
     local function snapshot()
         local valid, state = private.SnapshotState()
         assert(valid)
@@ -223,11 +224,11 @@ do
     MapzerothAddon.Edges, MapzerothAddon.GetPlayerContext = savedEdges, savedContext
 end
 local livingContext = MapzerothAddon.GetPlayerContext
-MapzerothAddon.GetPlayerContext = function()
+replaceMethod(MapzerothAddon, "GetPlayerContext", function()
     local ctx = livingContext()
     ctx.ghost, ctx.ghostSpeed = true, 8.2
     return ctx
-end
+end)
 local ghostOK, ghostSnapshot = private.SnapshotState("released")
 expect(ghostOK and ghostSnapshot ~= snapshotA, "Ghost travel was treated like living travel")
 MapzerothAddon.GetPlayerContext = livingContext
@@ -302,7 +303,16 @@ do
     local equipStep = { method = "equip", fromID = "A", nodeID = "A", source = source }
     local teleport = { method = "teleport", fromID = "A", nodeID = "B", source = source }
     local steps = { equipStep, teleport }
-    local function PlanEquipFixture() return true, { start = nodes.A, destination = nodes.B, steps = steps } end
+    local function PlanEquipFixture()
+        return true, {
+            start = nodes.A,
+            destination = nodes.B,
+            steps = steps,
+            runtime = MapzerothAddon,
+            worldGeneration = MapzerothAddon.World.generation,
+            clickTravelState = ""
+        }
+    end
     private.PlanRoute = PlanEquipFixture
     local calls = 0
     NS.ReadTravelCooldownDeadline = function(kind, id)
@@ -311,9 +321,11 @@ do
         return 130
     end
     local equipped, savedItemAPI = false, C_Item
-    _G.C_Item = { IsEquippedItem = function(id)
-        assert(id == 32757); return equipped
-    end }
+    _G.C_Item = {
+        IsEquippedItem = function(id)
+            assert(id == 32757); return equipped
+        end
+    }
     backend.PlanRoute(record, 9, 0.2, 0.3, "Use teleport item")
     local use = assert(accepted.legs[2].specialAction)
     assert(not accepted.legs[1].specialAction.readCooldownEnd and not use.readyAt and calls == 0)
@@ -337,6 +349,9 @@ NS.RouteSpecials.EnsureMageTowerEntryBeforeWizardsSanctumLeg = function(legs, so
 end
 private.PlanRoute = function(_target)
     return true, {
+        runtime = MapzerothAddon,
+        worldGeneration = MapzerothAddon.World.generation,
+        clickTravelState = "",
         start = nodes.A,
         destination = nodes.STORMWIND_PORTAL_ROOM_LOWER,
         stateFingerprint = "sanctum",
@@ -439,5 +454,13 @@ expect(final.mapID == 999 and final.x == 0.7 and final.y == 0.8 and final.routeT
 
 print("mapzeroth_backend_test: ok")
 
-return { backend = backend, private = private, nodes = nodes, setSteps = function(steps) fixtureSteps = steps end, setCombat = function(
-    value) inCombat = value end }
+return {
+    backend = backend,
+    private = private,
+    nodes = nodes,
+    setSteps = function(steps) fixtureSteps = steps end,
+    setCombat = function(
+        value)
+        inCombat = value
+    end
+}

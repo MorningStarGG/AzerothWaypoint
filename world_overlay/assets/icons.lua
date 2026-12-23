@@ -128,6 +128,8 @@ CFG.ICON_SPECS                   = {
     portal                      = { atlas = "MagePortalAlliance", tint = { r = 0.812, g = 0.884, b = 0.873, a = 1 }, iconOffsetY = 2, iconSize = 28 },
     travel                      = { atlas = "poi-traveldirections-arrow2", tint = { r = 1, g = 1, b = 1, a = 1 }, iconOffsetY = -1, iconSize = 28 },
     ride                        = { texture = "Interface\\Icons\\Ability_Mount_RidingHorse", tint = DEFAULT_TINT, iconSize = 28, recolor = false },
+    swim                        = { texture = "Interface\\Icons\\Ability_Druid_AquaticForm", tint = DEFAULT_TINT, iconSize = 28, recolor = false },
+    sleigh                      = { texture = "Interface\\Icons\\Achievement_WorldEvent_Christmas", tint = DEFAULT_TINT, iconSize = 28, recolor = false },
     guide                       = { atlas = "LevelUp-Icon-Book", tint = DEFAULT_TINT, iconOffsetY = 1, iconSize = 24 },
     -- Guide logos: overlay size, tint and placement are configured here.
     zygor_guide                 = { texture = NS.GetZygorAssetPath("Skins\\addon-icon.tga"), tint = { r = 0.996, g = 0.38, b = 0, a = 1 }, iconOffsetY = 1, iconSize = 24 },

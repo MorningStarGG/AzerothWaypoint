@@ -23,7 +23,8 @@ end
 
 function Display.Resolve(record, leg, guideSnapshot)
     local description = leg and leg.walkingDescription
-    if not description or leg.routeLegKind == "destination" then return end
+    local destination = leg and leg.routeLegKind == "destination"
+    if not description or destination and description.mode ~= "swim" then return end
     local common = NS.Internal.GuidePresentation
     local target = record.target or record
     local identity = record.identity or record.meta and record.meta.identity
@@ -49,6 +50,7 @@ function Display.Resolve(record, leg, guideSnapshot)
     local action = context.destinationAction or quest and quest.action
     local step = target.guideStepIdentity
     if old and old.mode == description.mode and old.instruction == description.instruction and old.final == final
+        and old.destination == destination
         and old.name == name and old.purpose == purpose
         and old.action == action and old.step == step and old.approach == leg.guideApproach
         and old.mounted == description.mounted then
@@ -58,7 +60,9 @@ function Display.Resolve(record, leg, guideSnapshot)
     if not title then
         local prefix = leg.guideApproach and "Follow the approach" or description.mode == "road" and "Follow the road" or
             description.mode == "crossing" and "Follow the crossing" or "Follow the path"
-        if description.mounted and name then
+        if description.mode == "swim" then
+            title = name and "Swim toward " .. name or "Swim along the path"
+        elseif description.mounted and name then
             title = "Ride to " .. name
         elseif description.mounted then
             title = description.mode == "road" and "Ride along the road" or "Ride along the path"
@@ -72,11 +76,18 @@ function Display.Resolve(record, leg, guideSnapshot)
     end
     local subtext = purpose
     if common.SameText(title, purpose) or common.SameText(name, purpose) then subtext = nil end
+    -- Keep a final quest/corpse/destination title and icon, with the swimming
+    -- instruction underneath it until the player reaches that destination.
+    if destination then
+        subtext, title = name and "Swim to " .. name or "Swim to the destination", nil
+        if description.instruction then subtext = description.instruction end
+    end
     local value = { title = title, subtext = subtext }
     leg._walkingDisplay = {
         mode = description.mode,
         instruction = description.instruction,
         final = final,
+        destination = destination,
         name = name,
         purpose = purpose,
         action = action,

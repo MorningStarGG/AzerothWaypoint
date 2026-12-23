@@ -123,6 +123,29 @@ for _, setting in ipairs({ { "avoidTram", true }, { "cooldownSaving", 240 } }) d
     assert(record._routeBackendStateFingerprint ~= before, setting[1])
 end
 
+-- Offroading invalidates even when the graph-only fixture leaves geometry
+-- unchanged. Native SetWalkMode updates two saved options in one operation.
+if addon.Options:Get("groundRough") then
+    local beforeRough = record._routeBackendStateFingerprint
+    addon.Options:Set("groundRough", "little")
+    f.drain(0); f.drain(.36)
+    assert(record._routeBackendStateFingerprint ~= beforeRough, "Offroading did not refresh the route")
+end
+if addon.Options.SetWalkMode then
+    local original, modePlans = addon.Journey.PlanEntry, 0
+    replaceMethod(addon.Journey, "PlanEntry", function(...)
+        modePlans = modePlans + 1
+        return original(...)
+    end)
+    for _, mode in ipairs({ "fastest", "safest", "auto" }) do
+        local beforeMode, beforePlans = record._routeBackendStateFingerprint, modePlans
+        addon.Options:SetWalkMode(mode)
+        f.drain(0); f.drain(.36)
+        assert(record._routeBackendStateFingerprint ~= beforeMode and modePlans == beforePlans + 1)
+    end
+    addon.Journey.PlanEntry = original
+end
+
 local from = { id = "player", mapID = 1, x = .35, y = .25 }
 addon.GetPlayerStart = function() return from end
 

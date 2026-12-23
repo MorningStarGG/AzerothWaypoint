@@ -15,8 +15,14 @@ local function InstallMaps(forever)
             }
         })
     else
-        -- Both Retail landmarks are on the same map.
-        zones = { [84] = { top = 0, bottom = 1000, left = 0, right = 1000, c = 0 } }
+        -- Retail graph tests only require consistent map rectangles. Keep
+        -- the sleigh cities far enough from Hillsbrad to prefer the ride.
+        zones = {
+            [84] = { top = 0, bottom = 1000, left = 0, right = 1000, c = 0 },
+            [87] = { top = 3000, bottom = 4000, left = 0, right = 1000, c = 0 },
+            [25] = { top = 8000, bottom = 10000, left = 0, right = 2000, c = 0 },
+            [85] = { top = 0, bottom = 1000, left = 0, right = 1000, c = 1 },
+        }
     end
     CreateVector2D = Vector
     C_Map = {
@@ -90,7 +96,9 @@ local function Run(client, toc)
     InstallMaps(forever)
     local nav = addon.NavGround
     assert((nav ~= nil) == forever)
-    local plans, draws, last = 0, 0, nil
+    local plans, draws = 0, 0
+    ---@type table?
+    local last
     local nativePlan = addon.Journey.PlanEntry
     addon.Journey.PlanEntry = function(self, ...)
         plans = plans + 1
@@ -115,7 +123,7 @@ local function Run(client, toc)
     addon.GetPlayerContext = function() return ctx end
     dofile("bridge/routing/backends/mapzeroth_ground.lua")
     dofile("bridge/routing/backends/mapzeroth.lua")
-    local function Trip(a, b, warm)
+    local function Plan(a, b)
         local from, to = assert(addon.World:GetNode(a)), assert(addon.World:GetNode(b))
         f.map = from.mapID
         C_Map.GetBestMapForUnit = function() return from.mapID end
@@ -130,6 +138,10 @@ local function Run(client, toc)
             f.drain(0)
         end
         assert(record.backend == "mapzeroth" and not record._coreRoutePending and plans == before + 1)
+        return record, from, to, queries
+    end
+    local function Trip(a, b, warm)
+        local record, from, to, queries = Plan(a, b)
         local legs = record.legs
         assert(legs[#legs].title == "Report" and legs[#legs].routeLegKind == "destination")
         if not nav then return end
@@ -140,7 +152,8 @@ local function Run(client, toc)
             assert(gate.transportDestination.mapID == to.mapID and legs[#legs].mapzerothGround)
             return
         end
-        assert(last.status == "ok" and #legs >= #last.points - 1 and #legs > 2)
+        local result = assert(last)
+        assert(result.status == "ok" and #legs >= #result.points - 1 and #legs > 2)
         local jumps = 0
         for _, leg in ipairs(legs) do
             local w = assert(leg.walking)
@@ -150,22 +163,70 @@ local function Run(client, toc)
                 assert(w.required and w.from.required and w.from.departure == w.to.transition)
             end
         end
-        assert(jumps == #last.jumps)
+        assert(jumps == #result.jumps)
+    end
+    local function ClickTrip(a, b, travelType)
+        local record, from, to = Plan(a, b)
+        local progress = f.NS.Internal.RouteProgress
+        progress.EnsureLeg(record)
+        local leg = assert(record.currentLeg)
+        assert(leg.kind == "portal" and leg.routeTravelType == travelType and not leg.taxi and not leg.specialAction)
+        assert(leg.mapID == from.mapID and leg.x == from.x and leg.y == from.y)
+        assert(leg.transportDestination.mapID == to.mapID and leg.transportDestination.x == to.x
+            and leg.transportDestination.y == to.y)
+        local distance, at = f.NS.GetPlayerWaypointDistance, from
+        f.NS.GetPlayerWaypointDistance = function(map, x, y)
+            return map == at.mapID and x == at.x and y == at.y and 0 or 1000
+        end
+        assert(not progress.PollLeg(record, "manual", "ground", from.mapID, from.x, from.y))
+        at, f.map = to, to.mapID
+        assert(progress.PollLeg(record, "manual", "ground", to.mapID, to.x, to.y))
+        assert(record.currentLegIndex == 2 and record.currentLeg ~= leg)
+        f.NS.GetPlayerWaypointDistance = distance
     end
     if forever then
         Trip("DOCK_VALANAAR", "DOCK_ZEPHRAS_ALLIANCE")
         Trip("TAXI_2", "TAXI_4")
         Trip("TAXI_22", "TAXI_23")
-        assert(last.lifts > 0 and last.drops > 0)
+        local result = assert(last)
+        assert(result.lifts > 0 and result.drops > 0)
         Trip("TAXI_22", "TAXI_23", true)
         Trip("DOCK_RUTTHERAN", "PORTAL_DARNASSUS_RUTTHERAN")
         -- The same walk as a ghost must use its own drop and speed rules.
         ctx.ghost, ctx.ghostSpeed = true, 8.2
         Trip("TAXI_22", "TAXI_23")
-        assert(loads == 3)
+        -- 2.1.0 loads a base and a Some offroading pack per continent.
+        assert(loads == (nav:QueryOpts(ctx).rough == 1 and 6 or 3))
+        ctx.ghost, ctx.ghostSpeed = false, nil
+        if nav:QueryOpts(ctx).rough ~= nil then
+            addon.Options:Set("groundRough", "little")
+            Trip("TAXI_22", "TAXI_23")
+            Trip("TAXI_22", "TAXI_23", true)
+            assert(loads == 9)
+            addon.Options:Set("groundRough", "some")
+        end
+        if addon.World:GetNode("ROWBOAT_THANDOL") then
+            ctx.questInLog = function(id) return id == 79242 end
+            ClickTrip("ROWBOAT_THANDOL", "ROWBOAT_ILLARI", "ship")
+            ctx.questInLog = No
+            ClickTrip("ROWBOAT_ILLARI", "ROWBOAT_THANDOL", "ship")
+            local record = Plan("ROWBOAT_THANDOL", "ROWBOAT_ILLARI")
+            local swimming = false
+            for _, leg in ipairs(record.legs) do
+                assert(leg.kind ~= "portal", "Outbound rowboat offered without its quest")
+                if leg.routeTravelType == "swim" then swimming = true end
+            end
+            assert(swimming, "Native swimming alternative lost its presentation")
+        end
     else
         Trip("STORMWIND_HARBOR", "STORMWIND_MAGE_TOWER_ENTRANCE")
         assert(loads == 0 and draws == 0)
+        if addon.World:GetNode("WINTER_VEIL_SLEIGH_IRONFORGE") then
+            ctx.holidayActive = function(holiday) return holiday == "feast_of_winters_veil" end
+            ClickTrip("WINTER_VEIL_SLEIGH_IRONFORGE", "WINTER_VEIL_SLEIGH_HILLSBRAD", "sleigh")
+            ctx.faction, ctx.race = "Horde", "Orc"
+            ClickTrip("WINTER_VEIL_SLEIGH_ORGRIMMAR", "WINTER_VEIL_SLEIGH_HILLSBRAD", "sleigh")
+        end
     end
     print(client, "Mapzeroth plans", plans, "ground loads", loads, "draws", draws)
 end

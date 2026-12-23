@@ -627,11 +627,11 @@ local function IsCarrierRouteLeg(contentSnapshot)
     return type(contentSnapshot) == "table" and contentSnapshot.routeLegKind == "carrier"
 end
 
-local vehicleIconSpecs = {}
+local travelIconSpecs = {}
 local function ResolveTravelIconSpec(travelType)
     travelType = NS.NormalizeTravelType(travelType)
     if NS.IsVehicleTravelType(travelType) then
-        local spec = vehicleIconSpecs[travelType]
+        local spec = travelIconSpecs[travelType]
         if spec == nil then
             spec = ICON_SPECS[travelType]
             local ok, info = false, nil
@@ -639,7 +639,7 @@ local function ResolveTravelIconSpec(travelType)
                 ok, info = pcall(C_Texture.GetAtlasInfo, spec.atlas)
             end
             spec = ok and info and spec or ICON_SPECS.travel
-            vehicleIconSpecs[travelType] = spec
+            travelIconSpecs[travelType] = spec
         end
         return spec
     end
@@ -672,6 +672,23 @@ local function ResolveTravelIconSpec(travelType)
     end
     if travelType == "ride" then
         return ICON_SPECS.ride
+    end
+    if travelType == "swim" or travelType == "sleigh" then
+        local spec = travelIconSpecs[travelType]
+        if not spec then
+            spec = ICON_SPECS[travelType]
+            local fileID = rawget(_G, "GetFileIDFromPath")
+            if spec and type(fileID) == "function" then
+                local ok, id = pcall(fileID, spec.texture)
+                if not ok or type(id) ~= "number" or id <= 0 then
+                    ok, id = pcall(fileID, spec.texture .. ".blp")
+                end
+                if not ok or type(id) ~= "number" or id <= 0 then spec = nil end
+            end
+            spec = spec or ICON_SPECS.travel
+            travelIconSpecs[travelType] = spec
+        end
+        return spec
     end
     return nil
 end

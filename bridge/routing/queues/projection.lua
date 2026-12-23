@@ -148,7 +148,7 @@ function Queue.BuildProjectionEntry(queue, leg, index, record, entryType, projec
     if quest then title = quest.title or title end
     local walking = leg and leg.walkingDescription and NS.Internal.RouteWalkingPresentation.Resolve(record, leg,
         projectionContext and projectionContext.finalSnapshot)
-    if walking then title = walking.title end
+    if walking and walking.title then title = walking.title end
     local entry = {
         key = Queue.BuildProjectionEntryKey(queue, index, leg and leg.mapID, leg and leg.x, leg and leg.y, entryType),
         mapID = leg and leg.mapID,
@@ -186,6 +186,10 @@ function Queue.BuildProjectionEntry(queue, leg, index, record, entryType, projec
         entry.guideProvider = entry.guideProvider or Queue.TrimString(queue and queue.provider)
     end
 
+    if walking and not walking.title then
+        entry.movementInstruction = walking.subtext
+        entry.subtext = walking.subtext
+    end
     return entry
 end
 

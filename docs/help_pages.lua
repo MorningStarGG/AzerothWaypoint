@@ -179,7 +179,7 @@ NS.HELP_PAGES = {
             Heading("Walking routes"),
             Capture("WalkingRoute", 630, 437, "Example of a ground route with several walking points."),
             Text({
-                "On Forever, Mapzeroth can follow terrain-aware routes around obstacles and along city streets. Choose Safest for roads or Fastest for a quicker route across open ground. Polestar and QuestieRouter can also provide terrain paths. Configure walking preferences in the planner itself.",
+                "On Forever, Mapzeroth can follow terrain-aware walking and swimming routes around obstacles and along city streets. Polestar and QuestieRouter can also provide terrain paths. Configure walking preferences in the planner itself.",
                 "",
                 "The arrow points to the next walking point, not necessarily the final destination. Named walking instructions can include the destination and quest purpose. AWP can advance past ordinary corners and recalculate a missed approach, required crossings and stops are kept.",
                 "Missing map or terrain coverage keeps ordinary guidance. A route may not know the exact floor or final approach.",
