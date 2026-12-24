@@ -50,6 +50,8 @@ From the addon directory, run `python tests/run.py --suite standalone` with Pyth
 
 `rxp_release_test.lua` exercises RXP 4.11.46's installed reward helper and AWP's restricted-value handling, rejected guide loads, and reward ownership. The RXP loop fixture also measures allocation and scheduling on 10,000 unchanged native waypoint observations per client.
 
+`wowpro_release_test.lua` runs installed WoW-Pro 2026.12.24.A methods on Retail and Forever. It checks list selection, delayed loads, duplicate quest titles, flight landing, same-index recompilation, dependent skips and unchanged updates. In game, reload a guide with a Viewer action open, change a prerequisite while confirming Skip, and switch guides during a flight. Verify that old actions and boarding offers expire, the revised skip list requires confirmation, and the native guide owns landing progress. Repeat with combat active to check protected controls after combat ends.
+
 `guide_quest_tooltip_test.lua` checks hover, controller focus, restricted values and row reuse. Load-order fixtures simulate Retail 12.1.7 and 12.2.0 and Forever 1.60.2 alongside the existing client cases. They do not verify compatibility in game.
 
 `apr_release_test.lua` and `apr_service_catalog_test.lua` use the APR 7.10 installation under Forever, which ships both sets of route and service data. The catalog test freezes the profiling clock and models one world to measure scheduled callbacks independently of CPU speed. Check actual frame time in game.

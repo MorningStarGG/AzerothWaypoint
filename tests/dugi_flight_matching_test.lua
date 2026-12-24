@@ -41,4 +41,17 @@ assert(TaxiWindow.ResolveRouteMatch(frame, assist) == nil, "Mismatched destinati
 leg.taxi.nodeID = 123
 match = TaxiWindow.ResolveRouteMatch(frame, assist)
 assert(match and match.confidence == "exact", "Existing exact-ID route matching regressed")
+local current = false
+record.authority, record.guideProvider, record.target = "guide", "wowpro", { authoredFlight = true }
+AzerothWaypointNS.GetGuideTargetProvider = function()
+    return { isFlightCurrent = function(target) return current and target == record.target end }
+end
+local stale, reason = TaxiWindow.ResolveRouteMatch(frame, assist)
+assert(not stale and reason == "stale_guide_flight", "A completed flight still matched its planned leg")
+current = true
+assert(TaxiWindow.ResolveRouteMatch(frame, assist))
+current, record.target.authoredFlight = false, nil
+assert(TaxiWindow.ResolveRouteMatch(frame, assist), "Incidental flight was blocked")
+record.authority, record.target.authoredFlight = "manual", true
+assert(TaxiWindow.ResolveRouteMatch(frame, assist), "Manual flight was blocked")
 print("Dugi taxi matching: projected destination, numeric node identity and ambiguous/mismatched rejection passed")

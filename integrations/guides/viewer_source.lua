@@ -41,7 +41,8 @@ function SourceViewer.Register(config)
         if reason == "choose_step" then
             local name = "AWP_GUIDE_STEP_" .. key:upper()
             StaticPopupDialogs[name] = StaticPopupDialogs[name] or {
-                text = "Reopen an earlier " .. definition.label .. " step (1-%d). Native quest progress is rechecked.",
+                text = "Reopen an earlier " .. definition.label .. " step (1-%d). Native quest progress is rechecked."
+                    .. (key == "wowpro" and " Dependent steps may still be skipped." or ""),
                 button1 = "Reopen Step",
                 button2 = CANCEL,
                 hasEditBox = true,
@@ -64,14 +65,23 @@ function SourceViewer.Register(config)
             local request = api.pendingSkip
             local name = "AWP_GUIDE_SKIP_" .. key:upper()
             StaticPopupDialogs[name] = StaticPopupDialogs[name] or {
-                text = "Skipping this step also skips these dependent steps:\n%s",
+                text = "Skip this step?\n%s",
                 button1 = "Skip Steps",
                 button2 = CANCEL,
                 timeout = 0,
                 whileDead = true,
                 hideOnEscape = true,
                 OnAccept = function(_, data)
-                    local called, accepted, message = pcall(api.ConfirmSkip, data)
+                    local called, accepted, message, preview = pcall(api.ConfirmSkip, data)
+                    if called and message == "confirm_skip" then
+                        local updated = api.pendingSkip
+                        C_Timer.After(0, function()
+                            if updated and api.pendingSkip == updated and api.IsCurrent(updated.guide, updated.step, updated.epoch) then
+                                NS.Internal.Dialogs.Show(name, preview, nil, updated)
+                            end
+                        end)
+                        return
+                    end
                     if called then Report(accepted, message) else Report(false, "Native skip failed.") end
                 end,
             }
@@ -139,7 +149,7 @@ function SourceViewer.Register(config)
                 elseif not api.AddStepMenu then
                     if scope == "context" then
                         root:CreateButton("Make Active", function() Run("active", nil, snapshot) end):SetEnabled(not
-                        InCombatLockdown())
+                            InCombatLockdown())
                     end
                     for _, item in ipairs({ { "Route to Current Step", "route" },
                         { "Skip Current Step",     "skip" }, { "Recheck Progress", "reload" } }) do

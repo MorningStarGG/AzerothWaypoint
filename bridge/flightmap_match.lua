@@ -394,6 +394,16 @@ function TaxiWindow.ResolveRouteMatch(frame, assist)
     if pending and pending ~= record or record and (record._coreRoutePending or record._corePlanning) then
         return nil, "planning_pending"
     end
+    -- A planner's taxi leg may outlive the authored flight between native
+    -- completion and the next guide refresh. Check it before either match path.
+    if record and record.authority == "guide" and record.target and record.target.authoredFlight
+        and NS.GetGuideTargetProvider then
+        local provider = NS.GetGuideTargetProvider(record.guideProvider)
+        if provider and provider.isFlightCurrent then
+            local ok, current = pcall(provider.isFlightCurrent, record.target)
+            if not ok or current ~= true then return nil, "stale_guide_flight" end
+        end
+    end
     local window = TaxiWindow.GetSnapshot(frame)
     if not window then return nil, "map_hidden" end
     local reachable, reachableByID = window.reachable, window.reachableByID

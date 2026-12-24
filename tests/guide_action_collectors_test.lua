@@ -295,6 +295,8 @@ local wow = {
 }
 _G.WoWProDB = { char = { currentguide = "w" } }
 NS.Internal.WoWProProvider = API(wow, { state = "ready", id = "w", current = 5 })
+local wowRevision = 1
+NS.Internal.WoWProProvider.GetStepIdentity = function(index) return wowRevision .. ":" .. index end
 assert(loadfile("integrations/guides/wowpro/actions.lua"))()
 model = A.providers.wowpro.collect()
 assert(model.actions[1].kind == "item" and model.actions[1].payload == 42)
@@ -305,6 +307,12 @@ assert(model.actions[4].native == wTarget and model.actions[4].icon == 456,
     "WoWPro lost the visible artwork of the target overlay")
 assert(model.actions[5].native == wJumpArt and model.actions[5].icon == 457,
     "WoWPro guide jump skipped the visible callback")
+assert(A.IsCurrent("wowpro", model.actions[4]))
+wow.rows[4].index = 9
+assert(not A.IsCurrent("wowpro", model.actions[4]), "Recycled sticky target survived a row change")
+wow.rows[4].index = 8
+wowRevision = 2
+assert(not A.IsCurrent("wowpro", model.actions[1]), "Recompiled step retained its old item action")
 local pItem = Button({ type = "item", item = "item:42" })
 local pTarget = Button({ type = "macro", macrotext = "/native mixed targets" })
 local pRow = Button({ type = "macro", macrotext = "/native row targeting" }); pRow.applied, pRow.kind = "Mob", "mob"

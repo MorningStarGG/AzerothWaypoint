@@ -295,6 +295,13 @@ wow.Schedule("restore_step"); f.Flush()
 s = wow.GetSnapshot()
 local ok, reason = wow.RunAction("previous", s.id, s.current, nil, s.epoch)
 assert(ok and unskipped == 1, "Missing quest acceptance was not recovered")
+WoWPro.QID[1], WoWPro.QID[3] = "123&456", "123&456"
+unskipped = nil
+assert(wow.RunAction("previous", s.id, s.current, nil, s.epoch) and unskipped == 1)
+WoWPro.action[2], WoWPro.QID[2] = "A", "456"
+ok, reason = wow.RunAction("previous", s.id, s.current, nil, s.epoch)
+assert(not ok and reason == "choose_step", "Back guessed between two possible acceptances")
+WoWPro.action[2], WoWPro.QID[2], WoWPro.QID[1] = "R", nil, "123"
 WoWPro.QID[3] = nil
 ok, reason = wow.RunAction("previous", s.id, s.current, nil, s.epoch)
 assert(not ok and reason == "choose_step", "Ambiguous Back guessed an earlier step")
@@ -338,6 +345,7 @@ WoWPro.UserCollapsed = false
 WoWPro.CreateGuideList = function()
     WoWPro.GuideList = {
         scrollBox = {
+            guides = { { GID = "g" } },
             SelectListItem = function(_, index)
                 assert(index == 1)
                 WoWProDB.char.currentguide = "g"
@@ -348,6 +356,14 @@ WoWPro.CreateGuideList = function()
     }
 end
 WoWPro.CreateGuideList()
+WoWPro.BuildGuideInMenuList = function()
+    WoWPro.GuideMenuList = { {
+        menuList = {
+            { func = function() WoWPro:LoadGuide("missing") end },
+            { func = function() WoWPro:LoadGuide("g") end },
+        }
+    } }
+end
 registered.wowpro.installHooks()
 registered.wowpro.installHooks()
 assert(hooks.SelectListItem == 1, "Repeated attachment duplicates selector observers")
@@ -361,6 +377,13 @@ selected = nil
 WoWPro.CreateGuideList()
 assert(hooks.SelectListItem == 2, "Recreated selector did not acquire its observer")
 assert(WoWPro.GuideList.scrollBox:SelectListItem(1) == "native_selection" and selected == "wowpro")
+selected = nil
+WoWPro.BuildGuideInMenuList()
+local choices = WoWPro.GuideMenuList[1].menuList
+choices[1].func(); f.Flush()
+assert(not selected, "Invalid dropdown choice took navigation")
+choices[2].func(); f.Flush()
+assert(selected == "wowpro", "Valid dropdown re-selection was ignored")
 selected = nil
 f.combat = true; toggleIndex = nil
 assert(not wow.RunAction("chooser") and toggleIndex == nil, "Selector opened in combat")

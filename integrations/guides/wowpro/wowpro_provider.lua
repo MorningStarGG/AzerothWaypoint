@@ -12,7 +12,7 @@ local Presentation = NS.Internal.WoWProPresentation
 local R = NS.Internal.GuideSourceRuntime
 local P = NS.Internal.GuidePresentation
 local explicitOwner, pointState, publishingGuide, publishingIndex
-local pointRevision = 0
+local pointRevision, compilation = 0, 0
 local playerSteps = {}
 local waypointOwners = setmetatable({}, { __mode = "k" })
 
@@ -65,6 +65,27 @@ local function GetCurrentStepIndex(WoWPro)
     return tonumber(WoWPro.ActiveStep)
 end
 
+local function SourceLine(w, index)
+    return w.restrictionSource and w.restrictionSource[index] or index
+end
+
+local function StepIdentity(w, id, index)
+    return id .. "\031" .. compilation .. "\031" .. index .. "\031" .. SourceLine(w, index)
+end
+
+local function StepFinished(id, index)
+    local saved = rawget(_G, "WoWProCharDB")
+    local progress = saved and saved.Guide and saved.Guide[id]
+    return progress and (progress.completion and progress.completion[index]
+        or progress.skipped and progress.skipped[index])
+end
+
+local function FlightEligible(w, id, index)
+    return IsGuideLoaded(w) and w.GuideUpdated ~= false and w.action[index] == "F"
+        and GetCurrentStepIndex(w) == index and (not w.ActiveStepIndex or w.ActiveStepIndex() == index)
+        and not StepFinished(id, index)
+end
+
 local function ParseFirstCoordPair(coords)
     coords = TrimText(coords)
     if not coords or coords == "PLAYER" then
@@ -109,11 +130,11 @@ end
 
 local function GetPoints(w, guideID, index, mapID)
     local coords = w.map and w.map[index]
-    if pointState and pointState.guide == guideID and pointState.index == index and pointState.coords == coords and pointState.mapID == mapID then
-        return
-            pointState
+    local identity = StepIdentity(w, guideID, index)
+    if pointState and pointState.identity == identity and pointState.coords == coords and pointState.mapID == mapID then
+        return pointState
     end
-    pointState = { guide = guideID, index = index, coords = coords, mapID = mapID, points = {} }
+    pointState = { identity = identity, coords = coords, mapID = mapID, points = {} }
     if type(coords) == "string" and not playerSteps[index] and coords ~= "PLAYER" then
         for pair in coords:gmatch("[^;]+") do
             local x, y = ParseFirstCoordPair(pair)
@@ -124,6 +145,7 @@ local function GetPoints(w, guideID, index, mapID)
 end
 
 local function ExtractNativeTarget(WoWPro, guideID, stepIndex, presentation)
+    if WoWPro.action[stepIndex] == "F" and not FlightEligible(WoWPro, guideID, stepIndex) then return nil, true end
     local coords = type(WoWPro.map) == "table" and WoWPro.map[stepIndex] or nil
     local x, y, mapID
     local zone = WoWPro.zone and WoWPro.zone[stepIndex]
@@ -180,7 +202,7 @@ local function ExtractNativeTarget(WoWPro, guideID, stepIndex, presentation)
         source = "wowpro.step#" .. tostring(stepIndex),
         kind = "guide_goal",
         guideProvider = PROVIDER,
-        guideStepIdentity = guideID .. "\031" .. stepIndex,
+        guideStepIdentity = StepIdentity(WoWPro, guideID, stepIndex),
         semanticKind = kind,
         semanticQuestID = questID,
         iconHintKind = kind,
@@ -240,7 +262,7 @@ local actionNames = {
 }
 local observation = R.CreateObservation()
 local destinationFields = { "action", "QID", "step", "note", "target", "questtext", "sobjective", "map", "zone",
-"waypcomplete" }
+    "waypcomplete" }
 local professionFields = { "prof", "craft", "mats", "item", "recipe", "spell", "note" }
 local missingMaterialNames, materialRevision = {}, 0
 
@@ -266,14 +288,22 @@ local function Changed()
     local profession = guideID and w.Guides[guideID].guidetype == "Profession"
     observation:Begin()
     observation:Push(guideID); observation:Push(w and w.GuideLoaded)
+    observation:Push(w and w.GuideUpdated)
     observation:Push(w and w.ActiveStep); observation:Push(w and w.stepcount)
     observation:Push(w and w.UserCollapsed)
     observation:Push(w and w.GuideFrame and w.GuideFrame.IsVisible and w.GuideFrame:IsVisible())
     observation:Push(w and type(w.IsEnabled) == "function" and w:IsEnabled())
     observation:Push(pointRevision)
     if profession then observation:Push(materialRevision) end
-    local owner = guideID and (explicitOwner and explicitOwner.guide == guideID and explicitOwner.index or w.ActiveStep)
+    if explicitOwner and (not guideID or explicitOwner.identity ~= StepIdentity(w, guideID, explicitOwner.index)
+            or StepFinished(guideID, explicitOwner.index)) then
+        explicitOwner = nil
+    end
+    local owner = guideID and (explicitOwner and explicitOwner.index or w.ActiveStep)
     if guideID then
+        observation:Push(SourceLine(w, w.ActiveStep))
+        observation:Push(SourceLine(w, owner))
+        if w.action and w.action[owner] == "F" then observation:Push(FlightEligible(w, guideID, owner)) end
         observation:Push(progress and progress.completion and progress.completion[owner])
         observation:Push(progress and progress.skipped and progress.skipped[owner])
         for _, key in ipairs(destinationFields) do
@@ -283,6 +313,7 @@ local function Changed()
     end
     for _, row in ipairs(w and w.rows or {}) do
         observation:Push(row.index)
+        observation:Push(SourceLine(w, row.index))
         observation:Push(w.QID and w.QID[row.index])
         observation:Push(w.questtext and w.questtext[row.index])
         if profession and row.index ~= owner and (not row.IsShown or row:IsShown()) then
@@ -382,7 +413,10 @@ local function ReadSnapshot()
         or w.GuideFrame and w.GuideFrame.IsVisible and not w.GuideFrame:IsVisible()
     local s = {
         id = id,
-        state = state and "paused" or not IsGuideLoaded(w) and "loading" or "ready",
+        runKey = compilation,
+        sourceLine = SourceLine(w, index),
+        controlsSig = tostring(SourceLine(w, index)),
+        state = state and "paused" or (not IsGuideLoaded(w) or w.GuideUpdated == false) and "loading" or "ready",
         title = R.Call(w, "GetGuideName", id) or guide.name or guide.zone or id,
         current = index or 0,
         total = tonumber(w.stepcount) or 0,
@@ -400,7 +434,7 @@ local function ReadSnapshot()
     table.sort(indices)
     local main = { title = s.title, ownerStepIndex = index, rows = {} }
     s.steps[1] = main
-    local owner = explicitOwner and explicitOwner.guide == id and explicitOwner.index or index
+    local owner = explicitOwner and explicitOwner.index or index
     local questFacts = {}
     s.questFactIDs = questFacts
     local function ObserveRowQuestIDs(i)
@@ -469,8 +503,29 @@ local API = R.Create({
 })
 NS.Internal.WoWProProvider = API
 API.GetRuntime = GetWoWPro
+local function LiveSnapshot(w, s)
+    return w and s.state == "ready" and IsGuideLoaded(w) and w.GuideUpdated ~= false
+        and s.runKey == compilation and GetCurrentGuideID(w) == s.id and GetCurrentStepIndex(w) == s.current
+        and s.sourceLine == SourceLine(w, s.current)
+end
+
+function API.GetStepIdentity(index)
+    local w, s = GetWoWPro(), API.GetSnapshot()
+    if index and LiveSnapshot(w, s) then return StepIdentity(w, s.id, index) end
+end
+
+local function LiveFlight(target)
+    local w, s = GetWoWPro(), API.GetSnapshot()
+    return target ~= nil and LiveSnapshot(w, s) and s.target ~= nil and
+        s.target.guideStepIdentity == target.guideStepIdentity
+        and target.guideStepIdentity == StepIdentity(w, s.id, s.current) and FlightEligible(w, s.id, s.current)
+end
+
 local function ExtractTarget()
     local s = API.GetSnapshot()
+    if not LiveSnapshot(GetWoWPro(), s) or s.target and s.target.authoredFlight and not LiveFlight(s.target) then
+        return nil, true
+    end
     return s.target, s.state ~= "ready" or s.target == nil
 end
 
@@ -479,13 +534,16 @@ function API.ObserveTomTom(event, uid)
     for i = 1, 3 do if type(R.Scalar(uid[i])) ~= "number" then return end end
     local w = GetWoWPro()
     local id = w and GetCurrentGuideID(w)
-    local index = publishingIndex or explicitOwner and explicitOwner.guide == id and explicitOwner.index or
-        w and w.ActiveStep
+    local index = publishingIndex or explicitOwner and explicitOwner.index or w and w.ActiveStep
     if not id or not index then return end
+    local identity = StepIdentity(w, id, index)
     local owner = waypointOwners[uid]
-    if owner and (owner.guide ~= id or owner.index ~= index) then return end
+    if owner and owner ~= identity then
+        if event == "removed" then waypointOwners[uid] = nil end
+        return
+    end
     if event == "added" or event == "selected" then
-        if not owner then waypointOwners[uid] = { guide = id, index = index } end
+        waypointOwners[uid] = identity
     elseif event == "removed" then
         waypointOwners[uid] = nil
     end
@@ -511,6 +569,44 @@ function API.ObserveTomTom(event, uid)
     API.Schedule("WoWProWaypoint" .. event)
 end
 
+local function MissingAcceptance(w, index)
+    local kind = w.action[index]
+    if (kind ~= "C" and kind ~= "T" and kind ~= "t") or not C_QuestLog then return end
+    local raw = w.QID and w.QID[index]
+    local ids = Presentation.CollectQuestIDs(raw)
+    local missing = {}
+    for _, id in ipairs(ids) do
+        local ok, active = pcall(C_QuestLog.IsOnQuest, id)
+        local checked, done = pcall(C_QuestLog.IsQuestFlaggedCompleted, id)
+        if not ok or not checked then return end
+        active, done = R.Scalar(active), R.Scalar(done)
+        if active == false and done == false and not (w.QuestLog and w.QuestLog[id]) then
+            missing[id] = true
+        elseif type(raw) == "string" and raw:find("^", 1, true) then
+            return
+        end
+    end
+    if not next(missing) then return end
+    local match
+    for earlier = index - 1, 1, -1 do
+        if w.action[earlier] == "A" or w.action[earlier] == "a" then
+            for _, id in ipairs(Presentation.CollectQuestIDs(w.QID and w.QID[earlier])) do
+                if missing[id] then
+                    if match then return end
+                    match = earlier
+                    break
+                end
+            end
+        end
+    end
+    return match
+end
+
+local function RequestSkip(s, list)
+    API.pendingSkip = { guide = s.id, step = s.current, epoch = s.epoch, generation = s.generation, text = list }
+    return false, "confirm_skip", list == "" and "No dependent steps remain." or list
+end
+
 function API.RunAction(action, expectedGuide, expectedStep, requested, expectedEpoch)
     local w, s = GetWoWPro(), API.GetSnapshot()
     if not w or not IsLoaded() then return false, "provider_unavailable" end
@@ -534,12 +630,11 @@ function API.RunAction(action, expectedGuide, expectedStep, requested, expectedE
         if type(w.EasyMenu) ~= "function" or not w.DropdownMenu then return false end
         w.EasyMenu(w.DropdownMenu, nil, "cursor", 0, 0, "MENU"); return true
     end
-    if action == "active" or action == "route" then return API.Activate("WoWProViewerAction") end
-    if expectedGuide and (not API.IsCurrent(expectedGuide, expectedStep, expectedEpoch)
-            or GetCurrentGuideID(w) ~= expectedGuide or GetCurrentStepIndex(w) ~= expectedStep) then
-        return false, "stale"
-    end
     if s.state ~= "ready" then return false, "unavailable" end
+    if not LiveSnapshot(w, s) or expectedGuide and not API.IsCurrent(expectedGuide, expectedStep, expectedEpoch) then
+        return false, "The guide step changed. Open the controls again."
+    end
+    if action == "active" or action == "route" then return API.Activate("WoWProViewerAction") end
     local index = s.current
     if action == "waypoint" then
         if type(w.MapPoint) ~= "function" then return false, "waypoint_unavailable" end
@@ -558,19 +653,7 @@ function API.RunAction(action, expectedGuide, expectedStep, requested, expectedE
         w:RemoveMapPoint(); SlashCmdList.WOWPRO("load-guide"); API.Schedule("WoWProClosed"); return true
     end
     if action == "previous" then
-        local questID = w.QID and tonumber(w.QID[index])
-        local kind = w.action[index]
-        if questID and (kind == "C" or kind == "T" or kind == "t") and C_QuestLog then
-            local onQuest, completed = C_QuestLog.IsOnQuest(questID), C_QuestLog.IsQuestFlaggedCompleted(questID)
-            if R.Scalar(onQuest) == false and R.Scalar(completed) == false
-                and not (w.QuestLog and w.QuestLog[questID]) then
-                for earlier = index - 1, 1, -1 do
-                    if w.action[earlier] == "A" and tonumber(w.QID[earlier]) == questID then
-                        requested = earlier; break
-                    end
-                end
-            end
-        end
+        requested = requested or MissingAcceptance(w, index)
         if not requested then return false, "choose_step", index - 1 end
         action = "goto"
     end
@@ -580,14 +663,13 @@ function API.RunAction(action, expectedGuide, expectedStep, requested, expectedE
                 false, "invalid_step"
         end
         w.UnSkipStep(requested); API.Schedule("WoWProReopened"); return true,
-            "Earlier step reopened, WoWPro will recheck progress."
+            "Selected step reopened. Dependent steps may still be skipped."
     end
     if action == "skip" then
+        API.pendingSkip = nil
+        if w.action[index] == "D" then return false, "WoW-Pro cannot skip the final guide step." end
         local list = w.SkipStep(index, true)
-        if type(list) == "string" and list ~= "" then
-            API.pendingSkip = { guide = s.id, step = index, epoch = s.epoch, generation = s.generation, text = list }
-            return false, "confirm_skip", list
-        end
+        if type(list) == "string" and list ~= "" then return RequestSkip(s, list) end
         w.SkipStep(index, false)
     elseif action == "next" or action == "complete" then
         w.CompleteStep(index, "AWP manual completion", nil, "Manual")
@@ -602,14 +684,16 @@ end
 -- ============================================================
 
 function API.ConfirmSkip(request)
-    local w = GetWoWPro()
+    local w, s = GetWoWPro(), API.GetSnapshot()
     if InCombatLockdown() or not request or request ~= API.pendingSkip or not API.IsCurrent(request.guide, request.step, request.epoch)
-        or request.generation ~= API.GetSnapshot().generation
-        or not w or GetCurrentGuideID(w) ~= request.guide or GetCurrentStepIndex(w) ~= request.step then
-        return false, "stale"
+        or request.generation ~= s.generation or not LiveSnapshot(w, s) or w.action[request.step] == "D" then
+        return false, "The guide step changed. Open the controls again."
     end
     API.pendingSkip = nil
-    GetWoWPro().SkipStep(request.step, false); API.Schedule("WoWProSkipConfirmed"); return true
+    local list = w.SkipStep(request.step, true)
+    if not LiveSnapshot(w, s) then return false, "The guide step changed. Open the controls again." end
+    if (list or "") ~= request.text then return RequestSkip(s, list or "") end
+    w.SkipStep(request.step, false); API.Schedule("WoWProSkipConfirmed"); return true
 end
 
 local function GetActivationToken()
@@ -637,13 +721,50 @@ end
 
 local hooked = setmetatable({}, { __mode = "k" })
 local messageOwner = {}
+local pendingChoice, menuChoice
+
+local function NavigationRevision()
+    local search = NS.Internal.ServiceSearch
+    return search and search.Revision and search.Revision()
+end
+
+local function CheckChoice(s)
+    local choice = pendingChoice
+    if not choice then return end
+    local w = GetWoWPro()
+    if w ~= choice.runtime or GetCurrentGuideID(w) ~= choice.id or NavigationRevision() ~= choice.revision
+        or NS.GetActiveGuideProvider and NS.GetActiveGuideProvider() ~= choice.provider then
+        pendingChoice = nil
+    elseif LiveSnapshot(w, s) and s.id == choice.id then
+        pendingChoice = nil
+        API.Activate("WoWProNativeGuideChoice")
+    end
+end
+API.Subscribe(CheckChoice)
+
+local function SelectGuide(w, id)
+    if w ~= GetWoWPro() or not id or GetCurrentGuideID(w) ~= id then return end
+    pendingChoice = {
+        runtime = w,
+        id = id,
+        revision = NavigationRevision(),
+        provider = NS.GetActiveGuideProvider and NS.GetActiveGuideProvider()
+    }
+    CheckChoice(API.GetSnapshot())
+    if pendingChoice then API.Schedule("WoWProGuideChoicePending") end
+end
+
 local function HookGuideList(WoWPro)
     local list = WoWPro.GuideList and WoWPro.GuideList.scrollBox
     if not list or type(list.SelectListItem) ~= "function" then return end
     local names = hooked[list] or {}; hooked[list] = names
     if names.SelectListItem then return end
     names.SelectListItem = true
-    hooksecurefunc(list, "SelectListItem", function() API.Activate("WoWProNativeGuideChoice") end)
+    hooksecurefunc(list, "SelectListItem", function(self, index)
+        if self ~= list or not WoWPro.GuideList or WoWPro.GuideList.scrollBox ~= list then return end
+        local entry = self.guides and self.guides[index]
+        if entry then SelectGuide(WoWPro, entry.GID) end
+    end)
 end
 
 local function InstallHooks()
@@ -658,14 +779,25 @@ local function InstallHooks()
         end
     end
     local names = hooked[WoWPro] or {}; hooked[WoWPro] = names
-    for _, name in ipairs({ "UpdateGuideReal", "RowUpdate", "CompleteStep", "AutoCompleteQuestUpdate", "LoadGuide" }) do
+    for _, name in ipairs({ "UpdateGuideReal", "RowUpdate", "CompleteStep", "AutoCompleteQuestUpdate" }) do
         if type(WoWPro[name]) == "function" and not names[name] then
             names[name] = true; hooksecurefunc(WoWPro, name, scheduleFor("WoWPro" .. name))
         end
     end
+    if type(WoWPro.LoadGuide) == "function" and not names.LoadGuide then
+        names.LoadGuide = true
+        hooksecurefunc(WoWPro, "LoadGuide", function(self, id)
+            if self ~= WoWPro or self ~= GetWoWPro() then return end
+            pendingChoice = nil
+            if menuChoice then menuChoice.id = id end
+            API.Schedule("WoWProLoadGuide")
+        end)
+    end
     if type(WoWPro.RegisterMessage) == "function" and not names.messages then
         names.messages = true
         WoWPro.RegisterMessage(messageOwner, "WoWPro_PostLoadGuide", function()
+            compilation = compilation + 1
+            API.pendingSkip = nil
             playerSteps, explicitOwner, pointState = {}, nil, nil
             for index, coords in pairs(WoWPro.map or {}) do if coords == "PLAYER" then playerSteps[index] = true end end
             pointRevision = pointRevision + 1; API.Schedule("WoWProGuideCompiled")
@@ -674,7 +806,9 @@ local function InstallHooks()
     end
     if type(WoWPro.GuideTabFrame_RowOnClick) == "function" and not names.GuideTabFrame_RowOnClick then
         names.GuideTabFrame_RowOnClick = true
-        hooksecurefunc(WoWPro, "GuideTabFrame_RowOnClick", function() API.Activate("WoWProNativeGuideChoice") end)
+        hooksecurefunc(WoWPro, "GuideTabFrame_RowOnClick", function(row)
+            if row then SelectGuide(WoWPro, row.GID) end
+        end)
     end
     if type(WoWPro.CreateGuideList) == "function" and not names.CreateGuideList then
         names.CreateGuideList = true
@@ -693,7 +827,13 @@ local function InstallHooks()
                     if type(entry.func) == "function" then
                         local original = entry.func
                         item.func = function(...)
-                            original(...); API.Activate("WoWProNativeGuideChoice")
+                            local previous, choice = menuChoice, {}
+                            menuChoice = choice
+                            local ok, result = pcall(original, ...)
+                            menuChoice = previous
+                            if not ok then error(result, 0) end
+                            SelectGuide(WoWPro, choice.id)
+                            return result
                         end
                     end
                 end
@@ -711,8 +851,11 @@ local function InstallHooks()
             local id = GetCurrentGuideID(self)
             local index = row and self.rows and self.rows[row] and self.rows[row].index or self.ActiveStep
             if self.map and self.map[index] == "PLAYER" then playerSteps[index] = true end
-            if row and index then explicitOwner = { guide = id, index = index } end
-            if explicitOwner and (explicitOwner.guide ~= id or not row and index ~= API.GetSnapshot().current) then explicitOwner = nil end
+            if row and id and index then explicitOwner = { identity = StepIdentity(self, id, index), index = index } end
+            if explicitOwner and (not id or explicitOwner.identity ~= StepIdentity(self, id, explicitOwner.index)
+                    or not row and index ~= API.GetSnapshot().current) then
+                explicitOwner = nil
+            end
             local previousGuide, previousIndex = publishingGuide, publishingIndex
             publishingGuide, publishingIndex = id, index
             local ok, result = pcall(original, self, row, ...)
@@ -833,21 +976,15 @@ NS.RegisterGuideTargetProvider(PROVIDER, {
     isLoaded = IsLoaded,
     getVisibilityState = GetVisibilityState,
     getActivationToken = GetActivationToken,
+    isFlightCurrent = LiveFlight,
     getFlightInstruction = function(target)
         local w, s = GetWoWPro(), API.GetSnapshot()
-        if not w or s.state ~= "ready" or not s.target or s.target.guideStepIdentity ~= target.guideStepIdentity then return end
-        local i = GetCurrentStepIndex(w)
-        if w.ActiveStepIndex and w.ActiveStepIndex() ~= i then return end
-        local guide = GetCurrentGuideID(w)
-        if not guide or s.id ~= guide or i ~= s.current or w.action[i] ~= "F"
-            or target.guideStepIdentity ~= guide .. "\031" .. i then
-            return
-        end
-        local name = w.step[i]
+        if not LiveFlight(target) then return end
+        local name = w.step[s.current]
         -- Only F is an authored flight. WoWPro also tries the title of a
         -- boat step at a taxi window, Booty Bay, for example, has both.
         -- The live ticket matcher resolves names against the current offers.
-        if type(name) == "string" and name ~= "" then return w.Guides[guide], nil, name end
+        if type(name) == "string" and name ~= "" then return w.Guides[s.id], nil, name end
     end,
     extractTarget = ExtractTarget,
     getDebugLines = GetDebugLines,
