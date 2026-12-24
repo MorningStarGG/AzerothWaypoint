@@ -83,15 +83,15 @@ local function GetDockingSupportStatus()
     if id == "ellesmere" then
         local _, _, reason = Ellesmere.GetStatus()
         return "ellesmere", reason or (Ellesmere.SupportsGuideOnlyVisibility()
-            and "Guide Viewers share Ellesmere UI's scrolling tracker and can keep it visible when they are the only content."
-            or "Guide Viewers share Ellesmere UI's scrolling tracker. This tracker can hide when guides are its only content."),
+                and "Guide Viewers share Ellesmere UI's scrolling tracker and can keep it visible when they are the only content."
+                or "Guide Viewers share Ellesmere UI's scrolling tracker. This tracker can hide when guides are its only content."),
             false
     end
     if id == "daylight" then
         local _, _, reason = Daylight.GetStatus()
         return "daylight",
             reason or
-            "DaylightUI hosts the guide Viewers in its shared scrolling tracker on WoW Forever, without Blizzard module registration.",
+            "DaylightUI hosts Guide Viewers in its shared scrolling tracker when its Quests module owns the tracker.",
             false
     end
     if id == "questie" then
@@ -181,7 +181,7 @@ local hostLabels = {
 local hostSupport = {
     kaliel = "custom tracker",
     ellesmere = "custom tracker, combined guide layout",
-    daylight = "custom tracker, shared scrolling on Forever",
+    daylight = "custom tracker, shared scrolling on Retail and Forever",
     questie = "custom tracker, shared scrolling on Forever",
     gw2ui = "custom tracker, shared scrolling on Retail and Forever",
     syling = "custom tracker, shared scrolling",

@@ -1,4 +1,5 @@
 local f = assert(loadfile("tests/daylight_fixture.lua"))()
+f.flavor = "retail"
 local common = AzerothWaypointNS.Internal.GuideTrackerViewer
 assert(loadfile("integrations/guides/viewer_custom_host.lua"))()
 local content, view, header = f.Frame(), f.Frame(), f.Frame()
@@ -134,8 +135,15 @@ fontFile = "DaylightCustom.ttf"
 f.Emit("StyleChanged") -- Includes both the general font and the quest tracker's font slot.
 assert(styleChanges == 6 and currentFonts.body.file == fontFile)
 -- The shifted native heading pins only when reached, and releases on scrolling back.
+local placements = host.counters.headerPlacements
+for offset = 1, 100 do
+    ns.Scroll.offset = offset
+    tracker.RefreshEdges()
+end
+assert(host.counters.headerPlacements == placements and host.counters.layouts == layouts)
 ns.Scroll.offset = 200; tracker.RefreshEdges()
 assert(header.actualY == 200 and tracker.PinnedHeight() == 24)
+assert(host.counters.headerPlacements == placements + 1)
 ns.Scroll.offset = 20; tracker.RefreshEdges()
 assert(header.actualY == 184 and tracker.PinnedHeight() == 0)
 -- AWP never changes committed native item geometry during combat.
@@ -189,6 +197,29 @@ tracker.built = false
 tracker.Build = function() tracker.built = true end
 host.WaitForReady(); assert(f.hooks == 1)
 tracker.Build(); assert(f.hooks == 0 and notifications == 1)
-f.flavor = "retail"; assert(not host.IsSelected())
+assert(host.IsSelected() and common.Host.GetHostID() == "daylight")
+tracker.built = false
+host.WaitForReady(); assert(f.hooks == 1)
+DaylightUI.questsOwnTracker = false
+questieSelected = false
+f.Fire("ADDON_LOADED", "DaylightUI_Quests")
+assert(f.hooks == 0 and common.Host.IsBlizzardHost())
+DaylightUI.questsOwnTracker = true
+f.Fire("ADDON_LOADED", "DaylightUI_Quests")
+assert(not common.Host.IsBlizzardHost() and not common.Host.GetAttachmentAvailability())
+tracker.Build()
+assert(host.GetAvailability() and f.hooks == 0)
+local replaceMethod = dofile("tests/replace_method.lua")
+local wrap = replaceMethod(f.owner, "Wrap", function() return nil end)
+assert(not host:SetModuleContainer(modules[1], container))
+local status, count, errorMessage = host.GetStatus()
+assert(status == "unavailable" and count == 0 and errorMessage:find("declined", 1, true))
+assert(not common.Host.IsBlizzardHost() and f.hooks == 0 and not container:IsShown())
+replaceMethod(f.owner, "Wrap", wrap)
+f.Fire("ADDON_LOADED", "DaylightUI_Quests")
+assert(host:SetModuleContainer(modules[1], container)); f.Flush()
+assert(f.hooks == 6)
+host.RemoveModule(modules[1]); f.Flush()
+assert(f.hooks == 0)
 print(
-"Daylight host: four Viewers, native scrolling/pinning, unchanged reuse, combat holds, detach and capability rejection passed")
+    "Daylight host: four Viewers, native scrolling/pinning, unchanged reuse, combat holds, detach and capability rejection passed")

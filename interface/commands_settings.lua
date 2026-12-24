@@ -725,12 +725,13 @@ local function handleStatus()
         )
     end
     local daylight = NS.Internal.Daylight
-    if daylight and daylight.GetAPI() then
+    if daylight and rawget(_G, "DaylightUI") then
         local host = NS.Internal.GuideTrackerViewer.DaylightHost
         local status, count, reason = host.GetStatus()
-        NS.Msg("DaylightUI:", "styling:", daylight.GetSettings().enabled and "on" or "off",
-            "tracker:", host.IsSelected() and status or "not selected", "Viewers:", count,
-            daylight.lastError or (host.IsSelected() and reason) or "")
+        local selected = NS.Internal.GuideTrackerViewer.Host.IsDaylightHost()
+        NS.Msg("DaylightUI:", "styling:", not daylight.GetAPI() and "unavailable" or daylight.GetSettings().enabled and "on" or "off",
+            "tracker:", selected and status or "not selected", "Viewers:", count,
+            daylight.lastError or (selected and reason) or "")
     end
     local gw2Host = NS.Internal.GuideTrackerViewer and NS.Internal.GuideTrackerViewer.GW2UIHost
     if gw2Host and rawget(_G, "GW2_ADDON") then

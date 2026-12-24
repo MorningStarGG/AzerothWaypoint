@@ -339,10 +339,10 @@ local INTEGRATIONS = {
         name = "DaylightUI",
         addons = { "DaylightUI" },
         url = "https://www.curseforge.com/wow/addons/daylightui",
-        foreverOnly = true,
-        summary = "Dedicated Tracker Viewer support on Forever through DaylightUI's Quests module.",
+        summary =
+        "Tracker Viewer support through DaylightUI's Quests module.",
         bullets = {
-            "Enable DaylightUI's Quests module to display guides in the DaylightUI tracker.",
+            "Enable DaylightUI_Quests and select DaylightUI's tracker to display guides there.",
             "Choose Route with AzerothWaypoint from a quest in the tracker or journal menu to start navigation.",
             "UI styling is optional and configured separately.",
         },
@@ -375,8 +375,7 @@ local INTEGRATIONS = {
         name = "DaylightUI Style",
         addons = { "DaylightUI" },
         url = "https://www.curseforge.com/wow/addons/daylightui",
-        foreverOnly = true,
-        summary = "Optional AWP appearance matching on Forever, independent of tracker hosting.",
+        summary = "Optional AWP appearance matching, independent of tracker hosting.",
         bullets = {
             "DaylightUI core provides UI styling for Viewers, action panels, navigation markers and AWP windows.",
             "Choose DaylightUI under General > UI Style. Configure fonts, colors, panels and other appearance options in AWP or DaylightUI > AzerothWaypoint.",

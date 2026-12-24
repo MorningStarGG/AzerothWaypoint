@@ -413,7 +413,7 @@ function Profiles.DescribeImport(preview, target, sections)
     if IncludesSection(sections, "appearance") then
         for _, provider in ipairs(appearance and appearance.GetProviders() or {}) do
             if provider.id == settings.appearanceProvider
-                and (not NS.IsAddonLoaded(provider.addonName) or provider.id == "daylight" and not NS.IsWoWForever()) then
+                and (not NS.IsAddonLoaded(provider.addonName) or provider.id == "daylight" and not provider.GetAPI()) then
                 warnings[#warnings + 1] = provider.label .. " appearance"
             end
         end

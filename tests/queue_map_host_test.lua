@@ -276,6 +276,7 @@ assert(not content:IsShown() and not tab.checked)
 forever = true
 local journalHolder = CreateFrame("Frame", "DaylightUIQuestJournalHolder", UIParent)
 local journal = CreateFrame("Frame", "DaylightUIQuestJournal", journalHolder)
+DaylightUI = { API = AzerothWaypointNS.Internal.Daylight.GetAPI() }
 journal:SetAllPoints(QuestMapFrame)
 
 -- Live Forever layout, relative to the queue's preferred top-right slot.
@@ -410,10 +411,12 @@ function hooksecurefunc(object, method, callback)
 end
 
 -- Daylight can load its skins after the map and journal are already in use.
+forever = false
 local mapMove = {}
 function mapMove.Apply(scale) WorldMapFrame:SetScale(scale) end
 
 DaylightUI = {
+    API = DaylightUI.API,
     GetModule = function(_, name)
         if name == "Skins" then return { ns = { MapMove = mapMove } } end
     end
@@ -449,6 +452,7 @@ assert(ui.companion:GetLeft() > tab:GetRight() * tab:GetEffectiveScale(),
     "Scale-only resize left the queue at its old dock")
 mapMove.Apply(1.15)
 assert(#timers == 0)
+forever = true
 
 local oldHeight = ui.companion:GetHeight()
 WorldMapFrame:SetSize(WorldMapFrame:GetWidth(), 710)
@@ -610,6 +614,10 @@ WorldMapFrame.maximized = false
 WorldMapFrame:SetSize(980, 700)
 for _, isForever in ipairs({ false, true }) do
     forever = isForever
+    journal:Show()
+    assert(M.MapHost.UsesCompanion(WorldMapFrame, QuestMapFrame))
+    journal:Hide()
+    assert(not M.MapHost.UsesCompanion(WorldMapFrame, QuestMapFrame))
     WorldMapFrame.gwBodyEdge = nil
     assert(not M.MapHost.UsesCompanion(WorldMapFrame, QuestMapFrame))
     WorldMapFrame.gwBodyEdge = WorldMapFrame:CreateTexture()

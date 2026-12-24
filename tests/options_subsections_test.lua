@@ -227,7 +227,9 @@ assert(Find(page.child, "Travel Planner"))
 
 local filterButton
 for _, frame in ipairs(f.frames) do
-    if frame.iconStem and frame.iconTop then filterButton = frame; break end
+    if frame.iconStem and frame.iconTop then
+        filterButton = frame; break
+    end
 end
 local function CheckTravelPlannerFilters()
     local oldDropdown = canvas.Dropdown
@@ -246,9 +248,9 @@ CheckTravelPlannerFilters()
 
 f.flavor = "retail"
 local _, retail = canvas.Data.BuildSections()
-assert(not retail.daylight and not retail.questierouter and not retail.polestar)
+assert(retail.daylight and not retail.questierouter and not retail.polestar)
 assert(retail["dugi.viewer"] and retail["apr.viewer"] and retail["wowpro.viewer"])
 window:Hide(); window:Show()
 CheckTravelPlannerFilters()
 print(
-"Options subsections: independent expansion, sidebar scrolling, exact search, Viewer links, reflow and client gating passed")
+    "Options subsections: independent expansion, sidebar scrolling, exact search, Viewer links, reflow and client gating passed")

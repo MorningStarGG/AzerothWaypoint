@@ -59,6 +59,8 @@ local GENERIC_ADDON_CLICK_STACK_MATCHES = {
     "templates.lua",
 }
 local GENERIC_ADDON_AUTOMATION_STACK_MATCHES = {
+    -- Daylight's quest marker calls setWaypoint from its automatic route tick.
+    "daylightui_quests\\route.lua",
     "onupdate",
     "ontimer",
     "schedule",

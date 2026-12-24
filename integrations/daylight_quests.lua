@@ -6,9 +6,14 @@
 -- is ready.
 
 local NS = _G.AzerothWaypointNS
-if not NS.IsWoWForever() then return end
-
 local QuestRoutes = NS.Internal.BlizzardTakeovers
+
+local function RouteID(quest)
+    if not NS.IsRoutingEnabled() or type(quest) ~= "table" or canaccesstable and not canaccesstable(quest) then return end
+    local id = quest.questID
+    if issecretvalue and issecretvalue(id) or canaccessvalue and not canaccessvalue(id) then return end
+    if type(id) == "number" and id > 0 and id < math.huge and id == math.floor(id) then return id end
+end
 
 local function RegisterQuestMenu()
     local daylight = rawget(_G, "DaylightUI")
@@ -18,9 +23,10 @@ local function RegisterQuestMenu()
 
     return plugin.AddQuestMenu("route", {
         label = "Route with AzerothWaypoint",
-        show = NS.IsRoutingEnabled,
+        show = function(quest) return RouteID(quest) ~= nil end,
         onClick = function(quest)
-            QuestRoutes.RouteQuestExplicitly(quest.questID)
+            local id = RouteID(quest)
+            if id then QuestRoutes.RouteQuestExplicitly(id) end
         end,
     })
 end

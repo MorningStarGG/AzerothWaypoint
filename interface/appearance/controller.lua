@@ -20,7 +20,7 @@ local providers, providerOrder = {}, {}
 local refreshCallbacks = { beforeVisuals = {}, afterVisuals = {}, afterRefresh = {} }
 local refreshPending = false
 local loggedIn, automaticID, choiceOffered = false, "awp", false
-local availableChoices, readyProviders = {}, {}
+local availableChoices, readyProviders, unavailableReasons = {}, {}, {}
 local effectiveID, fallbackReason, missingChoicePending = "awp", nil, false
 local offeredChoiceKey
 local CHOICE_POPUP = "AWP_APPEARANCE_CHOICE"
@@ -90,14 +90,16 @@ local function RefreshOptions()
 end
 
 local function AvailableProviders()
-    local available, ready = {}, {}
+    local available, ready, reasons = {}, {}, {}
     for _, provider in ipairs(providerOrder) do
-        local ok, api = pcall(provider.GetAPI)
+        local ok, api, reason = pcall(provider.GetAPI)
         if ok and api then
             available[#available + 1] = provider; ready[provider.id] = true
+        elseif ok and type(reason) == "string" then
+            reasons[provider.id] = reason
         end
     end
-    return available, ready
+    return available, ready, reasons
 end
 
 local function SelectedAddonAbsent()
@@ -221,7 +223,7 @@ local function FlushProviderRefresh()
         Appearance.deferred = true; return
     end
     local preference = Appearance.GetPreference()
-    if loggedIn then availableChoices, readyProviders = AvailableProviders() end
+    if loggedIn then availableChoices, readyProviders, unavailableReasons = AvailableProviders() end
     if preference == "auto" then
         local available = availableChoices
         automaticID = #available == 1 and available[1].id or "awp"
@@ -240,6 +242,7 @@ local function FlushProviderRefresh()
     fallbackReason = nil
     if providers[selectedID] and not selected then
         fallbackReason = SelectedAddonAbsent() and (ProviderLabel(selectedID) .. " is not loaded or is disabled.")
+            or unavailableReasons[selectedID]
             or (ProviderLabel(selectedID) .. " appearance is not ready, check its integration settings.")
         if loggedIn and #availableChoices > 0 and SelectedAddonAbsent() then ScheduleMissingChoice() end
     end

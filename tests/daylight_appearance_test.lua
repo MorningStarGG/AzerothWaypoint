@@ -1,5 +1,7 @@
 local replaceMethod = dofile("tests/replace_method.lua")
 local f = assert(loadfile("tests/daylight_fixture.lua"))()
+f.flavor = "retail"
+f.db.appearanceProvider = "auto"
 local sharedFontEvent, sharedFontFile
 local sharedMedia = {}
 function sharedMedia.RegisterCallback(_, event, handler)
@@ -16,8 +18,18 @@ assert(loadfile("interface/appearance/visuals.lua"))()
 assert(loadfile("interface/appearance/provider.lua"))()
 assert(loadfile("interface/appearance/providers/daylight.lua"))()
 local a, d = AzerothWaypointNS.Internal.Appearance, AzerothWaypointNS.Internal.Daylight
+local ui = DaylightUI
+rawset(_G, "DaylightUI", nil)
 f.Fire("PLAYER_LOGIN"); f.Flush()
+assert(not f.plugin and a.GetEffectiveID() == "awp")
+rawset(_G, "DaylightUI", ui)
+f.Fire("ADDON_LOADED", "DaylightUI"); f.Flush()
+local plugin = f.plugin
+f.Fire("ADDON_LOADED", "DaylightUI"); f.Flush()
+assert(plugin == f.plugin and a.GetEffectiveID() == "daylight")
 assert(f.plugin.name == "AzerothWaypoint" and f.settingsModule.defaults)
+f.db.appearanceProvider = "awp"
+a.RequestRefresh(); f.Flush()
 assert(not d.GetSettings().enabled and d.GetSettings("guide.dugi").enabled)
 local root = f.Frame(); a.Tag(root, "plaque")
 local text = f.Frame(root); a.Text(text, nil, "TEXT")
@@ -133,7 +145,7 @@ assert(bar._awpAppearanceBar == themedBar and themedBar:GetValue() == 43 and ano
 local currentStyle = DaylightUI.Style
 DaylightUI.Style = nil
 f.Emit("StyleChanged"); f.Flush()
-assert(d.lastError and d.lastError:find("Style.SetBarGradient", 1, true)
+assert(a.GetSelectionStatus():find("Style.SetBarGradient", 1, true)
     and bar.texture:GetAlpha() == 1, "Missing current gradient API must restore native appearance")
 DaylightUI.Style = currentStyle
 f.Emit("StyleChanged"); f.Flush()
@@ -141,7 +153,7 @@ assert(not d.lastError and bar._awpAppearanceBar == themedBar)
 local getSetting = f.api.GetSetting
 f.api.GetSetting = nil
 f.Emit("StyleChanged"); f.Flush()
-assert(d.lastError and d.lastError:find("API.GetSetting", 1, true))
+assert(a.GetSelectionStatus():find("API.GetSetting", 1, true))
 f.api.GetSetting = getSetting
 f.Emit("StyleChanged"); f.Flush()
 assert(not d.lastError)
@@ -409,9 +421,12 @@ assert(styled.off and middle:GetAlpha() == 0)
 d.SetSetting("windows.queue", "shell", false); f.Flush()
 assert(not styled:IsShown() and text:GetAlpha() == 1 and not button:IsEnabled())
 assert(left:GetAlpha() == 1 and middle:GetAlpha() == 1 and right:GetAlpha() == 1 and highlight:GetAlpha() == 0.6)
--- Retail never applies Daylight, even with saved switches and the global present.
-f.flavor = "retail"
+-- Retail supports the same style, including Auto with a single provider.
+f.db.appearanceProvider = "auto"
 f.Emit("StyleChanged"); f.Flush()
-assert(not d.GetAPI())
+assert(d.GetAPI() and a.GetEffectiveID() == "daylight")
+f.db.appearanceProvider = "awp"
+f.Emit("StyleChanged"); f.Flush()
+assert(a.GetEffectiveID() == "awp" and text:GetFont() == "AWP.ttf")
 print(
     "Daylight appearance: defaults, shared controls, independent colors, baseline restoration, coalescing and combat passed")

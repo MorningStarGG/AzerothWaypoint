@@ -23,13 +23,12 @@ local capabilities = {
     Scroll = { "Move" },
 }
 local callbacks = {}
-local counters = { requested = 0, coalesced = 0, layouts = 0 }
+local counters = { requested = 0, coalesced = 0, layouts = 0, headerPlacements = 0 }
 Host.counters = counters
 
 local function Locked() return InCombatLockdown and InCombatLockdown() == true end
 
 local function GetDaylight()
-    if not NS.IsWoWForever or not NS.IsWoWForever() then return end
     return rawget(_G, "DaylightUI")
 end
 
@@ -78,6 +77,7 @@ end
 local function Resolve()
     local dui = GetDaylight()
     if not dui or type(dui.GetModule) ~= "function" then return nil, "DaylightUI is unavailable." end
+    if not dui.questsOwnTracker then return nil, "DaylightUI does not own the tracker." end
     local mod = GetQuestsModule(dui)
     if not mod or not mod.enabled or not mod.ns then
         if loginPending or not dui.loggedIn then return nil, "Waiting for DaylightUI's tracker initialization.", true end
@@ -98,6 +98,10 @@ local function Resolve()
         return nil, "DaylightUI selected Questie's tracker. Enable Questie's tracker and reload if it does not appear.",
             true
     end
+    local owner = api.For("AzerothWaypoint")
+    if not owner or type(owner.Wrap) ~= "function" or type(owner.Hook) ~= "function" or type(owner.Unhook) ~= "function" then
+        return nil, "DaylightUI's named hook API is unavailable."
+    end
     if not ns.Tracker.built then return nil, "Waiting for DaylightUI's tracker initialization.", true end
     if not ns.Tracker.content or not ns.Tracker.view or not ns.Scroll or not ns.Tracker.frames then
         return nil, "DaylightUI's tracker layout is incomplete."
@@ -107,7 +111,7 @@ local function Resolve()
             "DaylightUI's tracker height setting is unavailable."
     end
     if ns.Tracker.view:IsProtected() then return nil, "DaylightUI's tracker viewport is protected." end
-    return ns, nil, false, api.For("AzerothWaypoint"), mod
+    return ns, nil, false, owner, mod
 end
 
 -- ============================================================
@@ -126,22 +130,26 @@ end
 
 function Host.RegisterReadyCallback(callback) callbacks[#callbacks + 1] = callback end
 
-local readyHandle
+local readyHandle, readyTracker, readyOwner
+local function ReleaseReadyHook()
+    if readyHandle then readyOwner.Unhook(readyHandle) end
+    readyHandle, readyTracker, readyOwner = nil, nil, nil
+end
+
 function Host.WaitForReady()
-    if readyHandle or not Host.IsSelected() then return end
+    if readyHandle or Locked() or not Host.IsSelected() then return end
     local dui = GetDaylight()
     if not dui then return end
     local mod = GetQuestsModule(dui)
     local ns = mod and mod.ns
     local api = dui.API and dui.API.For and dui.API.For("AzerothWaypoint")
     if not ns or not ns.Tracker or ns.Tracker.built or type(ns.Tracker.Build) ~= "function"
-        or not api or type(api.Hook) ~= "function" then
+        or not api or type(api.Hook) ~= "function" or type(api.Unhook) ~= "function" then
         return
     end
+    readyTracker, readyOwner = ns.Tracker, api
     readyHandle = api.Hook(ns.Tracker, "Build", function()
-        local handle = readyHandle
-        readyHandle = nil
-        if handle then api.Unhook(handle) end
+        ReleaseReadyHook()
         Notify()
     end)
 end
@@ -272,9 +280,8 @@ local function Start()
     if Locked() then return false, "Waiting for combat to end." end
     local ns, why, _, api, module = Resolve()
     if not ns then return false, why end
-    if not api or type(api.Wrap) ~= "function" or type(api.Hook) ~= "function" or type(api.Unhook) ~= "function" then
-        return false, "DaylightUI's named hook API is unavailable."
-    end
+    if not api then return false, "DaylightUI's named hook API is unavailable." end
+    ReleaseReadyHook()
     local s = { ns = ns, api = api, module = module, handles = {}, height = 0, dirty = true }
     active = s
     AttachScroll(s)
@@ -323,7 +330,7 @@ local function Start()
             return 0
         end))
         Add(api.Wrap(ns.Animate, "place", function(original, frame, y, dx, alpha)
-            if active == s and s.height > 0 and frame == ns.Tracker.frames[ns.Tracker.PIN]
+            if active == s and s.height > 0 and frame == ns.Tracker.frames[ns.Tracker.PIN] and frame:IsShown()
                 and ns.Scroll.offset >= y then
                 -- Native placement performs pinning when given origin zero.
                 -- Keep Animate.State's logical origin intact for scrolling back.
@@ -334,9 +341,13 @@ local function Start()
         Add(api.Hook(ns.Tracker, "RefreshEdges", function()
             if active ~= s or s.height == 0 then return end
             local header = ns.Tracker.frames[ns.Tracker.PIN]
-            if header then
+            if header and header:IsShown() then
                 local st = ns.Animate.State(header)
-                ns.Animate.place(header, st.y, st.dx, st.a)
+                -- Native RefreshEdges has already placed the unpinned heading.
+                if ns.Scroll.offset >= st.y then
+                    counters.headerPlacements = counters.headerPlacements + 1
+                    ns.Animate.place(header, st.y, st.dx, st.a)
+                end
             end
         end))
         Add(api.Hook(ns.Tracker, "SetHeight", function()
@@ -356,6 +367,7 @@ local function Start()
     end)
     if not ok then
         Stop()
+        failure, failedNamespace = tostring(err), ns
         return false, tostring(err)
     end
     return true
@@ -403,15 +415,21 @@ function Host.UpdateAll() Schedule() end
 function Host.NoteAttachmentFailure(reason) failure = tostring(reason) end
 
 function Host.GetStatus()
-    local ready, why = Host.GetAvailability()
-    return active and "attached" or (ready and "ready" or "waiting"),
-        container and #container.modules or 0, failure or why
+    local ready, why, waiting = Host.GetAvailability()
+    local status = active and "attached" or (ready and "ready" or waiting and "waiting" or "unavailable")
+    return status, container and #container.modules or 0, why or failure
 end
 
 local lastReady, lastReason, lastSelected
 local function RefreshHost()
     local selected, wasActive = Host.IsSelected(), active ~= nil
     local wasSelected = lastSelected
+    if readyHandle and not Locked() then
+        local mod = GetQuestsModule(GetDaylight())
+        if not selected or not mod or not mod.ns or mod.ns.Tracker ~= readyTracker or readyTracker.built then
+            ReleaseReadyHook()
+        end
+    end
     if active and not Locked() then
         if not selected or Resolve() ~= active.ns then
             Stop()
@@ -453,13 +471,14 @@ local function InstallReadyEvents()
     end)
 end
 
-if NS.IsWoWForever and NS.IsWoWForever() and CreateFrame then
+if CreateFrame then
     local events = CreateFrame("Frame")
     events:RegisterEvent("PLAYER_LOGIN")
     events:RegisterEvent("PLAYER_REGEN_ENABLED")
     events:RegisterEvent("ADDON_LOADED")
     events:SetScript("OnEvent", function(_, event, addon)
         if event == "ADDON_LOADED" and addon ~= "DaylightUI" and addon ~= "DaylightUI_Quests" then return end
+        if event == "ADDON_LOADED" then failedNamespace, failure = nil, nil end
         InstallReadyEvents()
         RefreshHost()
     end)

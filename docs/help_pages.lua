@@ -207,7 +207,7 @@ NS.HELP_PAGES = {
                 "- Auto-Clear Untracked Quests: remove matching quest routes and queue entries when you untrack a quest.",
                 "- Auto-Clear Supertracked Quests on Arrival: stop the matching route when you reach its destination.",
                 "",
-                "On Forever, DaylightUI's quest menu can offer Route with AzerothWaypoint without changing your watched quests.",
+                "DaylightUI's quest menu can offer Route with AzerothWaypoint without changing your watched quests.",
             }),
             Heading("Extra quest information"),
             Text({
@@ -522,7 +522,7 @@ NS.HELP_PAGES = {
                 "- GW2 UI Tracker (Retail and Forever)",
                 "- Ellesmere UI Quest Tracker (Retail and Forever)",
                 "- Syling Tracker (Retail and Forever)",
-                "- DaylightUI Quests (Forever)",
+                "- DaylightUI Quests (Forever and Retail beta)",
                 "- Questie Tracker (Forever)",
                 "",
                 "AWP automatically prefers Kaliel's Tracker when available.",
@@ -853,7 +853,7 @@ NS.HELP_PAGES = {
             }),
             Heading("Tracker hosting"),
             Text({
-                "UI Style controls how AWP looks. The installed tracker determines where Guide Viewers appear. DaylightUI's tracker requires DaylightUI_Quests, and its appearance can work with other hosts. ElvUI uses Blizzard's tracker and retains its experimental docking limitation. Ellesmere UI, GW2 UI and Syling Tracker support dedicated docking on both clients.",
+                "UI Style controls how AWP looks. The active tracker determines where Guide Viewers appear. On Retail and Forever, DaylightUI's tracker requires DaylightUI_Quests. DaylightUI styling works with other hosts. ElvUI uses Blizzard's tracker and retains its experimental docking limitation. Ellesmere UI, GW2 UI and Syling Tracker support dedicated docking on both clients.",
                 "",
                 "With GW2 UI's map skin enabled, Waypoint Queues opens beside the map where possible and keeps the quest pane accessible on narrow maps.",
             }),

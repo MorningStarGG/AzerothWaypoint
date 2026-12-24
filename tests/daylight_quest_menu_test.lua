@@ -1,8 +1,10 @@
 local make = assert(loadfile("tests/route_planning_fixture.lua"))()
 local install = assert(loadfile("integrations/daylight_quests.lua"))
+local replaceMethod = dofile("tests/replace_method.lua")
 
 local f = make("zygor", true)
 local NS = f.NS
+replaceMethod(NS, "IsWoWForever", function() return false end)
 Enum = {}
 assert(loadfile("bridge/takeovers/tomtom_bridge_blizzard_core.lua"))()
 NS.IsAddonLoaded = function(name) return name == "DaylightUI" and DaylightUI ~= nil end
@@ -80,6 +82,16 @@ menu.onClick(quest)
 assert(#f.calls == 0 and #f.messages == 0, "A stale menu must honor routing being disabled")
 f.routing = true
 assert(menu.show(quest) == true)
+for _, id in ipairs({ 0, -1, 1.5, "42", math.huge }) do
+    local invalid = { questID = id }
+    assert(not menu.show(invalid))
+    menu.onClick(invalid)
+end
+assert(not menu.show({}) and not menu.show(nil))
+issecretvalue = function(id) return id == 42 end
+assert(not menu.show(quest)); menu.onClick(quest)
+rawset(_G, "issecretvalue", nil)
+assert(#f.calls == 0 and #f.messages == 0)
 assert(not NS.HandleQuestWatchAdded(42) and #f.calls == 0)
 
 NS.SetManualClickQueueMode("ask")
@@ -162,12 +174,23 @@ assert(route.backend == "zygor" and queue.items[1].meta.backendOverride == nil a
 
 MapzerothAddon.QuestArrow.Route(44)
 prompt("append")
-menu.onClick({ questID = 45 })
+menu.onClick({ questID = 45, task = "world" })
 prompt("append")
 f.drain()
 assert(NS.GetManualAuthority() == route and #queue.items == 3)
 assert(queue.items[2].meta.backendOverride == "mapzeroth" and queue.items[3].meta.backendOverride == nil)
 assert(f.db.manualQueues.byID[queue.id].items[2].meta.backendOverride == "mapzeroth")
+
+-- The optional Daylight marker updates its pin from Route.Tick. Its helper
+-- name matches the generic setWaypoint click heuristic, even on a timer.
+NS.GetGenericAddonBlizzardTakeoverDecision = function(name) return true, "unknown_enabled", name end
+local stack = "Interface\\AddOns\\DaylightUI_Quests\\Route.lua:153: in function 'setWaypoint'"
+debugstack = function() return stack end
+assert(not NS.IsExplicitBlizzardUserWaypointCall() and not NS.IsExplicitUserSupertrack())
+assert(NS.GetManualAuthority() == route and #queue.items == 3)
+stack = "Interface\\AddOns\\DaylightUI_Quests\\Clicks.lua:77: in function 'OnClick'"
+assert(NS.IsExplicitUserSupertrack(), "Daylight's explicit quest clicks must remain eligible")
+rawset(_G, "debugstack", nil)
 
 assert(NS.ClearManualRoute("arrival"))
 f.drain()
@@ -177,7 +200,8 @@ f.drain()
 assert(NS.GetManualAuthority().backend == "zygor" and NS.GetManualAuthority().identity.questID == 45)
 assert(NS.GetSelectedBackendID() == "zygor")
 
-NS.IsWoWForever = function() return false end
+replaceMethod(NS, "IsWoWForever", function() return true end)
 install()
-assert(registrations == 1, "The menu is exclusive to Forever")
+assert(registrations == 2, "The quest menu must register on both clients")
+assert(menus.route.show({ questID = 45, task = "bonus" }))
 print("Daylight quest menus, explicit routing, manual queues and failure handling passed")

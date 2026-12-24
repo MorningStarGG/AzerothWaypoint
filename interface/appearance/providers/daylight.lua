@@ -10,12 +10,24 @@ local STYLE_NAME = "DaylightUI"
 local registered = false
 local SCROLL_TRACK = { 1, 1, 1, 0.04 }
 local gradientMode, setBarGradient
+local requiredAPI = { "GetSetting", "Text", "Skin", "FontFile", "Colors", "Accent", "Button", "Close",
+    "Switch", "Input", "Bar", "Media" }
+
+local function GetAPI()
+    local ui = rawget(_G, "DaylightUI")
+    local api = ui and ui.API
+    if not api then return end
+    if not ui.Style or type(ui.Style.SetBarGradient) ~= "function" then return nil,
+    "Missing DaylightUI Style.SetBarGradient" end
+    if not ui.Widgets then return nil, "Missing DaylightUI Widgets" end
+    for _, key in ipairs(requiredAPI) do
+        if type(api[key]) ~= "function" then return nil, "Missing DaylightUI API." .. key end
+    end
+    return api
+end
 
 local function Prepare()
     local ui = rawget(_G, "DaylightUI")
-    assert(type(ui.API.GetSetting) == "function", "Missing current Daylight settings capability: API.GetSetting")
-    assert(type(ui.Style) == "table" and type(ui.Style.SetBarGradient) == "function",
-        "Missing current Daylight gradient capability: Style.SetBarGradient")
     gradientMode = ui.API.GetSetting("general", "gradients.off") == true and "flat" or "gradient"
     setBarGradient = ui.Style.SetBarGradient
 end
@@ -268,20 +280,16 @@ local Daylight = NS.Internal.Appearance.CreateStyleProvider({
         rows = { "panelBorderSource", "panelBorderWidth", "panelBackgroundSource", "panelBackgroundOpacity" }
     } },
     options = {
-        available = function() return NS.IsWoWForever() and rawget(_G, "DaylightUI") ~= nil end,
+        available = function() return GetAPI() ~= nil end,
         desc =
         "DaylightUI hosts Guide Viewers independently of your UI Style. You can edit these settings here or in DaylightUI's AzerothWaypoint section."
     },
     renderVisual = Surface,
     prepare = Prepare,
     getVersion = function() return gradientMode end,
-    getAPI = function()
-        if not NS.IsWoWForever or not NS.IsWoWForever() then return end
-        local ui = rawget(_G, "DaylightUI")
-        return ui and ui.API
-    end,
+    getAPI = GetAPI,
     refreshOptions = function()
-        if NS.IsWoWForever and NS.IsWoWForever() and OptionsWindow() then optionsRefresh:Request() end
+        if OptionsWindow() then optionsRefresh:Request() end
     end,
 
 })
@@ -329,17 +337,20 @@ local function PrepareOptionGroup(group)
 end
 
 local function Initialize()
-    local api = Daylight.GetAPI()
-    if not api or registered then return end
     local dui = rawget(_G, "DaylightUI")
+    local api = dui and dui.API
+    if not api or registered then return end
     if type(api.For) ~= "function" or type(dui.RegisterPlugin) ~= "function" or type(dui.RegisterModule) ~= "function" then return end
+    local owner = api.For("AzerothWaypoint")
+    if not owner or type(owner.On) ~= "function" then return end
     registered = true
-    dui:RegisterPlugin("AzerothWaypoint", {
-        needs = { 1, 3 },
+    local plugin = dui:RegisterPlugin("AzerothWaypoint", {
+        needs = { 1, 11 },
         short = "AWP",
         icon = "Interface\\AddOns\\AzerothWaypoint\\media\\icon.png",
         blurb = "Guide Viewers and optional AzerothWaypoint appearance matching."
     })
+    if plugin and plugin.off then return end
     local groups = Daylight.GetOptionGroups()
     local pages = {
         { id = "main",    label = "Overview",      groups = { groups[1] } },
@@ -375,7 +386,6 @@ local function Initialize()
         defaults = {},
         options = { pages = pages }
     })
-    local owner = api.For("AzerothWaypoint")
     owner.On("StyleChanged", Daylight.RequestRefresh)
     owner.On("Login", Daylight.RequestRefresh)
     local sharedMedia = LibStub and LibStub("LibSharedMedia-3.0", true)
@@ -385,7 +395,6 @@ local function Initialize()
     Daylight.RequestRefresh()
 end
 
-if not NS.IsWoWForever or not NS.IsWoWForever() then return end
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
 events:RegisterEvent("ADDON_LOADED")

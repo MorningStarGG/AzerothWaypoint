@@ -40,7 +40,7 @@ end
 
 function MapHost.UsesCompanion(worldMap, questMap)
     if HasGW2MapSkin(worldMap) then return true end
-    local journal = NS.IsWoWForever() and GetJournal(questMap)
+    local journal = GetJournal(questMap)
     -- Its holder can hide while another addon owns the selected tab. The
     -- journal's own shown state still reflects whether it is enabled.
     return journal and journal:IsShown() or false
@@ -111,13 +111,12 @@ end
 
 function MapHost.Watch(worldMap, questMap, requestLayout, onMapHide)
     if MapHost.UsesDetachedControls() then return end
-    local forever = NS.IsWoWForever()
-    local journal = forever and GetJournal(questMap) or nil
-    local daylight = NS.Internal.Daylight
-    local api = forever and daylight and daylight.GetAPI()
-    if not worldMap or not (journal or api or HasGW2MapSkin(worldMap)) then return end
+    local journal = GetJournal(questMap)
+    local daylight = rawget(_G, "DaylightUI")
+    local api = daylight and daylight.API
+    if not worldMap or not (journal or daylight or HasGW2MapSkin(worldMap)) then return end
 
-    if forever then WatchDaylightMapScale(worldMap, requestLayout) end
+    if daylight then WatchDaylightMapScale(worldMap, requestLayout) end
     if WatchFrame(worldMap, requestLayout, "OnSizeChanged") then
         worldMap:HookScript("OnHide", onMapHide)
         -- Map skins can move the map from a separate drag handle.

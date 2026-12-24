@@ -612,13 +612,14 @@ local function handleChurn(rest)
         end
         local daylight = NS.Internal.Daylight
         local host = NS.Internal.GuideTrackerViewer and NS.Internal.GuideTrackerViewer.DaylightHost
-        if daylight and daylight.GetAPI() and host then
+        if daylight and host and (daylight.GetAPI() or host.BlocksBlizzardDocking()) then
             local c, h, start, hs = daylight.counters, host.counters, churn.daylightStart, churn.daylightHostStart
             NS.Msg(string.format(
-                "[CHURN] Daylight styles=%d requests=%d coalesced=%d layouts=%d layoutRequests=%d layoutCoalesced=%d",
+                "[CHURN] Daylight styles=%d requests=%d coalesced=%d layouts=%d layoutRequests=%d layoutCoalesced=%d headerPlacements=%d",
                 c.applied - (start.applied or 0), c.requested - (start.requested or 0),
                 c.coalesced - (start.coalesced or 0),
-                h.layouts - (hs.layouts or 0), h.requested - (hs.requested or 0), h.coalesced - (hs.coalesced or 0)))
+                h.layouts - (hs.layouts or 0), h.requested - (hs.requested or 0), h.coalesced - (hs.coalesced or 0),
+                h.headerPlacements - (hs.headerPlacements or 0)))
         end
         local gw2Host = NS.Internal.GuideTrackerViewer and NS.Internal.GuideTrackerViewer.GW2UIHost
         if gw2Host and gw2Host.IsSelected() then
