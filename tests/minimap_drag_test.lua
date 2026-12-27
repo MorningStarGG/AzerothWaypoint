@@ -21,7 +21,7 @@ function frame:StartMoving() self.moving = true end
 function frame:StopMovingOrSizing() self.moving = false end
 
 Minimap = fixture.Frame(UIParent)
-Minimap:SetWidth(120)
+Minimap:SetSize(120, 120)
 GetCursorPosition = function() return 170, 100 end
 assert(loadfile("interface/minimap_button.lua"))()
 ns.OpenOptionsPanel = function() settingsOpens = settingsOpens + 1 end
@@ -46,9 +46,10 @@ fire("OnClick", "RightButton")
 assert(settingsOpens == 1 and menuAnchor == button)
 
 local compartment = fixture.Frame(UIParent)
-AzerothWaypoint_OnAddonCompartmentClick("AzerothWaypoint", "LeftButton", compartment)
+local compartmentClick = assert(rawget(_G, "AzerothWaypoint_OnAddonCompartmentClick"))
+compartmentClick("AzerothWaypoint", "LeftButton", compartment)
 assert(settingsOpens == 2 and menuAnchor == button)
-AzerothWaypoint_OnAddonCompartmentClick("AzerothWaypoint", "RightButton", compartment)
+compartmentClick("AzerothWaypoint", "RightButton", compartment)
 assert(settingsOpens == 2 and menuAnchor == compartment)
 
 fire("OnDragStart")
@@ -58,3 +59,26 @@ assert(saves == 2 and not button:GetScript("OnUpdate") and not button.moving)
 fixture.Flush()
 ns.RefreshMinimapButton()
 assert(button.point[2] == UIParent and not button._awpSuppressClick)
+
+local shape, crop, cursorX, cursorY = "ROUND", 0, 100, 142
+GetMinimapShape = function() return shape end
+function Minimap:GetHitRectInsets() return 0, 0, crop, crop end
+
+GetCursorPosition = function() return cursorX, cursorY end
+local function snap(w, h, x, y)
+    Minimap:SetSize(w, h)
+    fire("OnDragStart")
+    fire("OnUpdate", .016)
+    assert(math.abs(button.point[4] - x) < .001 and math.abs(button.point[5] - y) < .001)
+    fire("OnDragStop", true)
+    fixture.Flush()
+end
+snap(120, 120, 0, 71)
+shape = "SQUARE"
+snap(120, 120, 0, 71)
+snap(180, 90, 0, 56)
+crop = 20
+snap(160, 160, 0, 71)
+cursorX, cursorY = 142, 100
+snap(160, 160, 91, 0)
+assert(saves == 2, "Cancelled geometry checks changed the saved position")

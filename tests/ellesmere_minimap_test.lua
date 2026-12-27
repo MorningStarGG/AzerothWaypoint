@@ -62,6 +62,7 @@ local mp = { enabled = true, ungroupedButtons = {} }
 local toggle = CreateFrame("Button", nil, Minimap)
 local EBS = { db = { profile = { minimap = mp } }, _HookAddonBtnTT = noop, _MapShape = function() return "circle" end }
 local invalidations, layouts, builds = 0, 0, 0
+local wipe = rawget(_G, "wipe")
 local env = setmetatable({
     EBS = EBS,
     _G = _G,
@@ -91,6 +92,19 @@ end
 local function Extract(text, name)
     return assert(text:match("(local function " .. name .. "%(.-\nend)"), name)
 end
+-- Newer builds watch parent changes and release buttons outside the two scan roots.
+-- Keep the native hooks in one chunk so they share their private tracking tables.
+local releaseHooks = buttons:match("(local function ReleaseTakenButton.-)\nlocal function HideMinimapChild")
+if releaseHooks then
+    frame.SetScale = noop
+    env.GetFFD = function() return {} end
+    env.ClearFlyoutName, env.RestoreButtonDecorations, EBS._MODrop = noop, noop, noop
+    env.flyoutSavedParents = {}
+    env.gridButtons = {}
+    env.InOpenGrid = Load(Extract(flyout, "InOpenGrid") .. "\nreturn InOpenGrid")
+    env.WatchButtonParent, env.TrackAddonButton, env.addonButtonHooks = Load(
+        releaseHooks .. "\nreturn WatchButtonParent, TrackAddonButton, addonButtonHooks")
+end
 for _, name in ipairs({ "HideMinimapChild", "GatherMinimapButtons", "HideAllMinimapButtons" }) do
     env[name] = Load(Extract(buttons, name) .. "\nreturn " .. name)
 end
@@ -116,7 +130,9 @@ env.LayoutIndicatorFrames = function()
 end
 env.BuildFlyoutContents = function()
     builds = builds + 1
+    env.gridButtons = {}
     for _, btn in ipairs(env.CollectFlyoutButtons()) do
+        env.gridButtons[btn] = true
         btn:SetParent(panel)
         btn:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -8)
         btn:RegisterForDrag()
@@ -138,14 +154,17 @@ env.I = { cachedAddonButtons = cache }
 Load(late)
 Load(assert(flyout:match("(_G%._EMIN_RefreshFlyout = function%(%)%s*.-\nend)")))
 EBS._WatchLateButtons()
+local manages = assert(rawget(_G, "_EBS_ManagesAddonButton"))
+local relayout = assert(rawget(_G, "_EBS_RelayoutAddonButtons"))
+local refreshFlyout = assert(rawget(_G, "_EMIN_RefreshFlyout"))
 env.HideAllMinimapButtons() -- EUI initialized before AWP creates its button.
 assert(loadfile("interface/minimap_button.lua"))()
 mp.ungroupedButtons.AzerothWaypointMinimapButton = true
 ns.RefreshMinimapButton()
 local button = ns.State.minimapButton.button
 fixture.Flush()
-assert(_EBS_ManagesAddonButton(button) and visible[button] and row[button], "Late creation was missed")
-assert(not env.addonButtonHooks[button], "The initial ungrouped button already had visibility hooks")
+assert(manages(button) and visible[button] and row[button], "Late creation was missed")
+assert((env.addonButtonHooks[button] == true) == (releaseHooks ~= nil), "Unexpected row visibility hook ownership")
 settings.enabled = false
 ns.RefreshMinimapButton(); fixture.Flush()
 assert(not button:IsVisible() and not visible[button] and not row[button], "Ungrouped button kept its cached visibility")
@@ -153,7 +172,7 @@ settings.enabled = true
 ns.RefreshMinimapButton(); fixture.Flush()
 assert(row[button] and button:IsVisible())
 mp.ungroupedButtons.AzerothWaypointMinimapButton = nil
-_EBS_RelayoutAddonButtons(); fixture.Flush()
+relayout(); fixture.Flush()
 assert(toggle:IsShown() and visible[button], "Grouping the button lost its enabled state")
 panel:Show(); env.BuildFlyoutContents()
 local before = layouts
@@ -167,9 +186,10 @@ ns.RefreshMinimapButton()
 assert(button.point[2] == panel, "Reset moved the flyout button")
 settings.enabled = false
 ns.RefreshMinimapButton()
-assert(not button:IsVisible() and visible[button] == false, "The open flyout overrode Hide")
+assert(not button:IsVisible() and not visible[button], "The open flyout overrode Hide")
+if releaseHooks then assert(visible[button] == nil and not manages(button)) end
 panel:Show()
-_EMIN_RefreshFlyout()
+refreshFlyout()
 fixture.Flush()
 assert(not button:IsVisible() and #env.CollectFlyoutButtons() == 0, "Profile refresh revealed a disabled button")
 assert(row[other] and not toggle:IsShown(), "Removing AWP left the remaining button in a group")
@@ -179,7 +199,7 @@ fixture.Flush()
 panel:Show(); env.BuildFlyoutContents()
 assert(button:IsVisible() and visible[button] and button.point[2] == panel, "Re-enable failed")
 mp.ungroupedButtons[button:GetName()] = true
-_EBS_RelayoutAddonButtons()
+relayout()
 fixture.Flush()
 assert(row[button] and button:GetParent() == Minimap and not button:GetScript("OnDragStart"))
 local rowPoint = button.point
@@ -190,7 +210,7 @@ settings.enabled = false
 ns.RefreshMinimapButton()
 assert(button:GetParent() == Minimap and visible[button], "Moved the managed button during combat")
 assert(ns.GetMinimapButtonStatus():find("waiting for combat to end", 1, true))
-_EBS_RelayoutAddonButtons()
+relayout()
 fixture.Flush()
 assert(deferred, "Native late layout did not wait for combat")
 fixture.combat = false
@@ -201,16 +221,30 @@ assert(not ns.GetMinimapButtonStatus():find("waiting", 1, true))
 settings.enabled = true
 ns.RefreshMinimapButton(); fixture.Flush()
 assert(row[button] and button:IsVisible())
+-- The native late scan can reclaim the button without an AWP refresh.
+if releaseHooks then assert(not ns.State.minimapButton.ellesmereOwned and not button:GetScript("OnDragStart")) end
 mp.enabled = false
 settings.position = { point = "CENTER", relPoint = "CENTER", x = 18, y = 19 }
 ns.RefreshMinimapButton(); fixture.Flush()
 assert(button:GetParent() == Minimap and button.point[2] == UIParent and button.point[4] == 18
     and button.movable and button.drag[1] == "LeftButton" and button:GetScript("OnDragStart"),
     "Standalone ownership did not restore position and dragging")
+local clicks = 0
+local function shortcut() clicks = clicks + 1 end
+ns.OpenOptionsPanel, ns.ShowMinimapButtonMenu = shortcut, shortcut
 button:GetScript("OnDragStart")(button)
 button:GetScript("OnDragStop")(button)
+button:GetScript("OnClick")(button, "LeftButton")
+button:GetScript("OnClick")(button, "RightButton")
+assert(clicks == 0 and button._awpSuppressClick, "The drag release opened a shortcut")
 fixture.Flush()
 assert(saves == 1 and not button.moving)
+local dragStart = button:GetScript("OnDragStart")
+ns.RefreshMinimapButton(); fixture.Flush()
+assert(button:GetScript("OnDragStart") == dragStart and not button._awpSuppressClick)
+button:GetScript("OnClick")(button, "LeftButton")
+button:GetScript("OnClick")(button, "RightButton")
+assert(clicks == 2)
 assert(ns.GetMinimapButtonStatus() == "shown")
 -- Simulate a later module activation with a genuinely new button discovery
 -- and verify that AWP's addon-loaded callback requests the native late pass.
@@ -220,5 +254,5 @@ mp.ungroupedButtons[button:GetName()] = nil
 fixture.Fire("ADDON_LOADED", "EllesmereUIMinimap")
 fixture.Flush()
 panel:Show(); env.BuildFlyoutContents()
-assert(_EBS_ManagesAddonButton(button) and button.point[2] == panel)
+assert(manages(button) and button.point[2] == panel)
 print("Ellesmere " .. client .. " minimap ownership, native visibility hooks, late discovery, profiles and combat passed")

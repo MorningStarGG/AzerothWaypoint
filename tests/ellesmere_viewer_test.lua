@@ -618,6 +618,7 @@ if file then
     local function noop() end
     local text = { SetText = function(self, value) self.value = value end }
     local sourceHeight, itemViewportHeight, itemScrollOffset = 0, nil, nil
+    ---@type boolean|string, boolean
     local visibilitySetting, blocked = true, false
     local questLayouts = 0
     local environment = setmetatable({
@@ -625,6 +626,7 @@ if file then
         child = quest,
         Cfg = EllesmereUIQuestTracker.Cfg,
         EQT = EllesmereUIQuestTracker,
+        Ring = { Prey = { Begin = noop, End = noop } },
         EDGE = { Begin = noop, AnyItem = function() return false end },
         LIST_TOP = 19,
         FOCUS_GAP = 3,
@@ -690,7 +692,8 @@ if file then
     local visibility = assert(source:match("function UpdateVisibility%(%)%s*(.-)\nend"))
     environment.Blocked = function() return blocked end
     EllesmereUI.EvalVisibility = function() return visibilitySetting end
-    EllesmereUIQuestTracker.DB = function() return {} end
+    EllesmereUI.InvalidateMouseoverTarget = noop
+    EllesmereUIQuestTracker.DB = function() return config end
     root.SetAlpha = function(self, value) self.alpha = value end
     environment.C_TradeSkillUI.GetRecipesTracked = function() return sourceHeight > 0 and { 42 } or {} end
     environment.UpdateVisibility = LoadNative("return function() " .. visibility .. " end",
@@ -729,6 +732,7 @@ if file then
     environment.UpdateVisibility()
     expect(root:IsShown() and root.alpha == 0, "Guide-only content bypassed native mouseover opacity")
     visibilitySetting = true; environment.UpdateVisibility()
+    expect(target:IsVisible() and root.alpha == 1, "Guide-only content stayed hidden after mouseover ended")
     local beforeLayouts = questLayouts
     a.isDirty = true; target:MarkDirty(); flush()
     expect(questLayouts == beforeLayouts, "Same-height guide update requested a native redraw")
@@ -737,6 +741,14 @@ if file then
     a.fullHeight, a.isDirty = 300, true; target:MarkDirty(); flush()
     sourceHeight = 80
     render(); flush()
+    custom.SetScrollOffset(scroll, 24)
+    local previousOffset = scroll:GetVerticalScroll()
+    expect(previousOffset > 0, "The populated tracker did not scroll")
+    blocked = true; environment.UpdateVisibility()
+    expect(not target:IsVisible(), "A populated tracker ignored native suppression")
+    blocked = false; environment.UpdateVisibility()
+    expect(target:IsVisible() and scroll:GetVerticalScroll() == previousOffset,
+        "Restoring the tracker lost the guide or its scroll position")
     expect(scroll:GetScrollChild():GetHeight() == 386, "Actual renderer lost combined content height")
     -- Change the real header's placement while the combined viewport is
     -- scrolled. The extra header/clip pixels should reduce the viewport.
@@ -757,7 +769,6 @@ if file then
     EllesmereUIQuestTracker.GetLineAlpha = function() return 1 end
     EllesmereUIQuestTracker.GetHeaderRGB = EllesmereUIQuestTracker.GetLineRGB
     EllesmereUIQuestTracker.ApplyChrome, EllesmereUIQuestTracker.KeptLook = noop, noop
-    EllesmereUIQuestTracker.DB = function() return config end
     local applyBackground = LoadNative(assert(source:match("(local function ApplyBackground%(%)%s*.-\nend)"))
         .. "\nreturn ApplyBackground", "installed Ellesmere background")
     local oldRange, oldUpdates = custom.GetScrollRange(scroll), a.updates

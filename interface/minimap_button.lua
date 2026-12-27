@@ -239,6 +239,24 @@ local function SaveButtonPosition(button)
 end
 
 local FinishDrag
+local function SnapRadius(minimap, width, dx, dy, distance)
+    local mapWidth, mapHeight = minimap:GetWidth(), minimap:GetHeight()
+    local getShape = rawget(_G, "GetMinimapShape")
+    local shape = type(getShape) == "function" and getShape()
+    if shape ~= "SQUARE" and (shape == "ROUND" or mapWidth == mapHeight) then
+        return (mapWidth + width) / 2
+    end
+    -- Ellesmere crops a square canvas to 4:3 using symmetric hit insets.
+    if minimap.GetHitRectInsets then
+        local left, right, top, bottom = minimap:GetHitRectInsets()
+        mapWidth = mapWidth - math.max(0, left or 0) - math.max(0, right or 0)
+        mapHeight = mapHeight - math.max(0, top or 0) - math.max(0, bottom or 0)
+    end
+    if mapWidth <= 0 or mapHeight <= 0 then return (minimap:GetWidth() + width) / 2 end
+    -- Intersect the cursor ray with the first edge reached by the button.
+    return distance / math.max(2 * math.abs(dx) / (mapWidth + width), 2 * math.abs(dy) / (mapHeight + width))
+end
+
 local function UpdateDragPosition(button)
     if EllesmereManages(button) then
         FinishDrag(button, true); return
@@ -246,7 +264,6 @@ local function UpdateDragPosition(button)
     local minimap = _G.Minimap
     if not minimap or type(minimap.GetCenter) ~= "function" then return end
 
-    local radius = (minimap:GetWidth() + button:GetWidth()) / 2
     local width = button:GetWidth()
     local x, y = minimap:GetCenter()
     local scale = minimap:GetEffectiveScale()
@@ -259,6 +276,7 @@ local function UpdateDragPosition(button)
     local dist = (dx * dx + dy * dy) ^ 0.5
     if dist == 0 then return end
 
+    local radius = SnapRadius(minimap, width, dx, dy, dist)
     local radMin = radius + SNAP_RADIUS_ADJ
     local radSnap = radius + width * 0.2
     local radPull = radius + width * 0.7
@@ -466,7 +484,13 @@ function NS.RefreshMinimapButton()
     end
 
     local released = minimapState.ellesmereOwned or minimapState.parked
-    if released then RestoreStandaloneButton(button) end
+    if released then
+        RestoreStandaloneButton(button)
+    elseif enabled and (not button:GetScript("OnDragStart") or not button:GetScript("OnDragStop")) then
+        -- A native rescan can reclaim the button after parking and remove
+        -- its drag scripts without AWP observing that intermediate ownership.
+        EnableStandaloneDrag(button)
+    end
     if button:GetScript("OnUpdate") ~= UpdateDragPosition then ApplySavedPosition(button) end
     if enabled then
         button:Show()
