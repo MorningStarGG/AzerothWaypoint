@@ -1,5 +1,44 @@
 # Changelog
 
+## 5.3.3
+
+This update adds swimming guidance and new travel connections for Mapzeroth, improves WoW-Pro step and flight handling, and brings DaylightUI support to Retail. It also fixes minimap dragging after Ellesmere releases the AWP button.
+
+### Mapzeroth 2.1.0 on Forever and 2.8.0 on Retail
+
+- On Forever, AWP follows Mapzeroth's **Automatic**, **Safest**, and **Fastest** walking routes. Changing **Offroading**, **Drops off ledges**, or terrain routing updates the current route. The same preferences apply to corpse runs.
+- Walking guidance responds sooner when you stray from the path or miss a floor change. Repeated recalculations are limited while you remain off course.
+- Swimming segments now show swim instructions and an icon. On the final approach, the world marker and queue keep the destination's title and icon and show the swimming instruction underneath. The queue also tells you when the last steps are unmapped.
+- Added guidance for the Arathi Highlands rowboats on Forever and the Winter Veil sleighs on Retail. AWP rechecks travel requirements before using a route and waits for arrival at the other end before advancing.
+- Mapzeroth diagnostics now show terrain availability, the requested and effective offroading settings, and counts for path calculations, cache hits, and loading waits.
+
+### WoW-Pro 2026.12.24.A
+
+- Reloading a guide or reusing a row now invalidates old Viewer and controller actions, skip confirmations, and waypoint selections, even when the step number and coordinates match.
+- Valid guide choices in WoW-Pro's lists and dropdowns can activate navigation once the guide is ready. Rejected choices, background loads, and selections superseded by a newer navigation choice leave the current route alone.
+- AWP checks the live flight step before offering or boarding a taxi. Completed, skipped, or replaced steps lose their boarding offers immediately, including when an older taxi leg is still in the route.
+- **Back** can reopen a missing quest acceptance on a step with multiple quest IDs. When several earlier steps match, you can choose which one to reopen. Dependent steps may still be skipped.
+- **Skip** now rejects the final guide step and asks for confirmation again if the list of dependent steps changes.
+
+### DaylightUI 3.1–3.3
+
+- Added Retail beta support for DaylightUI styling, appearance profiles, and Guide Viewers. **Auto** selects DaylightUI when it is the only available style. Styling works independently of tracker docking.
+- Choose **Route with AzerothWaypoint** from a quest menu on either client. The action checks the quest ID again on click and preserves your watched quests. DaylightUI's automatic marker updates no longer count as manual waypoint clicks.
+- On Retail, DaylightUI's automatic campaign handoff now preserves active and pending manual routes. Automatic quest routing also checks the active guide's destination, so matching steps from guides such as WoW-Pro are protected.
+- The World Map queue follows DaylightUI's map resizing on both clients and opens beside the map when its optional journal is shown.
+- Scrolling avoids extra heading placement before the Quests heading reaches its pinned position. Tracker status and refresh diagnostics now report attachment problems and heading placements.
+
+### Ellesmere UI 10.2.5 and Minimap Dragging
+
+- Restored standalone dragging after Ellesmere releases the AWP minimap button, including after hiding and re-enabling it on the button row or in the flyout.
+- Minimap snapping now follows the visible edges of square, rectangular, and cropped maps. Round maps keep their circular snapping.
+
+### Compatibility and Testing
+
+- Updated the integration list, Help, and walking guidance for Mapzeroth and DaylightUI. Appearance selection now reports missing styling capabilities when a provider is unavailable.
+- Expanded tests for Mapzeroth terrain loading, swimming, travel requirements, and recovery, plus WoW-Pro guide changes, flight landing, and dependent skips.
+- Updated native tracker and minimap tests to use the installed client builds. Added coverage for DaylightUI campaign handoffs and Retail scenarios, Ellesmere visibility and scroll restoration, and minimap dragging after ownership changes.
+
 ## 5.3.2
 
 This update improves guide integration with APR 7.10.0, Ellesmere UI 10.2.2, RestedXP 4.11.46, and Polestar 0.5.1. It also improves Guide Action icons across supported guides and adds quest timer and elite details to Tracker Viewer tooltips.

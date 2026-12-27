@@ -2,6 +2,56 @@ local NS = _G.AzerothWaypointNS
 
 NS.CHANGELOG_DATA = {
     {
+        version = "5.3.3",
+        sections = {
+            {
+                title = "Mapzeroth 2.1.0 on Forever and 2.8.0 on Retail",
+                entries = {
+                    { text = "On Forever, AWP follows Mapzeroth's **Automatic**, **Safest**, and **Fastest** walking routes. Changing **Offroading**, **Drops off ledges**, or terrain routing updates the current route. The same preferences apply to corpse runs.",                     level = 1 },
+                    { text = "Walking guidance responds sooner when you stray from the path or miss a floor change. Repeated recalculations are limited while you remain off course.",                                                                                                     level = 1 },
+                    { text = "Swimming segments now show swim instructions and an icon. On the final approach, the world marker and queue keep the destination's title and icon and show the swimming instruction underneath. The queue also tells you when the last steps are unmapped.", level = 1 },
+                    { text = "Added guidance for the Arathi Highlands rowboats on Forever and the Winter Veil sleighs on Retail. AWP rechecks travel requirements before using a route and waits for arrival at the other end before advancing.",                                          level = 1 },
+                    { text = "Mapzeroth diagnostics now show terrain availability, the requested and effective offroading settings, and counts for path calculations, cache hits, and loading waits.",                                                                                     level = 1 },
+                }
+            },
+            {
+                title = "WoW-Pro 2026.12.24.A",
+                entries = {
+                    { text = "Reloading a guide or reusing a row now invalidates old Viewer and controller actions, skip confirmations, and waypoint selections, even when the step number and coordinates match.",                                             level = 1 },
+                    { text = "Valid guide choices in WoW-Pro's lists and dropdowns can activate navigation once the guide is ready. Rejected choices, background loads, and selections superseded by a newer navigation choice leave the current route alone.", level = 1 },
+                    { text = "AWP checks the live flight step before offering or boarding a taxi. Completed, skipped, or replaced steps lose their boarding offers immediately, including when an older taxi leg is still in the route.",                       level = 1 },
+                    { text = "**Back** can reopen a missing quest acceptance on a step with multiple quest IDs. When several earlier steps match, you can choose which one to reopen. Dependent steps may still be skipped.",                                   level = 1 },
+                    { text = "**Skip** now rejects the final guide step and asks for confirmation again if the list of dependent steps changes.",                                                                                                               level = 1 },
+                }
+            },
+            {
+                title = "DaylightUI 3.1-3.3",
+                entries = {
+                    { text = "Added Retail beta support for DaylightUI styling, appearance profiles, and Guide Viewers. **Auto** selects DaylightUI when it is the only available style. Styling works independently of tracker docking.",                                  level = 1 },
+                    { text = "Choose **Route with AzerothWaypoint** from a quest menu on either client. The action checks the quest ID again on click and preserves your watched quests. DaylightUI's automatic marker updates no longer count as manual waypoint clicks.", level = 1 },
+                    { text = "On Retail, DaylightUI's automatic campaign handoff now preserves active and pending manual routes. Automatic quest routing also checks the active guide's destination, so matching steps from guides such as WoW-Pro are protected.",         level = 1 },
+                    { text = "The World Map queue follows DaylightUI's map resizing on both clients and opens beside the map when its optional journal is shown.",                                                                                                          level = 1 },
+                    { text = "Scrolling avoids extra heading placement before the Quests heading reaches its pinned position. Tracker status and refresh diagnostics now report attachment problems and heading placements.",                                               level = 1 },
+                }
+            },
+            {
+                title = "Ellesmere UI 10.2.5 and Minimap Dragging",
+                entries = {
+                    { text = "Restored standalone dragging after Ellesmere releases the AWP minimap button, including after hiding and re-enabling it on the button row or in the flyout.", level = 1 },
+                    { text = "Minimap snapping now follows the visible edges of square, rectangular, and cropped maps. Round maps keep their circular snapping.",                           level = 1 },
+                }
+            },
+            {
+                title = "Compatibility and Testing",
+                entries = {
+                    { text = "Updated the integration list, Help, and walking guidance for Mapzeroth and DaylightUI. Appearance selection now reports missing styling capabilities when a provider is unavailable.",                                                          level = 1 },
+                    { text = "Expanded tests for Mapzeroth terrain loading, swimming, travel requirements, and recovery, plus WoW-Pro guide changes, flight landing, and dependent skips.",                                                                                   level = 1 },
+                    { text = "Updated native tracker and minimap tests to use the installed client builds. Added coverage for DaylightUI campaign handoffs and Retail scenarios, Ellesmere visibility and scroll restoration, and minimap dragging after ownership changes.", level = 1 },
+                }
+            },
+        },
+    },
+    {
         version = "5.3.2",
         sections = {
             {
@@ -306,475 +356,6 @@ NS.CHANGELOG_DATA = {
                     { text = "Tracker Viewers stay docked as guide progress changes and can update objective counts in place. When combat starts, AWP skips the extra redraw for guides that have no inline action buttons to hide. Click protection on Blizzard quest headers also reuses its existing buttons while those headers stay in place.", level = 1 },
                     { text = "On WoW Forever with a controller, the **Waypoint Queues** tab remembers nearby map buttons and checks for moved buttons in small batches. It also picks up tabs created after the map opens.",                                                                                                                         level = 1 },
                     { text = "The **Integrations** Help page builds its list the first time you open it, reducing work at login.",                                                                                                                                                                                                                   level = 1 },
-                }
-            },
-        },
-    },
-    {
-        version = "5.1.2",
-        sections = {
-            {
-                title = "Guide Destination Icons",
-                entries = {
-                    { text = "The World Overlay will now properly show the matching class, profession, or riding icon when a guide step identifies its trainer. Steps that lead to a known profession workshop can show its workshop icon.", level = 1 },
-                    { text = "The icon updates when the guide moves to a different action at the same location. Quest objectives and travel legs keep their own icons. AWP uses the guide icon when it cannot identify the service.",        level = 1 },
-                }
-            },
-            {
-                title = "Kaliel's Tracker",
-                entries = {
-                    { text = "**Navigation Compatibility** can turn off Kaliel's optional TomTom integration so AWP can manage waypoints while your guides stay docked in Kaliel's Tracker. The change applies after a reload.", level = 1 },
-                    { text = "Docked guides now attach when Kaliel's Tracker finishes loading and will stay in their configured order when you reorder Kaliel's own tracker sections.",                                          level = 1 },
-                }
-            },
-            {
-                title = "Azeroth Pilot Reloaded 7.9.2",
-                entries = {
-                    { text = "When you choose and confirm an APR route from the quest log while following a guide, AWP follows the selected APR step, including jumps within the same route. Active or pending manual routes keep control.", level = 1 },
-                }
-            },
-            {
-                title = "RestedXP 4.11.42",
-                entries = {
-                    { text = "The Tracker Viewer uses RestedXP's native guide title. Hover over the progress bar or guide menu button to see the guide title and its group when available.", level = 1 },
-                }
-            },
-        },
-    },
-    {
-        version = "5.1.1",
-        sections = {
-            {
-                title = "Corpse Navigation",
-                entries = {
-                    { text = "The World Overlay once again shows your corpse as soon as it becomes the active destination. Direct routes show it from the start. On routes with walking legs, TomTom guides you through each stop first.", level = 1 },
-                    { text = "Turn on **World Overlay > Show Corpse Marker on Walking Path** to see where your body is while TomTom guides you along the route. The option is off by default.",                                            level = 1 },
-                }
-            },
-            {
-                title = "RestedXP 4.11.41",
-                entries = {
-                    { text = "Guide links appear as separate rows in the Tracker Viewer. Select **Copy Link** from the row menu to copy the URL.",                                                                                                 level = 1 },
-                    { text = "AWP can find the intended Hearthstone destination when a RestedXP step depends on several completed guide steps.",                                                                                                   level = 1 },
-                    { text = "**Navigation Compatibility** lets you turn off RestedXP's **Flight Path automation** when it overlaps with AWP's automatic flights. Changes to RestedXP's arrow visibility apply immediately from the same window.", level = 1 },
-                }
-            },
-            {
-                title = "Questie (WoW Forever)",
-                entries = {
-                    { text = "Fixed the Questie fallback for followed quests so AWP can find a nearby quest destination when Blizzard does not provide one.", level = 1 },
-                }
-            },
-            {
-                title = "Travel on WoW Forever",
-                entries = {
-                    { text = "Taxi List estimates from DaylightUI's bundled flight times and Farstrider now account for your character's Frequent Flier perk.",                                                            level = 1 },
-                    { text = "Blackmaw Hold guidance now uses the entrance data available from your installed addons. With Polestar walking enabled, it can use the portal's floor when the entrance source supplies it.", level = 1 },
-                }
-            },
-            {
-                title = "DaylightUI 2.6.1 (WoW Forever)",
-                entries = {
-                    { text = "**Navigate AWP Guides** moves directly to your guide when DaylightUI's quest tracker already has controller focus. You can keep moving between quests and guide rows in the same tracker.", level = 1 },
-                    { text = "When DaylightUI shows **Select** and **Back**, AWP shows only the commands for the selected guide row, such as **More actions**.",                                                          level = 1 },
-                }
-            },
-            {
-                title = "Interface and Client Support",
-                entries = {
-                    { text = "Swapped AWP's minimap click functions: Left-click the AWP minimap button to open settings. Right-click to open the quick menu.",               level = 1 },
-                    { text = "The Taxi List scrollbar starts below the search box, leaving the minimize button clear across UI styles.",                                     level = 1 },
-                    { text = "The Ellesmere custom tracker was optimized and now does less work updating its scrollbar when the thumb's size and position stay the same.",   level = 1 },
-                    { text = "Tracker Viewer notes, items, and spells now respects Blizzard's tooltip restrictions. Moving off a row only dismisses the tooltip it opened.", level = 1 },
-                    { text = "Updated Retail compatibility to WoW 12.1.7.",                                                                                                  level = 1 },
-                }
-            },
-            {
-                title = "Internal Tooling",
-                entries = {
-                    { text = "Updated the in-game changelog generator to output cleaner layout and new flags to filter versions with or without the `--count` flag.", level = 1 },
-                    { text = "Added Github action to package AWP cleanly for new releases.",                                                                          level = 1 },
-                }
-            },
-        },
-    },
-    {
-        version = "5.1.0",
-        sections = {
-            {
-                title = "Navigation Compatibility",
-                entries = {
-                    { text = "Open **Navigation Compatibility** at the bottom of AWP Settings or type `/awp compatibility`. The window brings guide arrows, duplicate world markers, and overlapping navigation addons into one review.", level = 1 },
-                    { text = "Choose which features to keep, then select **Apply**. The review shows which choices require a reload, and you can revisit earlier choices at any time.",                                                   level = 1 },
-                    { text = "Ellesmere hides docked guides when its custom tracker on Forever has no tracked quests. Turning off the custom tracker moves the guides to the next available tracker after a reload.",                     level = 1 },
-                }
-            },
-            {
-                title = "Azeroth Pilot Reloaded (Retail and WoW Forever)",
-                entries = {
-                    { text = "AWP can use the resolved destination from APR 7.9, including its floor when known. APR's temporary Shift-click waypoints and destinations chosen through APR's nearby services can also route through AWP.", level = 1 },
-                    { text = "Choose **Recover Missing Quest** from an eligible Tracker Viewer row to start APR's recovery route while keeping your original guide progress.",                                                             level = 1 },
-                    { text = "**Search Nearby** can use APR's service data for vendors, repairs, flight masters, trainers, and other services. Your selected Travel Planner routes to the result.",                                        level = 1 },
-                }
-            },
-            {
-                title = "Polestar (WoW Forever)",
-                entries = {
-                    { text = "Profession steps in Tracker Viewer show skill ranks, specialization choices, material counts, and ways to get supplies. Choose among the options Polestar offers, with item and recipe tooltips where available.",      level = 1 },
-                    { text = "Targeting and ping buttons update when either mouse button's behavior changes, even if the guide stays on the same step.",                                                                                              level = 1 },
-                    { text = "The World Overlay now tells you which object to click to pick up or turn in a quest. When the next quest uses the same object, AWP can update the quest details and keep the current walking route.",                   level = 1 },
-                    { text = "**Search Nearby > Riding Trainer** can use Polestar to find a trainer your character can use.",                                                                                                                         level = 1 },
-                    { text = "Walking guidance keeps the guide's destination and shows **Follow the approach** where the guide's approach matches the route. The approach advances as you walk past it.",                                             level = 1 },
-                    { text = "Polestar routing accounts for escort walking speed and can reconsider a route after measuring a longer walk than expected. It respects guide steps that tell you to save your Hearthstone or Astral Recall for later.", level = 1 },
-                }
-            },
-            {
-                title = "Questie and QuestieDB (WoW Forever)",
-                entries = {
-                    { text = "Waypoints placed from Questie's loot-bag and cogwheel pins show where to get the quest-starting item or which object to interact with. The details carry over when you reuse a saved stop and updates as the quest progresses.", level = 1 },
-                    { text = "For shared quests, AWP can name the turn-in NPC when QuestieDB's faction data identifies a single eligible recipient. If several recipients are still possible, AWP shows the generic turn-in instruction.",                     level = 1 },
-                }
-            },
-            {
-                title = "Tracker Viewers",
-                entries = {
-                    { text = "**Zygor** shows recipe tooltips and skill progress. Eligible rows can open the profession window or craft the selected recipe through Zygor.",  level = 1 },
-                    { text = "**RestedXP** shows live skill ranks and material counts using the guide's current requirements, with item and spell tooltips where available.", level = 1 },
-                    { text = "**Dugi Guides** shows skill ranks for required and optional profession steps, recognizes crafting steps, and adds item and recipe tooltips.",   level = 1 },
-                    { text = "**APR** shows skill goals, trainer instructions, and purchase quantities even when its native step window is hidden.",                          level = 1 },
-                    { text = "**WoWPro** shows recipe and material details. Profession tracking IDs no longer appear as quest details.",                                      level = 1 },
-                    { text = "**QuestieRouter** keeps task selection and automatic-order options in sync with the current guide state.",                                      level = 1 },
-                }
-            },
-            {
-                title = "Mapzeroth (Retail and WoW Forever)",
-                entries = {
-                    { text = "Switching between AWP and Mapzeroth navigation clears pending quest routing from the previous navigator. Newly tracked quests still route or prompt according to your settings when their map location becomes available.", level = 1 },
-                    { text = "Routes to cities such as Ironforge show a single arrival when the same destination is marked on the surrounding zone map. Walking directions and quest details carry through to the destination.",                          level = 1 },
-                }
-            },
-            {
-                title = "Travel Action Cooldowns",
-                entries = {
-                    { text = "The travel button shows how long to wait when Polestar or Zygor chooses a Hearthstone or teleport that is on cooldown.",                                                                level = 1 },
-                    { text = "The countdown also covers Dreamwalk on Dugi routes and the cooldown after equipping a teleport item on Mapzeroth routes. The button becomes usable when the selected action is ready.", level = 1 },
-                }
-            },
-            {
-                title = "TomTom Arrow",
-                entries = {
-                    { text = "Use TomTom's **Waypoint Arrow > Hide during combat** for the arrow. AWP keeps your existing world overlay choice under **General > Hide World Overlay During Combat**. The travel button always hides during combat.", level = 1 },
-                    { text = "Fixed **Replace Arrow**, the travel button now stays in place of the arrow when TomTom refreshes its settings or changes waypoints, including with the **Modern purple** theme.",                                      level = 1 },
-                }
-            },
-            {
-                title = "Dungeon and Delve Entrances",
-                entries = {
-                    { text = "In addition to Blizzard, Farstrider, and Mapzeroth, AWP can use verified entrances from Polestar on Forever and APR on both clients. AWP checks Blizzard, Farstrider, Polestar, Mapzeroth, then APR.", level = 1 },
-                    { text = "Blackmaw Hold guidance can lead to the cave mouth before the portal. With Polestar walking enabled, the route can continue on the correct floor.",                                                     level = 1 },
-                }
-            },
-            {
-                title = "Settings and UI",
-                entries = {
-                    { text = "AWP's quick menu stays open when GW2 UI closes its minimap drawer, so you can use **Search Nearby** and the guide submenus.",                                                                                              level = 1 },
-                    { text = "Updated Ellesmere UI 10 support. The Forever custom tracker shares scrolling and folding between AWP guides and native rows, including quest-item buttons. AWP also follows Ellesmere's window background style changes.", level = 1 },
-                    { text = "Improved button sizing, text wrapping, and style matching across settings, dialogs, profile management, and the Integrations page. Controller focus starts on the current choice in settings dropdowns when available.",   level = 1 },
-                    { text = "Settings, Help, and commands consistently use **Travel Planner**. Use `/awp planner` to see your preferred and active planners or choose a planner by name. Settings search also indexes additional UI style options.",    level = 1 },
-                }
-            },
-            {
-                title = "Performance and Diagnostics",
-                entries = {
-                    { text = "Combined repeated route checks so bursts of travel updates require less work. Mapzeroth checks each flight node it needs once per route validation pass.", level = 1 },
-                    { text = "Reduced guide refreshes when unrelated quest data changes, and reduced repeated frame discovery for the map's queue panel and world waypoint display.",    level = 1 },
-                    { text = "Expanded diagnostics for route validation and waypoint activity, and refreshed regression fixtures for the supported guides, planners, and UI styles.",    level = 1 },
-                }
-            },
-        },
-    },
-    {
-        version = "5.0.2",
-        sections = {
-            {
-                title = "Polestar (WoW Forever)",
-                entries = {
-                    { text = "Right-click a quest row or use controller **More Actions** menu to skip it. Unrelated goals in the same step stay available, and Polestar applies its usual rules for dependent quests.", level = 1 },
-                    { text = "Hover over a skipped step to see why it was skipped, or choose **Restore This Quest** from the row menu to bring back its instructions.",                                                 level = 1 },
-                    { text = "**Skip Entire Step** is also available from the step header menu.",                                                                                                                       level = 1 },
-                    { text = "Repeated travel instructions fold into the place heading when the guide moves on to other goals there. Hover over the heading to read the travel note.",                                  level = 1 },
-                }
-            },
-            {
-                title = "Dugi Guides (Retail and WoW Forever)",
-                entries = {
-                    { text = "Choose **Skip This Quest** or **Skip This Step** from the row menu. The action applies to the selected row, and a restore option is available if the skipped row is still visible.", level = 1 },
-                }
-            },
-        },
-    },
-    {
-        version = "5.0.1",
-        sections = {
-            {
-                title = "Mapzeroth",
-                entries = {
-                    { text = "Updated support for Mapzeroth 1.7.0 on WoW Forever and 2.4.0 on Retail. An earlier Mapzeroth quest trip can no longer replace your active AWP route when the quest objective moves. Explicit **Route with Mapzeroth** actions still work.", level = 1 },
-                    { text = "Added **Search Nearby > Next Profession Rank** on WoW Forever. Find the trainer, book vendor, or quest giver for your next rank and get directions using your selected travel planner. Try `/awp search next rank first aid`.",             level = 1 },
-                    { text = "Added Mapzeroth as a fallback for verified dungeon and raid entrances when Blizzard and Farstrider have no result. This includes entrance data for the five new Forever dungeons.",                                                         level = 1 },
-                }
-            },
-            {
-                title = "Ellesmere UI (WoW Forever)",
-                entries = {
-                    { text = "The Taxi List now uses Ellesmere UI 9.9.6's recorded time for the exact flight route when available, adjusted for Frequent Flier.",                                                                                                    level = 1 },
-                    { text = "Reduced unnecessary tracker layout work when Ellesmere UI reorders quests by distance.",                                                                                                                                               level = 1 },
-                    { text = "Added a startup prompt when AWP's World Overlay and Ellesmere UI's **Show Waypoints in the World** are both enabled. You can turn off Ellesmere's marker immediately, ask to be reminded later, or dismiss the reminder permanently.", level = 1 },
-                }
-            },
-        },
-    },
-    {
-        version = "5.0.0",
-        sections = {
-            {
-                title = "Release Highlights",
-                entries = {
-                    { text = "**New guide integrations:** Dugi Guides, RestedXP, Polestar and QuestieRouter join the supported guide sources: Zygor, APR, and WoWPro. New independent Tracker Viewers for APR and WoWPro as well.", level = 1 },
-                    { text = "**Controller support (WoW Forever):** Navigate guide steps, action panels, waypoint queues, settings, menus and dialogs using a controller.",                                                         level = 1 },
-                    { text = "**Smarter travel routing:** New Dugi, Polestar and QuestieRouter routing backends, including support for walking routes, automatic planner fallback and route recovery.",                             level = 1 },
-                    { text = "**Expanded quest support:** Improved quest details and objective progress, plus Questie and QuestieDB integration on Forever.",                                                                       level = 1 },
-                    { text = "**Flight Map Assist:** Taxi List, route markers, hover highlights and optional automatic flight selection now support both clients. Added flight fare cost to the AWP Taxi List.",                    level = 1 },
-                    { text = "**Guide Actions:** Optional movable action panels and inline item, spell and target controls for supported guides.",                                                                                  level = 1 },
-                    { text = "**Expanded UI integration:** DaylightUI, Ellesmere UI, ElvUI and GW2 UI appearance matching, with automatic style selection and additional tracker integrations.",                                    level = 1 },
-                    { text = "**New destination styles:** Additional pinpoint plaques with independent background, border and thickness controls.",                                                                                 level = 1 },
-                    { text = "**Settings profiles:** Share, back up and import AWP settings across characters and supported clients.",                                                                                              level = 1 },
-                }
-            },
-            {
-                title = "Guide Integrations",
-                entries = {
-                    { text = "**Dugi Guides (Retail and Forever)**",                                                                                                                                                                                                                                  level = 1 },
-                    { text = "Added guide navigation through the selected AWP routing backend, an independent Tracker Viewer, native guide controls and Find Nearest service search.",                                                                                                                level = 2 },
-                    { text = "Added optional Dugi Taxi System routing for guide and manual destinations, including travel actions and wearable teleport items. Dugi's travel preferences are respected.",                                                                                             level = 2 },
-                    { text = "Added six numbered guide slots, including multiple copies of a guide, using native tabs where available or AWP-managed slots when needed. Closing inactive slots preserves the current guide, opening a guide when all slots are full requires choosing one to close.", level = 2 },
-                    { text = "Hiding Dugi's native guide frame also hides its companion model viewer. Both are restored when hiding is disabled or anchored mode is used.",                                                                                                                           level = 2 },
-                    { text = "**RestedXP (Retail and Forever)**",                                                                                                                                                                                                                                     level = 1 },
-                    { text = "Added guide navigation, an independent Tracker Viewer, native guide selection and settings, and six remembered recent guides with progress preserved.",                                                                                                                 level = 2 },
-                    { text = "Supports native settings menus, including when the native guide window is hidden.",                                                                                                                                                                                     level = 2 },
-                    { text = "Added native Back, Next and objective-skip controls, Go to Step, and guide reload without losing progress. Back can recover a missing quest from its earlier acceptance step or open Go to Step when the correct step is uncertain.",                                   level = 2 },
-                    { text = "Respects RestedXP's pause settings and displays a paused message in the Viewer.",                                                                                                                                                                                       level = 2 },
-                    { text = "**Polestar (WoW Forever)**",                                                                                                                                                                                                                                            level = 1 },
-                    { text = "Added Polestar as both a guide source and an optional routing backend. Its backend can plan routes for any AWP destination.",                                                                                                                                           level = 2 },
-                    { text = "Added an independent Tracker Viewer with access to Polestar's native guide menu, tabs, goal controls and settings, even when its native window is hidden.",                                                                                                             level = 2 },
-                    { text = "Travel planning respects Polestar's own travel, class teleport, terrain walking and route-style preferences.",                                                                                                                                                          level = 2 },
-                    { text = "Expanded travel support including airships, item-required portals, inventory-aware routing, probable flight paths and Astral Recall. Routes can use connections offered by the flight master you are talking to.",                                                      level = 2 },
-                    { text = "Tracker Viewer shows Polestar's escort and group quest choices, escort notes and warnings about hard fights.",                                                                                                                                                          level = 2 },
-                    { text = "Support for native buff, equipment, banking, training, reputation and achievement goals, along with material requirements, special hand-ins and quest explanations.",                                                                                                   level = 2 },
-                    { text = "Displays Polestar's optional left-out quest summary and supports its bag-space helper, including spare-bag equipment and the native two-click junk deletion confirmation.",                                                                                             level = 2 },
-                    { text = "Previewing steps with Back or Next won't interrupt an active manual waypoint. Explicit guide or goal selection will switch navigation.",                                                                                                                                level = 2 },
-                    { text = "Uses Polestar's supported follower integration and offers a **Let AWP Show Navigation** prompt to avoid competing arrows without silently changing native preferences.",                                                                                                level = 2 },
-                    { text = "**QuestieRouter (WoW Forever)**",                                                                                                                                                                                                                                       level = 1 },
-                    { text = "Added QuestieRouter as a guide source, independent Tracker Viewer and selectable travel backend.",                                                                                                                                                                      level = 2 },
-                    { text = "Supports dynamic task ordering, manual task selection, return to automatic order, native quest skipping and six remembered recent guides. Progress reflects completed quests rather than artificial linear steps.",                                                     level = 2 },
-                    { text = "Displays quest titles, descriptions, objective progress and grouped notes. The Visible Tasks setting supports up to 14 tasks, including the current task.",                                                                                                             level = 2 },
-                    { text = "Includes an optional native banner above guide tasks, disabled by default.",                                                                                                                                                                                            level = 2 },
-                    { text = "Select a task from its heading or objective, or use **Choose Task** and **Return to Automatic Order** in the Viewer header.",                                                                                                                                           level = 2 },
-                    { text = "Travel routing respects native walking and transport preferences, flight destinations, required crossings and exact final destinations. Optional navigation packs provide terrain walking directions.",                                                                 level = 2 },
-                    { text = "Includes floor handling, instance entrance labels, native NPC and quest identification, and route updates when settings or travel data change.",                                                                                                                        level = 2 },
-                    { text = "**Azeroth Pilot Reloaded and WoWPro (Retail and Forever)**",                                                                                                                                                                                                            level = 1 },
-                    { text = "Added independent Tracker Viewers with the shared appearance, progress, tips, checkboxes, chat, native-window hiding and guide controls available to other providers.",                                                                                                 level = 2 },
-                    { text = "APR uses its native Back, Skip and route browser. Loot and merchant steps now retain the correct associated quest in the Viewer, arrow, plaque and queue.",                                                                                                             level = 2 },
-                    { text = "WoWPro Back can recover an earlier missing quest acceptance or offer earlier-step selection when needed. Dependent skips retain their confirmation.",                                                                                                                   level = 2 },
-                    { text = "Added WoWPro's native Current Guide Steps window and guide selector, plus six remembered recent guides with progress restoration.",                                                                                                                                     level = 2 },
-                    { text = "Preserved WoWPro's multi-point waypoint progression and prevented already completed points from reappearing.",                                                                                                                                                          level = 2 },
-                }
-            },
-            {
-                title = "Tracker Viewers and Guide Actions",
-                entries = {
-                    { text = "**Shared Tracker Viewers**",                                                                                                                                                                                                                                                                                                                                 level = 1 },
-                    { text = "Expanded the common Viewer experience across supported guide addons, with independent appearance, progress, chat and visibility settings. Multiple guides can be displayed while only one controls navigation.",                                                                                                                                             level = 2 },
-                    { text = "Added support for reordering guide Viewers under **General > Guide Viewer Order**. The order is saved in the active profile and also determines nearby service search priority.",                                                                                                                                                                            level = 2 },
-                    { text = "Auto text colors now use consistent colors across guides for NPC headings, training and learning, warnings, completed objectives and skipped work. Added a **UI colors** option.",                                                                                                                                                                           level = 2 },
-                    { text = "Added **Use custom Viewer text sizes** to each guide's Tracker Viewer settings, with separate heading, goal, notes/context and progress sizes. Existing sizes remain unchanged until enabled, fonts, outlines and shadows continue to follow the selected style. Rows resize to fit, and size overrides are included in guide profile imports and exports.", level = 2 },
-                    { text = "Added **Hide Guide Addon Name**, **Hide Guide Title**, and **Compact Active Indicator** to each Tracker Viewer. Hidden names remain in the progress and guide-menu tooltips.",                                                                                                                                                                               level = 2 },
-                    { text = "Improved header spacing, alignment, progress sizing, collapse controls and narrow-width layouts across tracker hosts. Inactive Viewers no longer reserve unnecessary active-indicator space.",                                                                                                                                                               level = 2 },
-                    { text = "Improved step checkbox placement and spacing when guide titles are hidden.",                                                                                                                                                                                                                                                                                 level = 2 },
-                    { text = "Added consistent local chat output options: none, count or titles for sticky summaries, full instructions, or sticky instructions only.",                                                                                                                                                                                                                    level = 2 },
-                    { text = "Guide arrow recommendations are coordinated with other startup notices and change native settings only when explicitly accepted.",                                                                                                                                                                                                                           level = 2 },
-                    { text = "**Guide Actions and quest details**",                                                                                                                                                                                                                                                                                                                        level = 1 },
-                    { text = "Added independent movable action panels, optional inline action buttons and category filters for supported guides. Panels include drag handles and remember their positions separately.",                                                                                                                                                                    level = 2 },
-                    { text = "Native action controls can be hidden independently of the AWP panel, inline buttons and native guide window. Inventory Cleanup is disabled by default and retains native confirmations.",                                                                                                                                                                    level = 2 },
-                    { text = "Prepared item, spell and target actions can remain available during combat. If the guide changes, the panel indicates that an update is pending and applies the replacement after combat. Native helper actions remain subject to their original restrictions.",                                                                                             level = 2 },
-                    { text = "Action buttons show native item, equipment, toy and spell tooltips, including supported tooltip-addon styling and comparisons.",                                                                                                                                                                                                                             level = 2 },
-                    { text = "Added **Open Quest Details** to quest-related guide row and section menus. Sections containing several quests offer a choice, viewing details does not change guide progress, tracking or navigation.",                                                                                                                                                      level = 2 },
-                    { text = "Guide actions remain separate from the travel button used for route-related items and spells.",                                                                                                                                                                                                                                                              level = 2 },
-                    { text = "**Guide menus and commands**",                                                                                                                                                                                                                                                                                                                               level = 1 },
-                    { text = "Expanded named guide commands, including guide switching, loading, local chat output, Viewer visibility, native-window visibility and safe window recovery. Unsupported native actions report that they are unavailable rather than changing unrelated settings.",                                                                                           level = 2 },
-                    { text = "Removed the old Zygor Viewer shortcuts `/awp trackerviewer` and `/awp zygorviewer` and their aliases. Use `/awp zygor viewer` and `/awp zygor native` for their respective controls.",                                                                                                                                                                       level = 2 },
-                    { text = "Moved Zygor's compact-window control to `/awp zygor compact on|off|toggle|status`.",                                                                                                                                                                                                                                                                         level = 2 },
-                    { text = "The minimap menu now lists loaded guides in the configured Viewer order, including disabled Viewers, with provider-specific shortcuts and independent visibility controls. Added **Search Nearby** for browsing supported services.",                                                                                                                        level = 2 },
-                    { text = "Added support for native guide transitions from Zygor guide-loading rows and Polestar's suggested alternative guides.",                                                                                                                                                                                                                                      level = 2 },
-                    { text = "Background guide updates no longer take navigation away from another active guide or manual destination.",                                                                                                                                                                                                                                                   level = 2 },
-                }
-            },
-            {
-                title = "Controller Support (WoW Forever)",
-                entries = {
-                    { text = "Added shared controller navigation for guide Viewers, action panels, settings, waypoint queues, help, menus and dialogs.",                                                                                                                            level = 1 },
-                    { text = "Guide toolbars and task rows support directional navigation, skipping disabled controls and decorative elements. Navigation between docked guide sections preserves the correct guide's actions and menu controls without making that guide active.", level = 1 },
-                    { text = "Press the right stick on a focused task to use its available action or open a picker when multiple actions are available. Additional task actions remain available through menus.",                                                                   level = 1 },
-                    { text = "Added three optional, unbound key bindings under **AzerothWaypoint**: Navigate AWP Guides, Open AWP Menu and Use Active Guide Action.",                                                                                                               level = 1 },
-                    { text = "Added controller-friendly slider adjustment, numeric editing, paged dropdowns, color editing and guide reordering with confirm/cancel controls.",                                                                                                     level = 1 },
-                    { text = "DaylightUI and GW2 UI controller scrolling respects visible tracker boundaries, pinned headers, scroll indicators and quest-item buttons.",                                                                                                           level = 1 },
-                    { text = "Added a Controller settings page and `/awp controllerdiag` for diagnostics without changing the player's controller layout.",                                                                                                                         level = 1 },
-                }
-            },
-            {
-                title = "Navigation and Travel",
-                entries = {
-                    { text = "**Search Nearby**",                                                                                                                                                                                                                                                                  level = 1 },
-                    { text = "Added shared nearby-service search through the minimap menu and `/awp search`. Available Zygor, Dugi and Polestar (Forever) integrations are checked in Guide Viewer Order, the first matching result uses the selected travel planner, even when that guide's Viewer is disabled.", level = 2 },
-                    { text = "Browse supported vendor, profession, class, weapon master and workshop categories. Specific searches do not substitute unrelated services, and each guide's native Find Nearest menu remains provider-specific.",                                                                    level = 2 },
-                    { text = "**Automatic route fallback and recovery**",                                                                                                                                                                                                                                          level = 1 },
-                    { text = "If a travel planner fails, AWP now tries other available planners before falling back to TomTom Direct. Your selected backend remains preferred, intentional direct and walking settings are respected.",                                                                            level = 2 },
-                    { text = "Existing guidance remains visible while a replacement route is calculated. AWP can return to the preferred planner automatically and announces successful fallback or recovery in chat.",                                                                                            level = 2 },
-                    { text = "Recovery attempts are spaced out to avoid repeated searches while moving. After 100 yards of movement, retries use increasing 10/20/40/60-second delays, meaningful map or travel changes can trigger an earlier retry.",                                                            level = 2 },
-                    { text = "Improved handling of loading, casts, equipment use, transport transitions and combat. Late results no longer replace cleared or superseded destinations.",                                                                                                                           level = 2 },
-                    { text = "Added preferred/active planner information and per-backend fallback and recovery diagnostics.",                                                                                                                                                                                      level = 2 },
-                    { text = "**Walking routes and destination guidance**",                                                                                                                                                                                                                                        level = 1 },
-                    { text = "Added Mapzeroth road and capital-street walking routes on Forever, respecting its native Walking routes setting.",                                                                                                                                                                   level = 2 },
-                    { text = "Improved fixed walking directions for Mapzeroth, Polestar and QuestieRouter. Ordinary route points advance when reached or passed nearby, including during fast mounted movement, while required crossings, floors and transport stops remain protected.",                           level = 2 },
-                    { text = "Arrow, world marker and map pins advance together. Route updates preserve walking progress and exact destinations instead of returning to already passed points.",                                                                                                                   level = 2 },
-                    { text = "Added recovery when leaving Mapzeroth roads or QuestieRouter paths, and Polestar lift boarding, departure and missed-landings.",                                                                                                                                                     level = 2 },
-                    { text = "Added **Follow ground paths while flying**, disabled by default. On supported Retail routes, self-flight can bypass ground directions when the planner approves flight connectivity, landing restores walking guidance. Required stops remain intact.",                              level = 2 },
-                    { text = "Walking instructions now name the destination when known, with quest or objective context underneath. Named lifts, stairs, passages and transport approaches retain their specific instructions.",                                                                                   level = 2 },
-                    { text = "Improved consistency of walking labels across TomTom, plaques and queue details, including consecutive hand-ins at the same identified NPC.",                                                                                                                                        level = 2 },
-                    { text = "**Travel actions and transport**",                                                                                                                                                                                                                                                   level = 1 },
-                    { text = "Added distinct boat, airship and zeppelin icons across supported route planners, guides and world markers.",                                                                                                                                                                         level = 2 },
-                    { text = "Improved travel-button icons for items, spells and Hearthstones, including Polestar's Hearthstone.",                                                                                                                                                                                 level = 2 },
-                    { text = "Travel buttons hide during combat to prevent use of an action from an earlier route and return with the current action afterward.",                                                                                                                                                  level = 2 },
-                    { text = "Switching destinations during a travel spell cast allows the cast to finish before deferred planning resumes.",                                                                                                                                                                      level = 2 },
-                    { text = "Farstrider connecting flights identify the departure flight master and the final landing. Boat, zeppelin and Deeprun Tram legs advance at the receiving dock. Dungeon and raid exits advance when you leave the instance.",                                                          level = 2 },
-                    { text = "Farstrider routes update when its travel data changes, including newly discovered Forever flight paths.",                                                                                                                                                                            level = 2 },
-                    { text = "Routes to waypoints inside dungeons and raids can use Farstrider's verified entrance when Blizzard's entrance is unavailable.",                                                                                                                                                      level = 2 },
-                    { text = "Polestar points toward the receiving dock once a ride is underway. Queue details show the estimated time remaining when available.",                                                                                                                                                 level = 2 },
-                    { text = "Mapzeroth quest-follow requests reuse equivalent active routes, and corpse-trip resumption respects AWP routing without interfering with native previews.",                                                                                                                          level = 2 },
-                }
-            },
-            {
-                title = "Flight Map Assist (Retail and Forever)",
-                entries = {
-                    { text = "Extended the Taxi List, route marker, hover highlights and optional automatic flight selection to WoW Forever.",                                                                                                                       level = 1 },
-                    { text = "InFlight timing works on both clients. On Forever, the Taxi List can also use DaylightUI's recorded or bundled times, then Farstrider or Ellesmere UI estimates.",                                                                     level = 1 },
-                    { text = "Reachable destinations show their current fare in the Taxi List and tooltip.",                                                                                                                                                         level = 1 },
-                    { text = "Automatic flight selection rechecks the route and departure flight master before boarding, including when the route changes as the flight map opens. A connecting ticket is selected when the flight map confirms the planned stops.", level = 1 },
-                    { text = "Improved tooltip and hover-marker updates when the destination beneath the cursor changes.",                                                                                                                                           level = 1 },
-                }
-            },
-            {
-                title = "Quest, Map and Waypoint Improvements",
-                entries = {
-                    { text = "**Quest support and Questie (WoW Forever)**",                                                                                                                                                                                                     level = 1 },
-                    { text = "Improved ordinary quest destinations with shared action information, objective progress and quest context across the arrow, overlay, plaque and queue.",                                                                                          level = 2 },
-                    { text = "Optional QuestieDB data can enrich identified quests even when Questie is not running or the waypoint came from another source. Missing data retains normal Blizzard behavior.",                                                                  level = 2 },
-                    { text = "Questie pins and tracker waypoints retain the correct quest and objective while preserving explicitly selected coordinates. Ready quest data can also fill missing destinations for existing automatic quest following.",                         level = 2 },
-                    { text = "Added **Route with AzerothWaypoint** to DaylightUI's quest tracker and journal menus without changing watched quests.",                                                                                                                           level = 2 },
-                    { text = "**Map waypoints and queues**",                                                                                                                                                                                                                    level = 1 },
-                    { text = "Added export of all saved manual waypoints or the open queue as copyable TomTom commands.",                                                                                                                                                       level = 2 },
-                    { text = "Improved map clicks near zone boundaries, including Forever QuestieRouter clicks, so destinations use the outdoor zone beneath the cursor when identifiable.",                                                                                    level = 2 },
-                    { text = "Improved waypoint placement when map information becomes available late and preserved quest icons and NPC context on final walking approaches.",                                                                                                  level = 2 },
-                    { text = "Switching between guides and manual waypoints now consistently honors the latest selection, even during route calculation or TomTom pin updates.",                                                                                                level = 2 },
-                    { text = "Clearing a manual route after the guide has advanced now resumes the latest guide step through the selected planner.",                                                                                                                            level = 2 },
-                    { text = "Original Ctrl-click map pins remain visible when a route starts with a Hearthstone or another travel action, removing the pin clears its manual route.",                                                                                          level = 2 },
-                    { text = "Improved Forever Shift- and Alt-click handling with Zygor, Polestar and QuestieRouter, preventing duplicate or leftover waypoints.",                                                                                                              level = 2 },
-                    { text = "TomTom's **Remove all waypoints** now cancels pending manual routes, including those cleared during combat.",                                                                                                                                     level = 2 },
-                    { text = "Queue counts include collapsed sections, and empty queues display a properly spaced empty-state message. Wrapped queue names fit their rows.",                                                                                                    level = 2 },
-                    { text = "**Combat navigation**",                                                                                                                                                                                                                           level = 1 },
-                    { text = "Manual waypoints and current guide destinations can update during combat.",                                                                                                                                                                       level = 2 },
-                    { text = "TomTom Direct, Farstrider, Mapzeroth and Dugi can plan during combat on both clients. Forever also supports combat planning with Zygor, QuestieRouter and Polestar. Retail Zygor displays direct guidance while waiting for its native planner.", level = 2 },
-                    { text = "AWP rechecks destinations after combat when travel options were restricted. Interrupted QuestieRouter terrain searches resume from the current position when needed.",                                                                            level = 2 },
-                    { text = "Clearing or replacing a route during combat no longer allows an outdated planning result to restore it afterward.",                                                                                                                               level = 2 },
-                    { text = "**Corpse waypoints**",                                                                                                                                                                                                                            level = 1 },
-                    { text = "Improved corpse recognition across all travel backends.",                                                                                                                                                                                         level = 2 },
-                    { text = "Corpse routes remain temporary, preserve saved manual queues and clear with TomTom's normal corpse waypoint removal.",                                                                                                                            level = 2 },
-                    { text = "Clearing a corpse waypoint while dead or ghosted clears the arrow, the interrupted guide or queue resumes on resurrection. New manual destinations remain available while ghosted.",                                                              level = 2 },
-                    { text = "When Blizzard tracks the corpse, its world marker points to the body while TomTom can follow a walking route.",                                                                                                                                   level = 2 },
-                }
-            },
-            {
-                title = "UI Integrations and Appearance",
-                entries = {
-                    { text = "**Automatic appearance selection**",                                                                                                                                                                                                                  level = 1 },
-                    { text = "AWP now automatically matches a supported UI addon when exactly one is ready. When several are available, a startup chooser offers each style and the original AWP appearance.",                                                                      level = 2 },
-                    { text = "Supports DaylightUI, Ellesmere UI, ElvUI and GW2 UI, with DaylightUI limited to Forever. Only one provider styles AWP at a time.",                                                                                                                    level = 2 },
-                    { text = "Explicit choices are remembered. Select **General > UI Style > Automatic** to restore automatic selection.",                                                                                                                                          level = 2 },
-                    { text = "If the selected UI addon is unavailable, AWP temporarily restores its original appearance and offers available alternatives without discarding saved preferences. Escape dismisses the chooser for that session.",                                    level = 2 },
-                    { text = "Styling remains independent of routing and tracker hosting. Tracker Viewer Auto colors remain contextual, even when UI text matching is enabled, choose UI colors to use the UI style instead.",                                                      level = 2 },
-                    { text = "**Tracker hosting**",                                                                                                                                                                                                                                 level = 1 },
-                    { text = "Added Questie tracker hosting on Forever, placing enabled guide Viewers above quests in its shared scrolling area. Fixed empty-tracker sizing when Viewers detach.",                                                                                  level = 2 },
-                    { text = "Added GW2 UI tracker hosting on Retail and Forever, with independently collapsible guide sections above native quests.",                                                                                                                              level = 2 },
-                    { text = "Improved DaylightUI and Ellesmere UI custom tracker spacing, guide widths, action placement and shared scrolling behavior. DaylightUI's native tracker opacity and mouseover fade also apply to guide sections.",                                     level = 2 },
-                    { text = "Ellesmere UI supports guide Viewers on both clients. Dedicated tracker hosting is available on Forever. AWP uses Blizzard docking on Retail and on Forever when the custom tracker is off. AWP still selects Kaliel's Tracker first when available.", level = 2 },
-                    { text = "Supported dedicated trackers avoid experimental Blizzard docking. The warning still applies when ElvUI or Ellesmere UI uses Blizzard's tracker.",                                                                                                     level = 2 },
-                    { text = "**DaylightUI (WoW Forever)**",                                                                                                                                                                                                                        level = 1 },
-                    { text = "Added DaylightUI styling for guide Viewers, action panels, plaques, navigation labels, travel controls and AWP windows.",                                                                                                                             level = 2 },
-                    { text = "Independent appearance settings for guide Viewers, action panels, plaques, navigation labels and AWP windows.",                                                                                                                                       level = 2 },
-                    { text = "Headers and panels use DaylightUI's full appearance, with independent border-width and background-opacity overrides for plaques and windows.",                                                                                                        level = 2 },
-                    { text = "AWP's DaylightUI settings are shared between both settings windows.",                                                                                                                                                                                 level = 2 },
-                    { text = "DaylightUI's minimap drawer stays open while AWP menus are in use and resumes its normal timeout afterward.",                                                                                                                                         level = 2 },
-                    { text = "**Ellesmere UI (Retail and Forever)**",                                                                                                                                                                                                               level = 1 },
-                    { text = "Added Ellesmere UI styling for the EUI, Blizzard, Classic and Forever looks for guide Viewers, action panels, plaques, navigation labels, travel controls and AWP windows.",                                                                          level = 2 },
-                    { text = "Added independent styling controls for guide Viewers, action panels, navigation labels, plaques and AWP windows, with shared settings in Ellesmere UI's AzerothWaypoint section.",                                                                    level = 2 },
-                    { text = "Added live search across the Ellesmere UI AzerothWaypoint settings pages, including setting descriptions, Clear Search and empty-result feedback. Search retains focus while results update.",                                                        level = 2 },
-                    { text = "AWP's Ellesmere UI settings are shared between both settings windows.",                                                                                                                                                                               level = 2 },
-                    { text = "Requires Blizzard Skins+ and its AzerothWaypoint addon skin. Preset changes follow Ellesmere UI's normal reload requirements.",                                                                                                                       level = 2 },
-                    { text = "**ElvUI (Retail and Forever)**",                                                                                                                                                                                                                      level = 1 },
-                    { text = "Added ElvUI styling for guide Viewers, action panels, plaques, navigation labels, travel controls and AWP windows.",                                                                                                                                  level = 2 },
-                    { text = "Uses ElvUI's native fonts, media, controls and settings-widget styling, with improved sidebar buttons, sliders and close controls.",                                                                                                                  level = 2 },
-                    { text = "AWP and ElvUI settings share appearance preferences for related ElvUI settings. ElvUI also provides shortcuts to AWP options, queue and help.",                                                                                                       level = 2 },
-                    { text = "**GW2 UI (Retail and Forever)**",                                                                                                                                                                                                                     level = 1 },
-                    { text = "Added GW2 UI styling with shared config in AWP settings and GW2 UI's AzerothWaypoint section.",                                                                                                                                                       level = 2 },
-                    { text = "When the GW2 UI map skin is active, Waypoint Queues opens beside the map when space allows and keeps the quest pane accessible.",                                                                                                                     level = 2 },
-                    { text = "Appearance and tracker updates preserve unchanged layouts and apply deferred changes after combat.",                                                                                                                                                  level = 2 },
-                }
-            },
-            {
-                title = "Arrow and Pinpoint Customization",
-                entries = {
-                    { text = "Added standalone **Minimal, Forever, Blizzard, Classic, Clean and Modern** plaques on Retail and Forever.",                                                                                                      level = 1 },
-                    { text = "Forever uses a bronze frame, Blizzard a silver frame, Classic the traditional dialog border, Minimal a compact dark panel, Clean a rounded dark panel, and Modern a warm rounded design with bevel and shadow.", level = 1 },
-                    { text = "Renamed the previous Modern plaque to **Future**, preserving its artwork and saved selection. The original Default plaque is now **Fantasy**.",                                                                  level = 1 },
-                    { text = "Added independent background and border opacity for all six new standalone styles. Minimal, Clean and Modern also support 1-8 pixel border thickness with automatic text spacing.",                              level = 1 },
-                    { text = "Plaque adjustments are remembered per style.",                                                                                                                                                                   level = 1 },
-                }
-            },
-            {
-                title = "Settings, Profiles and Help",
-                entries = {
-                    { text = "**Settings profiles and sharing**",                                                                                                                                                                        level = 1 },
-                    { text = "Added a Profiles page with shared account defaults and optional per-character profile selection. Existing settings become the Default profile.",                                                           level = 2 },
-                    { text = "Create, duplicate, rename and back up profiles, or export a copyable settings string for sharing across Retail and Forever.",                                                                              level = 2 },
-                    { text = "Imports preview changes and unavailable integrations before saving a new profile or explicitly replacing an existing one.",                                                                                level = 2 },
-                    { text = "Profiles include AWP appearance, preferences and frame positions. Queues, active navigation, guide progress and other addons' settings are not included. Queue's can be exported in AWP's Queue window.",  level = 2 },
-                    { text = "In-game Help links jump directly to related pages and sections. On WoW Forever, you can follow them with a controller.",                                                                                   level = 2 },
-                    { text = "**Settings usability**",                                                                                                                                                                                   level = 1 },
-                    { text = "Added individual Reset controls for AWP settings on both clients, with or without appearance matching. Reset icons appear only when values differ from their defaults and show the default in a tooltip.", level = 2 },
-                    { text = "Improved slider spacing, editable values, labels and NEW/UPDATED badges, including disabled settings and narrow layouts.",                                                                                 level = 2 },
-                    { text = "Fixed settings refreshes interrupting dropdown clicks, slider drags or color editing.",                                                                                                                    level = 2 },
-                    { text = "Updated in-game Help for guide controls, routing, UI Style, provider-specific commands and live plaque previews.",                                                                                         level = 2 },
-                }
-            },
-            {
-                title = "Performance, Stability and Diagnostics",
-                entries = {
-                    { text = "Reduced unnecessary guide progress scans, route searches, layout rebuilds and appearance refreshes when information has not changed.",                                                level = 1 },
-                    { text = "Improved shared route and guide handling to prevent outdated results, empty guide queues, stale helper actions and inactive guide updates from interfering with current navigation.", level = 1 },
-                    { text = "Improved startup handling for optional addons, late tracker initialization and appearance selection.",                                                                                level = 1 },
-                    { text = "Deferred settings search and release-badge indexing, along with certain diagnostic setup, until first use.",                                                                          level = 1 },
-                    { text = "Expanded `/awp mem` with startup file-group and initialization timings, and improved `/awp churn` cancellation and routing statistics.",                                              level = 1 },
-                    { text = "Improved saved-settings validation, removing retired or unrecognized fields while preserving recognized queues, guide identities, positions and disabled-integration preferences.",   level = 1 },
                 }
             },
         },
