@@ -344,6 +344,10 @@ end
 local function IsCurrentGuideStepQuest(questID)
     local normalizedQuestID = NormalizeQuestID(questID)
     if not normalizedQuestID then return false end
+    local route = NS.GetActiveGuideRouteState and NS.GetActiveGuideRouteState()
+    if route and route.semanticQuestID == normalizedQuestID then return true end
+    local provider = NS.GetActiveGuideProvider and NS.GetActiveGuideProvider()
+    if provider and provider ~= "zygor" then return false end
     local Z = NS.ZGV()
     local step = type(Z) == "table" and Z.CurrentStep or nil
     if type(step) ~= "table" or type(step.goals) ~= "table" then return false end
@@ -767,7 +771,8 @@ local function HandleSuperTrackedQuestIDChanged(questID, internal)
         and current.backendOverride == "mapzeroth" then
         return false
     end
-    local explicit = NS.IsExplicitUserSupertrack()
+    local explicit, source = NS.IsExplicitUserSupertrack()
+    if source == "daylight_campaign" and current then return false end
     if explicit then
         local worldQuestTabContext = type(NS.GetWorldQuestTabQuestContext) == "function"
             and NS.GetWorldQuestTabQuestContext(normalizedQuestID)

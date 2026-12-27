@@ -374,7 +374,12 @@ local function IsExplicitUserSupertrack()
     then
         return true
     end
-    if DoesStackMatchAnyPattern(GetNormalizedDebugStack(), EXPLICIT_USER_SUPERTRACK_STACK_MATCHES) then
+    local stack = GetNormalizedDebugStack()
+    -- Daylight selects the next campaign quest on a timer after turn-in.
+    if stack and stack:find("daylightui_quests\\sections.lua", 1, true) then
+        return false, "daylight_campaign"
+    end
+    if DoesStackMatchAnyPattern(stack, EXPLICIT_USER_SUPERTRACK_STACK_MATCHES) then
         takeover.genericAddonTakeoverContext = nil
         return true
     end
